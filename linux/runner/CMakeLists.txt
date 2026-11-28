@@ -16,6 +16,12 @@ add_executable(${BINARY_NAME}
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# Force x86-64 baseline ISA so the binary runs on pre-2011 CPUs (Pentium E5800).
+target_compile_options(${BINARY_NAME} PRIVATE -march=x86-64 -mtune=generic)
+target_link_options(${BINARY_NAME} PRIVATE -Wl,-z,x86-64-baseline)
+
+# Add preprocessor definitions for the build version.
+
 # Add preprocessor definitions for the application ID.
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
