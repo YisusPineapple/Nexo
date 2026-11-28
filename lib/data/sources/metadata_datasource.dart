@@ -71,6 +71,12 @@ class ExtractedMetadata {
   }
 }
 
+/// Reports elapsed microseconds for an individual metadata operation.
+typedef MetadataTimingCallback = void Function(
+  String phase,
+  int elapsedMicroseconds,
+);
+
 /// Single source of truth for audio-file metadata on every platform.
 ///
 /// Uses `audio_metadata_reader` (pure Dart, no native code) as its only
@@ -87,7 +93,10 @@ class ExtractedMetadata {
 /// ticket T9.1) can move to a genuinely async implementation without
 /// touching call sites.
 class MetadataDatasource {
-  const MetadataDatasource();
+  const MetadataDatasource({this.onTiming});
+
+  /// Optional instrumentation callback, invoked after each measured phase.
+  final MetadataTimingCallback? onTiming;
 
   Future<ExtractedMetadata> read(File file, {bool extractCover = true}) async {
     try {
@@ -95,7 +104,22 @@ class MetadataDatasource {
       // when extractCover is false (the scanner path during indexing), amr
       // skips reading APIC/Vorbis METADATA_BLOCK_PICTURE bytes entirely —
       // that is what keeps the initial scan cheap.
-      final meta = amr.readMetadata(file, getImage: extractCover);
+      final timingCallback = onTiming;
+      final readMetadataWatch =
+          timingCallback == null ? null : (Stopwatch()..start());
+      final meta = (() {
+        try {
+          return amr.readMetadata(file, getImage: extractCover);
+        } finally {
+          if (readMetadataWatch != null) {
+            readMetadataWatch.stop();
+            timingCallback?.call(
+              'amr.readMetadata',
+              readMetadataWatch.elapsedMicroseconds,
+            );
+          }
+        }
+      })();
 
       // ReplayGain is only recoverable via `readAllMetadata()`'s typed
       // subclasses. `VorbisMetadata` (FLAC, Opus, Ogg Vorbis) exposes
@@ -116,6 +140,8 @@ class MetadataDatasource {
       // effect on the values we are actually reading here.
       double? replayGainTrackDb;
       double? replayGainAlbumDb;
+      final readAllMetadataWatch =
+          timingCallback == null ? null : (Stopwatch()..start());
       try {
         final allTag = amr.readAllMetadata(file, getImage: false);
         if (allTag is amr.VorbisMetadata) {
@@ -129,6 +155,14 @@ class MetadataDatasource {
       } catch (_) {
         // Best-effort. A malformed or absent ReplayGain tag must never
         // fail the whole read — the rest of the metadata is still valid.
+      } finally {
+        if (readAllMetadataWatch != null) {
+          readAllMetadataWatch.stop();
+          timingCallback?.call(
+            'amr.readAllMetadata',
+            readAllMetadataWatch.elapsedMicroseconds,
+          );
+        }
       }
 
       // Cover: prefer the explicitly-typed front cover; fall back to
@@ -173,21 +207,34 @@ class MetadataDatasource {
     required String cacheDirectory,
     required String coverId,
   }) async {
-    final outPath = p.join(cacheDirectory, '$coverId.jpg');
-    final file = File(outPath);
-
-    if (await file.exists()) {
-      return outPath;
-    }
-
-    await Directory(cacheDirectory).create(recursive: true);
-
+    final timingCallback = onTiming;
+    final cacheCoverWatch =
+        timingCallback == null ? null : (Stopwatch()..start());
     try {
-      await file.writeAsBytes(coverBytes);
-      return outPath;
-    } catch (e) {
-      debugPrint('Failed to write cover art for $coverId: $e');
-      return null;
+      final outPath = p.join(cacheDirectory, '$coverId.jpg');
+      final file = File(outPath);
+
+      if (await file.exists()) {
+        return outPath;
+      }
+
+      await Directory(cacheDirectory).create(recursive: true);
+
+      try {
+        await file.writeAsBytes(coverBytes);
+        return outPath;
+      } catch (e) {
+        debugPrint('Failed to write cover art for $coverId: $e');
+        return null;
+      }
+    } finally {
+      if (cacheCoverWatch != null) {
+        cacheCoverWatch.stop();
+        timingCallback?.call(
+          'cacheCoverArt',
+          cacheCoverWatch.elapsedMicroseconds,
+        );
+      }
     }
   }
 

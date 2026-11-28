@@ -3,8 +3,18 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import '../../domain/entities/audio_format.dart';
 
+/// Counters for one directory-walking pass.
+/// `calls` counts `_scanRecursive` entries and attempted real-path resolutions.
+class AudioFileScannerProfile {
+  int elapsedMicroseconds = 0;
+  int calls = 0;
+  int filesProcessed = 0;
+}
+
 class AudioFileScanner {
-  const AudioFileScanner();
+  const AudioFileScanner({this.profile});
+
+  final AudioFileScannerProfile? profile;
 
   static const _extensionToFormat = <String, AudioFormat>{
     '.mp3': AudioFormat.mp3,
@@ -36,13 +46,21 @@ class AudioFileScanner {
     String directoryPath, {
     Set<String> excludedPaths = const {},
   }) async* {
-    final dir = Directory(directoryPath);
-    if (!await dir.exists()) {
-      return;
-    }
+    final walkWatch = profile == null ? null : (Stopwatch()..start());
+    try {
+      final dir = Directory(directoryPath);
+      if (!await dir.exists()) {
+        return;
+      }
 
-    final visited = <String>{};
-    yield* _scanRecursive(dir, excludedPaths, visited);
+      final visited = <String>{};
+      yield* _scanRecursive(dir, excludedPaths, visited);
+    } finally {
+      if (walkWatch != null) {
+        walkWatch.stop();
+        profile!.elapsedMicroseconds += walkWatch.elapsedMicroseconds;
+      }
+    }
   }
 
   Stream<(String path, AudioFormat format)> _scanRecursive(
@@ -50,11 +68,17 @@ class AudioFileScanner {
     Set<String> excludedPaths,
     Set<String> visited,
   ) async* {
+    if (profile != null) {
+      profile!.calls++; // `_scanRecursive` invocation.
+    }
     if (excludedPaths.contains(dir.path)) {
       return;
     }
 
     try {
+      if (profile != null) {
+        profile!.calls++; // Directory `resolveSymbolicLinksSync`.
+      }
       final canonicalPath = dir.resolveSymbolicLinksSync();
       if (visited.contains(canonicalPath)) {
         return;
@@ -69,6 +93,9 @@ class AudioFileScanner {
           final normalizedPath = _canonicalFilePath(entity);
           final format = formatForPath(normalizedPath);
           if (format != null) {
+            if (profile != null) {
+              profile!.filesProcessed++;
+            }
             yield (normalizedPath, format);
           }
         }
@@ -80,6 +107,9 @@ class AudioFileScanner {
 
   String _canonicalFilePath(File file) {
     try {
+      if (profile != null) {
+        profile!.calls++; // File `resolveSymbolicLinksSync`.
+      }
       return p.normalize(file.resolveSymbolicLinksSync());
     } catch (_) {
       return p.normalize(p.absolute(file.path));
