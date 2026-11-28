@@ -207,7 +207,11 @@ class _ScanProfile {
     );
   }
 
-  void log(String pass) {
+  void log(
+    String pass, {
+    required int wallMilliseconds,
+    required int workers,
+  }) {
     for (final phase in phases) {
       final totals = _totals[phase]!;
       CrashLogger.logEvent(
@@ -218,6 +222,11 @@ class _ScanProfile {
         'archivos_procesados=${totals.filesProcessed}',
       );
     }
+    CrashLogger.logEvent(
+      'scan_profile',
+      'pasada=$pass fase=total '
+      'wall_ms=$wallMilliseconds workers=$workers',
+    );
   }
 }
 
@@ -581,6 +590,7 @@ class SongRepositoryImpl implements SongRepository {
         excludedResult.valueOrNull?.map((e) => e.path).toSet() ?? {};
 
     onProgress?.call(0, 0);
+    final wallWatch = Stopwatch()..start();
     final scanProfile = _ScanProfile();
     final scannerProfile = AudioFileScannerProfile();
     final scanner = AudioFileScanner(profile: scannerProfile);
@@ -603,7 +613,12 @@ class SongRepositoryImpl implements SongRepository {
 
     if (allFiles.isEmpty) {
       _isScanning = false;
-      scanProfile.log('scan');
+      wallWatch.stop();
+      scanProfile.log(
+        'scan',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return const Ok(null);
     }
 
@@ -612,6 +627,7 @@ class SongRepositoryImpl implements SongRepository {
       onProgress: onProgress,
       profile: scanProfile,
       pass: 'scan',
+      wallWatch: wallWatch,
     );
   }
 
@@ -645,8 +661,11 @@ class SongRepositoryImpl implements SongRepository {
     void Function(int current, int total)? onProgress,
     required _ScanProfile profile,
     required String pass,
+    Stopwatch? wallWatch,
   }) async {
+    final passWallWatch = wallWatch ?? (Stopwatch()..start());
     final workerCount = math.min(Platform.numberOfProcessors, 4);
+    final effectiveWorkerCount = math.min(workerCount, allFiles.length).toInt();
     final chunkSize = (allFiles.length / workerCount).ceil();
 
     final completer = Completer<Result<void, Failure>>();
@@ -688,7 +707,12 @@ class SongRepositoryImpl implements SongRepository {
     void finish(Result<void, Failure> result) {
       if (!completer.isCompleted) {
         _isScanning = false;
-        profile.log(pass);
+        passWallWatch.stop();
+        profile.log(
+          pass,
+          wallMilliseconds: passWallWatch.elapsedMilliseconds,
+          workers: effectiveWorkerCount,
+        );
         completer.complete(result);
         if (result.isOk && _enableBackgroundCoverExtraction) {
           unawaited(_startBackgroundCoverExtraction());
@@ -803,6 +827,7 @@ class SongRepositoryImpl implements SongRepository {
       return;
     }
     _isExtractingCovers = true;
+    final wallWatch = Stopwatch()..start();
     final coverProfile = _ScanProfile();
 
     final List<SongRow> songsWithoutCover;
@@ -814,17 +839,29 @@ class SongRepositoryImpl implements SongRepository {
     } catch (e) {
       _isExtractingCovers = false;
       debugPrint('Failed to query songs without cover: $e');
-      coverProfile.log('covers');
+      wallWatch.stop();
+      coverProfile.log(
+        'covers',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return;
     }
 
     if (songsWithoutCover.isEmpty) {
       _isExtractingCovers = false;
-      coverProfile.log('covers');
+      wallWatch.stop();
+      coverProfile.log(
+        'covers',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return;
     }
 
     final workerCount = math.min(Platform.numberOfProcessors, 2);
+    final effectiveWorkerCount =
+        math.min(workerCount, songsWithoutCover.length).toInt();
     final chunkSize = (songsWithoutCover.length / workerCount).ceil();
     final spawner = _coverWorkerSpawner ?? _defaultCoverWorkerSpawner;
 
@@ -911,7 +948,12 @@ class SongRepositoryImpl implements SongRepository {
       try {
         await enqueueFlush(isFinal: true);
       } finally {
-        coverProfile.log('covers');
+        wallWatch.stop();
+        coverProfile.log(
+          'covers',
+          wallMilliseconds: wallWatch.elapsedMilliseconds,
+          workers: effectiveWorkerCount,
+        );
         _isExtractingCovers = false;
         if (!extractionCompleter.isCompleted) {
           extractionCompleter.complete();
