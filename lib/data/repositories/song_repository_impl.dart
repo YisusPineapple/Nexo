@@ -330,8 +330,11 @@ Future<Song?> _buildSong(
   double? replayGainAlbumDb;
 
   try {
-    final extracted =
-        await metadataReader.read(file, extractCover: extractCover);
+    final extracted = await metadataReader.read(
+      file,
+      extractCover: extractCover,
+      format: format,
+    );
     title = extracted.title ?? title;
     artist = extracted.artist ?? artist;
     album = extracted.album;
