@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import '../../core/error/failures.dart';
+import '../../core/utils/crash_logger.dart';
 import '../../core/utils/artist_splitter.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/audio_format.dart';
@@ -79,6 +80,24 @@ final class _IndexingProgress extends _IndexingMessage {
   final Song? song;
 }
 
+final class _IndexingProfile extends _IndexingMessage {
+  const _IndexingProfile({
+    required this.readMetadataMicroseconds,
+    required this.readMetadataCalls,
+    required this.readAllMetadataMicroseconds,
+    required this.readAllMetadataCalls,
+    required this.cacheCoverArtMicroseconds,
+    required this.cacheCoverArtCalls,
+  });
+
+  final int readMetadataMicroseconds;
+  final int readMetadataCalls;
+  final int readAllMetadataMicroseconds;
+  final int readAllMetadataCalls;
+  final int cacheCoverArtMicroseconds;
+  final int cacheCoverArtCalls;
+}
+
 final class _IndexingDone extends _IndexingMessage {
   const _IndexingDone();
 }
@@ -86,6 +105,129 @@ final class _IndexingDone extends _IndexingMessage {
 final class _IndexingFailed extends _IndexingMessage {
   const _IndexingFailed(this.message);
   final String message;
+}
+
+class _WorkerTimingAccumulator {
+  int readMetadataMicroseconds = 0;
+  int readMetadataCalls = 0;
+  int readAllMetadataMicroseconds = 0;
+  int readAllMetadataCalls = 0;
+  int cacheCoverArtMicroseconds = 0;
+  int cacheCoverArtCalls = 0;
+
+  void record(String phase, int elapsedMicroseconds) {
+    switch (phase) {
+      case 'amr.readMetadata':
+        readMetadataMicroseconds += elapsedMicroseconds;
+        readMetadataCalls++;
+        break;
+      case 'amr.readAllMetadata':
+        readAllMetadataMicroseconds += elapsedMicroseconds;
+        readAllMetadataCalls++;
+        break;
+      case 'cacheCoverArt':
+        cacheCoverArtMicroseconds += elapsedMicroseconds;
+        cacheCoverArtCalls++;
+        break;
+    }
+  }
+
+  _IndexingProfile snapshot() {
+    return _IndexingProfile(
+      readMetadataMicroseconds: readMetadataMicroseconds,
+      readMetadataCalls: readMetadataCalls,
+      readAllMetadataMicroseconds: readAllMetadataMicroseconds,
+      readAllMetadataCalls: readAllMetadataCalls,
+      cacheCoverArtMicroseconds: cacheCoverArtMicroseconds,
+      cacheCoverArtCalls: cacheCoverArtCalls,
+    );
+  }
+}
+
+class _ScanPhaseTotals {
+  int microseconds = 0;
+  int calls = 0;
+  int filesProcessed = 0;
+
+  void add({
+    required int elapsedMicroseconds,
+    required int callCount,
+    required int processedFiles,
+  }) {
+    microseconds += elapsedMicroseconds;
+    calls += callCount;
+    filesProcessed += processedFiles;
+  }
+}
+
+class _ScanProfile {
+  static const phases = <String>[
+    'walk',
+    'amr.readMetadata',
+    'amr.readAllMetadata',
+    'cacheCoverArt',
+    'flushBatch',
+  ];
+
+  final Map<String, _ScanPhaseTotals> _totals = {
+    for (final phase in phases) phase: _ScanPhaseTotals(),
+  };
+
+  void add(
+    String phase, {
+    required int elapsedMicroseconds,
+    required int calls,
+    required int filesProcessed,
+  }) {
+    _totals[phase]!.add(
+      elapsedMicroseconds: elapsedMicroseconds,
+      callCount: calls,
+      processedFiles: filesProcessed,
+    );
+  }
+
+  void addWorkerProfile(_IndexingProfile snapshot) {
+    add(
+      'amr.readMetadata',
+      elapsedMicroseconds: snapshot.readMetadataMicroseconds,
+      calls: snapshot.readMetadataCalls,
+      filesProcessed: snapshot.readMetadataCalls,
+    );
+    add(
+      'amr.readAllMetadata',
+      elapsedMicroseconds: snapshot.readAllMetadataMicroseconds,
+      calls: snapshot.readAllMetadataCalls,
+      filesProcessed: snapshot.readAllMetadataCalls,
+    );
+    add(
+      'cacheCoverArt',
+      elapsedMicroseconds: snapshot.cacheCoverArtMicroseconds,
+      calls: snapshot.cacheCoverArtCalls,
+      filesProcessed: snapshot.cacheCoverArtCalls,
+    );
+  }
+
+  void log(
+    String pass, {
+    required int wallMilliseconds,
+    required int workers,
+  }) {
+    for (final phase in phases) {
+      final totals = _totals[phase]!;
+      CrashLogger.logEvent(
+        'scan_profile',
+        'pasada=$pass fase=$phase '
+        'ms_acumulados=${(totals.microseconds / 1000).toStringAsFixed(3)} '
+        'llamadas=${totals.calls} '
+        'archivos_procesados=${totals.filesProcessed}',
+      );
+    }
+    CrashLogger.logEvent(
+      'scan_profile',
+      'pasada=$pass fase=total '
+      'wall_ms=$wallMilliseconds workers=$workers',
+    );
+  }
 }
 
 class _WorkerArgs {
@@ -124,7 +266,9 @@ String _computeSectionKey(String raw) {
 }
 
 Future<void> _workerIsolateEntry(_WorkerArgs args) async {
-  const metadataReader = MetadataDatasource();
+  final workerTiming = _WorkerTimingAccumulator();
+  final metadataReader = MetadataDatasource(onTiming: workerTiming.record);
+  late final Object completionMessage;
 
   try {
     for (final (path, format) in args.files) {
@@ -147,14 +291,18 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
         args.sendPort.send(_IndexingProgress(0, 0, song));
       }
     }
-    args.sendPort.send(args.extractCover ? 'DONE' : const _IndexingDone());
+    completionMessage = args.extractCover ? 'DONE' : const _IndexingDone();
   } catch (e) {
     if (!args.extractCover) {
-      args.sendPort.send(_IndexingFailed(e.toString()));
+      completionMessage = _IndexingFailed(e.toString());
     } else {
-      args.sendPort.send('DONE');
+      completionMessage = 'DONE';
     }
   }
+
+  // The profile must arrive before the terminal message closes the receiver.
+  args.sendPort.send(workerTiming.snapshot());
+  args.sendPort.send(completionMessage);
 }
 
 Future<Song?> _buildSong(
@@ -182,8 +330,11 @@ Future<Song?> _buildSong(
   double? replayGainAlbumDb;
 
   try {
-    final extracted =
-        await metadataReader.read(file, extractCover: extractCover);
+    final extracted = await metadataReader.read(
+      file,
+      extractCover: extractCover,
+      format: format,
+    );
     title = extracted.title ?? title;
     artist = extracted.artist ?? artist;
     album = extracted.album;
@@ -442,7 +593,10 @@ class SongRepositoryImpl implements SongRepository {
         excludedResult.valueOrNull?.map((e) => e.path).toSet() ?? {};
 
     onProgress?.call(0, 0);
-    const scanner = AudioFileScanner();
+    final wallWatch = Stopwatch()..start();
+    final scanProfile = _ScanProfile();
+    final scannerProfile = AudioFileScannerProfile();
+    final scanner = AudioFileScanner(profile: scannerProfile);
     final allFiles = <(String, AudioFormat)>[];
 
     for (final dir in directoryPaths) {
@@ -453,12 +607,31 @@ class SongRepositoryImpl implements SongRepository {
       }
     }
 
+    scanProfile.add(
+      'walk',
+      elapsedMicroseconds: scannerProfile.elapsedMicroseconds,
+      calls: scannerProfile.calls,
+      filesProcessed: scannerProfile.filesProcessed,
+    );
+
     if (allFiles.isEmpty) {
       _isScanning = false;
+      wallWatch.stop();
+      scanProfile.log(
+        'scan',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return const Ok(null);
     }
 
-    return _reparseAndUpsert(allFiles, onProgress: onProgress);
+    return _reparseAndUpsert(
+      allFiles,
+      onProgress: onProgress,
+      profile: scanProfile,
+      pass: 'scan',
+      wallWatch: wallWatch,
+    );
   }
 
   /// Shared tail for any "reparse these files and upsert by filePath"
@@ -489,8 +662,13 @@ class SongRepositoryImpl implements SongRepository {
   Future<Result<void, Failure>> _reparseAndUpsert(
     List<(String, AudioFormat)> allFiles, {
     void Function(int current, int total)? onProgress,
+    required _ScanProfile profile,
+    required String pass,
+    Stopwatch? wallWatch,
   }) async {
+    final passWallWatch = wallWatch ?? (Stopwatch()..start());
     final workerCount = math.min(Platform.numberOfProcessors, 4);
+    final effectiveWorkerCount = math.min(workerCount, allFiles.length).toInt();
     final chunkSize = (allFiles.length / workerCount).ceil();
 
     final completer = Completer<Result<void, Failure>>();
@@ -503,22 +681,41 @@ class SongRepositoryImpl implements SongRepository {
       if (batchSongs.isEmpty) return;
       final toInsert = List<Song>.of(batchSongs);
       batchSongs.clear();
-      await _db.batch((batch) {
-        for (final song in toInsert) {
-          final companion = _mapper.toCompanionForUpsert(song);
-          batch.insert(
-            _db.songs,
-            companion,
-            onConflict:
-                DoUpdate((_) => companion, target: [_db.songs.filePath]),
-          );
-        }
-      });
+      final flushWatch = Stopwatch()..start();
+      try {
+        await _db.batch((batch) {
+          for (final song in toInsert) {
+            final companion = _mapper.toCompanionForUpsert(song);
+            batch.insert(
+              _db.songs,
+              companion,
+              onConflict: DoUpdate(
+                (_) => companion,
+                target: [_db.songs.filePath],
+              ),
+            );
+          }
+        });
+      } finally {
+        flushWatch.stop();
+        profile.add(
+          'flushBatch',
+          elapsedMicroseconds: flushWatch.elapsedMicroseconds,
+          calls: 1,
+          filesProcessed: toInsert.length,
+        );
+      }
     }
 
     void finish(Result<void, Failure> result) {
       if (!completer.isCompleted) {
         _isScanning = false;
+        passWallWatch.stop();
+        profile.log(
+          pass,
+          wallMilliseconds: passWallWatch.elapsedMilliseconds,
+          workers: effectiveWorkerCount,
+        );
         completer.complete(result);
         if (result.isOk && _enableBackgroundCoverExtraction) {
           unawaited(_startBackgroundCoverExtraction());
@@ -540,6 +737,8 @@ class SongRepositoryImpl implements SongRepository {
       receivePort.listen((rawMessage) async {
         try {
           switch (rawMessage) {
+            case final _IndexingProfile profileMessage:
+              profile.addWorkerProfile(profileMessage);
             case _IndexingProgress(:final song):
               if (song != null) {
                 batchSongs.add(song);
@@ -618,7 +817,12 @@ class SongRepositoryImpl implements SongRepository {
     }
 
     final files = candidates.map((r) => (r.filePath, r.format)).toList();
-    return _reparseAndUpsert(files, onProgress: onProgress);
+    return _reparseAndUpsert(
+      files,
+      onProgress: onProgress,
+      profile: _ScanProfile(),
+      pass: 't9_recovery',
+    );
   }
 
   Future<void> _startBackgroundCoverExtraction() async {
@@ -626,6 +830,8 @@ class SongRepositoryImpl implements SongRepository {
       return;
     }
     _isExtractingCovers = true;
+    final wallWatch = Stopwatch()..start();
+    final coverProfile = _ScanProfile();
 
     final List<SongRow> songsWithoutCover;
     try {
@@ -636,15 +842,29 @@ class SongRepositoryImpl implements SongRepository {
     } catch (e) {
       _isExtractingCovers = false;
       debugPrint('Failed to query songs without cover: $e');
+      wallWatch.stop();
+      coverProfile.log(
+        'covers',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return;
     }
 
     if (songsWithoutCover.isEmpty) {
       _isExtractingCovers = false;
+      wallWatch.stop();
+      coverProfile.log(
+        'covers',
+        wallMilliseconds: wallWatch.elapsedMilliseconds,
+        workers: 0,
+      );
       return;
     }
 
     final workerCount = math.min(Platform.numberOfProcessors, 2);
+    final effectiveWorkerCount =
+        math.min(workerCount, songsWithoutCover.length).toInt();
     final chunkSize = (songsWithoutCover.length / workerCount).ceil();
     final spawner = _coverWorkerSpawner ?? _defaultCoverWorkerSpawner;
 
@@ -679,6 +899,7 @@ class SongRepositoryImpl implements SongRepository {
       pendingUpdates.clear();
       thresholdFlushPending = false;
 
+      final flushWatch = Stopwatch()..start();
       try {
         await _db.transaction(() async {
           for (final entry in batch.entries) {
@@ -699,6 +920,14 @@ class SongRepositoryImpl implements SongRepository {
             pendingUpdates.putIfAbsent(entry.key, () => entry.value);
           }
         }
+      } finally {
+        flushWatch.stop();
+        coverProfile.add(
+          'flushBatch',
+          elapsedMicroseconds: flushWatch.elapsedMicroseconds,
+          calls: 1,
+          filesProcessed: batch.length,
+        );
       }
     }
 
@@ -722,6 +951,12 @@ class SongRepositoryImpl implements SongRepository {
       try {
         await enqueueFlush(isFinal: true);
       } finally {
+        wallWatch.stop();
+        coverProfile.log(
+          'covers',
+          wallMilliseconds: wallWatch.elapsedMilliseconds,
+          workers: effectiveWorkerCount,
+        );
         _isExtractingCovers = false;
         if (!extractionCompleter.isCompleted) {
           extractionCompleter.complete();
@@ -742,7 +977,9 @@ class SongRepositoryImpl implements SongRepository {
       final receivePort = ReceivePort();
 
       receivePort.listen((message) async {
-        if (message is Map<String, dynamic>) {
+        if (message is _IndexingProfile) {
+          coverProfile.addWorkerProfile(message);
+        } else if (message is Map<String, dynamic>) {
           final filePath = message['filePath'] as String?;
           final path = message['path'] as String?;
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as amr;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import '../../domain/entities/audio_format.dart';
 
 /// Metadata extracted from a single audio file, normalized into the shape
 /// `_buildSong` in `song_repository_impl.dart` consumes.
@@ -71,6 +72,12 @@ class ExtractedMetadata {
   }
 }
 
+/// Reports elapsed microseconds for an individual metadata operation.
+typedef MetadataTimingCallback = void Function(
+  String phase,
+  int elapsedMicroseconds,
+);
+
 /// Single source of truth for audio-file metadata on every platform.
 ///
 /// Uses `audio_metadata_reader` (pure Dart, no native code) as its only
@@ -87,48 +94,68 @@ class ExtractedMetadata {
 /// ticket T9.1) can move to a genuinely async implementation without
 /// touching call sites.
 class MetadataDatasource {
-  const MetadataDatasource();
+  const MetadataDatasource({this.onTiming});
 
-  Future<ExtractedMetadata> read(File file, {bool extractCover = true}) async {
+  /// Optional instrumentation callback, invoked after each measured phase.
+  final MetadataTimingCallback? onTiming;
+
+  Future<ExtractedMetadata> read(
+    File file, {
+    bool extractCover = true,
+    AudioFormat? format,
+  }) async {
     try {
       // Primary pass. `getImage: extractCover` is passed straight through:
       // when extractCover is false (the scanner path during indexing), amr
       // skips reading APIC/Vorbis METADATA_BLOCK_PICTURE bytes entirely —
       // that is what keeps the initial scan cheap.
-      final meta = amr.readMetadata(file, getImage: extractCover);
-
-      // ReplayGain is only recoverable via `readAllMetadata()`'s typed
-      // subclasses. `VorbisMetadata` (FLAC, Opus, Ogg Vorbis) exposes
-      // `replayGainTrackGain` / `replayGainAlbumGain` as `List<String>`;
-      // `Mp3Metadata`, `Mp4Metadata` and `RiffMetadata` (MP3, M4A, WAV,
-      // AIFF) do not. MP3/M4A ReplayGain is therefore a known regression
-      // vs. the pre-T9 TagLib path on desktop — where TagLib DID load and
-      // read it — tracked as a separate P1. On Android the MP3 ReplayGain
-      // never worked (TagLib never loaded there), so this is not a
-      // regression on the target device.
-      //
-      // `getImage: false` is passed explicitly. The package's default is
-      // `getImage: true`, which would force a decode of every embedded
-      // picture in this second pass even when the caller asked for
-      // `extractCover: false` — silently negating the whole point of the
-      // cheaper scanner path. Vorbis comment ReplayGain lives in a text
-      // metadata block, never in a picture block, so this flag has zero
-      // effect on the values we are actually reading here.
-      double? replayGainTrackDb;
-      double? replayGainAlbumDb;
-      try {
-        final allTag = amr.readAllMetadata(file, getImage: false);
-        if (allTag is amr.VorbisMetadata) {
-          if (allTag.replayGainTrackGain.isNotEmpty) {
-            replayGainTrackDb = _parseDbValue(allTag.replayGainTrackGain.first);
-          }
-          if (allTag.replayGainAlbumGain.isNotEmpty) {
-            replayGainAlbumDb = _parseDbValue(allTag.replayGainAlbumGain.first);
+      final timingCallback = onTiming;
+      final readMetadataWatch =
+          timingCallback == null ? null : (Stopwatch()..start());
+      final meta = (() {
+        try {
+          return amr.readMetadata(file, getImage: extractCover);
+        } finally {
+          if (readMetadataWatch != null) {
+            readMetadataWatch.stop();
+            timingCallback?.call(
+              'amr.readMetadata',
+              readMetadataWatch.elapsedMicroseconds,
+            );
           }
         }
-      } catch (_) {
-        // Best-effort. A malformed or absent ReplayGain tag must never
-        // fail the whole read — the rest of the metadata is still valid.
+      })();
+
+      // ReplayGain extraction from Vorbis comments
+      double? replayGainTrackDb;
+      double? replayGainAlbumDb;
+      if (format == null || _needsReplayGainPass(format)) {
+        final readAllMetadataWatch =
+            timingCallback == null ? null : (Stopwatch()..start());
+        try {
+          final allTag = amr.readAllMetadata(file, getImage: false);
+          if (allTag is amr.VorbisMetadata) {
+            if (allTag.replayGainTrackGain.isNotEmpty) {
+              replayGainTrackDb =
+                  _parseDbValue(allTag.replayGainTrackGain.first);
+            }
+            if (allTag.replayGainAlbumGain.isNotEmpty) {
+              replayGainAlbumDb =
+                  _parseDbValue(allTag.replayGainAlbumGain.first);
+            }
+          }
+        } catch (_) {
+          // Best-effort. A malformed or absent ReplayGain tag must never
+          // fail the whole read — the rest of the metadata is still valid.
+        } finally {
+          if (readAllMetadataWatch != null) {
+            readAllMetadataWatch.stop();
+            timingCallback?.call(
+              'amr.readAllMetadata',
+              readAllMetadataWatch.elapsedMicroseconds,
+            );
+          }
+        }
       }
 
       // Cover: prefer the explicitly-typed front cover; fall back to
@@ -173,21 +200,34 @@ class MetadataDatasource {
     required String cacheDirectory,
     required String coverId,
   }) async {
-    final outPath = p.join(cacheDirectory, '$coverId.jpg');
-    final file = File(outPath);
-
-    if (await file.exists()) {
-      return outPath;
-    }
-
-    await Directory(cacheDirectory).create(recursive: true);
-
+    final timingCallback = onTiming;
+    final cacheCoverWatch =
+        timingCallback == null ? null : (Stopwatch()..start());
     try {
-      await file.writeAsBytes(coverBytes);
-      return outPath;
-    } catch (e) {
-      debugPrint('Failed to write cover art for $coverId: $e');
-      return null;
+      final outPath = p.join(cacheDirectory, '$coverId.jpg');
+      final file = File(outPath);
+
+      if (await file.exists()) {
+        return outPath;
+      }
+
+      await Directory(cacheDirectory).create(recursive: true);
+
+      try {
+        await file.writeAsBytes(coverBytes);
+        return outPath;
+      } catch (e) {
+        debugPrint('Failed to write cover art for $coverId: $e');
+        return null;
+      }
+    } finally {
+      if (cacheCoverWatch != null) {
+        cacheCoverWatch.stop();
+        timingCallback?.call(
+          'cacheCoverArt',
+          cacheCoverWatch.elapsedMicroseconds,
+        );
+      }
     }
   }
 
@@ -209,5 +249,11 @@ class MetadataDatasource {
   double? _parseDbValue(String raw) {
     final cleaned = raw.replaceAll(' dB', '').trim();
     return double.tryParse(cleaned);
+  }
+
+  bool _needsReplayGainPass(AudioFormat format) {
+    return format == AudioFormat.flac ||
+        format == AudioFormat.opus ||
+        format == AudioFormat.vorbis;
   }
 }

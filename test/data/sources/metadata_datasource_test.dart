@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nexo/data/sources/metadata_datasource.dart';
+import 'package:nexo/domain/entities/audio_format.dart';
 
 /// Path to the synthetic T9 fixtures. Kept as a directory constant so
 /// every test names its file the same way the generator script does.
@@ -209,6 +210,21 @@ void main() {
               'the T9 recovery pass find the row later.');
       expect(meta.artist, isNull);
       expect(meta.coverArtBytes, isNull);
+    });
+    test('format mp3 skips ReplayGain pass', () async {
+      final meta = await datasource.read(
+        _fixture('03_mp3_with_rg_tags.mp3'),
+        format: AudioFormat.mp3,
+      );
+      expect(meta.replayGainTrackDb, isNull);
+    });
+
+    test('format flac keeps ReplayGain pass', () async {
+      final meta = await datasource.read(
+        _fixture('01_flac_replaygain.flac'),
+        format: AudioFormat.flac,
+      );
+      expect(meta.replayGainTrackDb, closeTo(-3.50, 0.001));
     });
   });
 }
