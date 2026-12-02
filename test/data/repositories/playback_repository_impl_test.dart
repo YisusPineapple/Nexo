@@ -234,7 +234,8 @@ void main() {
       expect(result.valueOrNull?.position, const Duration(seconds: 42));
     });
   });
-    group('Contract Hardening (Result Err on DB failure)', () {
+
+  group('Contract Hardening (Result Err on DB failure)', () {
     test('saveQueue returns Err(UnexpectedFailure) when the DB is closed',
         () async {
       final a = await persistedSong(1);
@@ -244,7 +245,6 @@ void main() {
         source: const ManualQueueSource(),
       ).valueOrNull!;
 
-      // Force a DB failure
       await db.close();
 
       final result = await repo.saveQueue(queue);
@@ -270,7 +270,43 @@ void main() {
       );
     });
 
-    test('savePlaybackSettings returns Err(UnexpectedFailure) when the DB is closed',
+    test('getAllQueues returns Err(UnexpectedFailure) when the DB is closed',
+        () async {
+      await db.close();
+      final result = await repo.getAllQueues();
+
+      expect(result.isErr, isTrue,
+          reason:
+              'getAllQueues must return Err, not throw, when the DB fails.');
+      expect(
+        result.when(ok: (_) => null, err: (e) => e),
+        isA<UnexpectedFailure>(),
+      );
+    });
+
+    test('deleteQueue returns Err(UnexpectedFailure) when the DB is closed',
+        () async {
+      final a = await persistedSong(1);
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [a],
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+      await repo.saveQueue(queue);
+
+      await db.close();
+      final result = await repo.deleteQueue(const QueueId('q1'));
+
+      expect(result.isErr, isTrue,
+          reason: 'deleteQueue must return Err, not throw, when the DB fails.');
+      expect(
+        result.when(ok: (_) => null, err: (e) => e),
+        isA<UnexpectedFailure>(),
+      );
+    });
+
+    test(
+        'savePlaybackSettings returns Err(UnexpectedFailure) when the DB is closed',
         () async {
       await db.close();
       final result = await repo.savePlaybackSettings(PlaybackSettings.defaults);

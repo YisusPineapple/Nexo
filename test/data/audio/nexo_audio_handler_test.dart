@@ -1,0 +1,392 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' as ja;
+import 'package:nexo/data/audio/audio_player_repository_impl.dart';
+import 'package:nexo/data/audio/nexo_audio_handler.dart';
+import 'package:nexo/domain/entities/audio_format.dart';
+import 'package:nexo/domain/entities/crossfade_config.dart';
+import 'package:nexo/domain/entities/repeat_mode.dart';
+import 'package:nexo/domain/entities/song.dart';
+import 'package:nexo/domain/value_objects/artist_id.dart';
+import 'package:nexo/domain/value_objects/song_id.dart';
+
+Song _song(int id, {Duration duration = const Duration(seconds: 20)}) {
+  return Song.create(
+    id: SongId(id),
+    title: 'Title $id',
+    trackArtistId: const ArtistId('artist-1'),
+    duration: duration,
+    filePath: '/music/$id.mp3',
+    format: AudioFormat.mp3,
+    fileSizeBytes: 1000,
+    dateAddedUtc: DateTime.utc(2026, 1, 1),
+  ).valueOrNull!;
+}
+
+final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
+  ja.ProcessingState _processingState = ja.ProcessingState.idle;
+  bool _playing = false;
+  Duration _position = Duration.zero;
+  final Duration _bufferedPosition = Duration.zero;
+  double _speed = 1.0;
+  Duration? _duration;
+
+  final List<double> volumes = <double>[];
+  int playCount = 0;
+  int pauseCount = 0;
+  int stopCount = 0;
+  String? loadedFilePath;
+
+  final StreamController<Duration> _positionController =
+      StreamController<Duration>.broadcast();
+  final StreamController<Duration?> _durationController =
+      StreamController<Duration?>.broadcast();
+  final StreamController<bool> _playingController =
+      StreamController<bool>.broadcast();
+  final StreamController<void> _playbackEventController =
+      StreamController<void>.broadcast();
+  final StreamController<ja.ProcessingState> _processingStateController =
+      StreamController<ja.ProcessingState>.broadcast();
+
+  @override
+  ja.ProcessingState get processingState => _processingState;
+
+  @override
+  bool get playing => _playing;
+
+  @override
+  Duration get position => _position;
+
+  @override
+  Duration get bufferedPosition => _bufferedPosition;
+
+  @override
+  double get speed => _speed;
+
+  @override
+  Duration? get duration => _duration;
+
+  @override
+  Stream<Duration> get positionStream => _positionController.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _durationController.stream;
+
+  @override
+  Stream<bool> get playingStream => _playingController.stream;
+
+  @override
+  Stream<void> get playbackEventStream => _playbackEventController.stream;
+
+  @override
+  Stream<ja.ProcessingState> get processingStateStream =>
+      _processingStateController.stream;
+
+  void emitPosition(Duration pos) {
+    _position = pos;
+    if (!_positionController.isClosed) {
+      _positionController.add(pos);
+    }
+  }
+
+  void emitProcessingState(ja.ProcessingState state) {
+    _processingState = state;
+    if (!_processingStateController.isClosed) {
+      _processingStateController.add(state);
+    }
+  }
+
+  @override
+  Future<Duration?> setFilePath(
+    String filePath, {
+    Duration? initialPosition,
+  }) async {
+    loadedFilePath = filePath;
+    _position = initialPosition ?? Duration.zero;
+    _duration = const Duration(seconds: 20);
+    _processingState = ja.ProcessingState.ready;
+    if (!_durationController.isClosed) {
+      _durationController.add(_duration);
+    }
+    if (!_processingStateController.isClosed) {
+      _processingStateController.add(_processingState);
+    }
+    return _duration;
+  }
+
+  @override
+  Future<Duration?> setClip({
+    Duration? start,
+    Duration? end,
+  }) async {
+    return _duration;
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
+  }
+
+  @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
+  Future<void> play() async {
+    playCount++;
+    _playing = true;
+    if (!_playingController.isClosed) {
+      _playingController.add(true);
+    }
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCount++;
+    _playing = false;
+    if (!_playingController.isClosed) {
+      _playingController.add(false);
+    }
+  }
+
+  @override
+  Future<void> seek(Duration? position) async {
+    _position = position ?? Duration.zero;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCount++;
+    _playing = false;
+    _processingState = ja.ProcessingState.idle;
+    if (!_playingController.isClosed) {
+      _playingController.add(false);
+    }
+    if (!_processingStateController.isClosed) {
+      _processingStateController.add(_processingState);
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _positionController.close();
+    await _durationController.close();
+    await _playingController.close();
+    await _playbackEventController.close();
+    await _processingStateController.close();
+  }
+}
+
+void main() {
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+  });
+
+  group('NexoAudioHandler — syncQueue(-1), F2, and F7 tests', () {
+    late _FakeAudioPlayerPort playerA;
+    late _FakeAudioPlayerPort playerB;
+    late NexoAudioHandler handler;
+
+    setUp(() {
+      playerA = _FakeAudioPlayerPort();
+      playerB = _FakeAudioPlayerPort();
+      handler = NexoAudioHandler.forTest(
+        playerA: playerA,
+        playerB: playerB,
+      );
+      handler.init();
+    });
+
+    tearDown(() async {
+      await handler.dispose();
+    });
+
+    test(
+        'syncQueue(-1) on cold start keeps _isEnded true without RangeError '
+        'or reactivating playback', () async {
+      await handler.syncQueue([_song(1), _song(2)], -1, RepeatMode.off);
+
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+      expect(handler.mediaItem.value, isNull);
+
+      // §10.4 + §10.7: finished state remains latched; play/skip are no-ops.
+      await handler.play();
+      await handler.advanceToNext();
+      await handler.advanceToPrevious();
+      expect(playerA.playCount, 0);
+      expect(playerB.playCount, 0);
+    });
+
+    test(
+        'syncQueue(-1) after active playback stops active and preloaded '
+        'players and keeps _isEnded true', () async {
+      final songs = [_song(1), _song(2)];
+      await handler.syncQueue(songs, 0, RepeatMode.off);
+      await handler.play();
+      expect(playerA.playing, isTrue);
+
+      playerA.stopCount = 0;
+      playerB.stopCount = 0;
+      playerA.playCount = 0;
+      playerB.playCount = 0;
+
+      await handler.syncQueue(songs, -1, RepeatMode.off);
+
+      expect(playerA.stopCount, 1);
+      expect(playerB.stopCount, 1);
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+
+      await handler.play();
+      await handler.advanceToNext();
+      expect(playerA.playCount, 0);
+      expect(playerB.playCount, 0);
+    });
+
+    test(
+        'AudioPlayerRepositoryImpl.updateQueue with currentIndex = -1 '
+        'returns Ok and preserves ended latch', () async {
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [_song(1), _song(2)],
+        currentIndex: -1,
+        repeatMode: RepeatMode.off,
+      );
+
+      expect(result.isOk, isTrue);
+      await handler.play();
+      expect(playerA.playCount, 0);
+    });
+
+    test(
+        'syncQueue with out-of-bounds positive index keeps _isEnded true and '
+        'does not reactivate playback without RangeError', () async {
+      await handler.syncQueue([_song(1), _song(2)], 5, RepeatMode.off);
+
+      expect(playerA.playing, isFalse);
+      await handler.play();
+      expect(playerA.playCount, 0);
+    });
+
+    test(
+        'F2: switching RepeatMode.all -> RepeatMode.off during active '
+        'crossfade on last track aborts crossfade cleanly without RangeError',
+        () async {
+      var endedCalls = 0;
+      final advancedIndices = <int>[];
+      handler.onQueueEnded = () {
+        endedCalls++;
+      };
+      handler.onQueueAdvanced = advancedIndices.add;
+
+      final songs = [_song(1), _song(2)];
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue(songs, 1, RepeatMode.all);
+      await handler.play();
+
+      // Trigger crossfade with 120 ms remaining on the 20 s track.
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerB.playCount, 1, reason: 'Crossfade must have started.');
+
+      playerA.stopCount = 0;
+
+      // User switches repeat mode to off while crossfade is in flight.
+      await handler.syncQueue(songs, 1, RepeatMode.off);
+
+      // Allow the 120 ms crossfade duration to elapse if not aborted.
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+
+      expect(endedCalls, 0);
+      expect(advancedIndices, isEmpty);
+      expect(
+        playerA.stopCount,
+        0,
+        reason: 'Active outgoing track must not be stopped mid-track.',
+      );
+      expect(playerA.volumes.last, 1.0);
+    });
+
+    test(
+        'F2 variant: switching RepeatMode.all -> RepeatMode.one during '
+        'active crossfade aborts crossfade without silencing active player',
+        () async {
+      final songs = [_song(1), _song(2)];
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue(songs, 1, RepeatMode.all);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerB.playCount, 1, reason: 'Crossfade must have started.');
+
+      playerA.stopCount = 0;
+
+      await handler.syncQueue(songs, 1, RepeatMode.one);
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+
+      expect(
+        playerA.stopCount,
+        0,
+        reason: 'Active track must keep playing until natural completion.',
+      );
+      expect(playerA.volumes.last, 1.0);
+      expect(playerB.playing, isFalse);
+    });
+
+    test(
+        'F2 defensive guard: completeCrossfadeForTest on last track with '
+        'RepeatMode.off latches _isEnded once without RangeError', () async {
+      var endedCalls = 0;
+      handler.onQueueEnded = () {
+        endedCalls++;
+      };
+
+      await handler.syncQueue([_song(1), _song(2)], 1, RepeatMode.off);
+      handler.completeCrossfadeForTest();
+      handler.completeCrossfadeForTest();
+
+      expect(endedCalls, 1);
+      await handler.play();
+      expect(playerA.playCount, 0);
+    });
+
+    test('F7: stale completed event from inactive player is ignored', () async {
+      var endedCalls = 0;
+      final advancedIndices = <int>[];
+      handler.onQueueEnded = () {
+        endedCalls++;
+      };
+      handler.onQueueAdvanced = advancedIndices.add;
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.play();
+
+      // playerA is active; completion from inactive playerB must be ignored.
+      playerB.emitProcessingState(ja.ProcessingState.completed);
+      await pumpEventQueue();
+
+      expect(endedCalls, 0);
+      expect(advancedIndices, isEmpty);
+      expect(playerA.playing, isTrue);
+    });
+  });
+}
