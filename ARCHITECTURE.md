@@ -3,8 +3,8 @@
 Repo: `github.com/YisusPineapple/Nexo` (branch `main`)
 Package Name: `io.github.yisus.nexo`
 `origin/main` HEAD: `9202eb0`, version `0.0.12-beta+114`.
-Active Slice B branch: `fix/slice-b-queue-end` (post-`9202eb0`).
-Audit baseline: `9669e61` (+112). Toolchain: Flutter 3.44.7 / Dart 3.12.2.
+Slice B branch: `fix/slice-b-queue-end` (post-`9202eb0`, pending PR merge to `main`).
+Audit baseline: `9669e61` (+112). Toolchain: Flutter 3.44.7 / Dart 3.12.2 (`archive 3.6.1`, `drift 2.34.3`, `sqlite3 3.5.0`).
 Database schema (Drift): `schemaVersion = 17` (verified by `migration_v14_to_v15_test.dart`, `migration_v15_to_v16_test.dart`, `migration_v16_to_v17_test.dart`).
 
 General state: Sprint 9 (Stability and FOSS) remains the engineering track, while Phase 0 / Task N covers operational safety and release readiness work.
@@ -19,7 +19,7 @@ T2.1 closed on 2026-11-14: batching of `cover_art_path` writes in `_startBackgro
 
 Task 0.1 and CI build numbering unification (`8f0bb87`, PR #1) merged to `main`; scan-timing profiling (`7a851f7`, PR #2 `9202eb0`) merged to `main`.
 
-Slice B hardening on `fix/slice-b-queue-end`: `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`, `B3` acceptance, `Fix 5` Option 5A), `B1` symmetry tests closed, `syncQueue(-1)` + `F2` + `dispose()` fixed and unit-tested (`283 passed + 1 skipped`, `flutter analyze` clean), `[VERIFICAR]` removed with evidence, and physical TECNO KJ5 verification passed for queue-end teardown, live crossfade `all -> one -> off`, and finished-queue cold start. Pending only 30s screencast confirmation + commit/merge before formal Task 0.2 handoff. See `docs/state/` and `docs/decisions/ADR_001_queue_end_audio_contract.md`.
+Slice B closed on `fix/slice-b-queue-end`: `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`, `B3` acceptance, `Fix 5` Option 5A), `B1` symmetry tests closed, `syncQueue(-1)` + `F2` + `dispose()` fixed and unit-tested (`283 passed + 1 skipped`, `flutter analyze` clean), `[VERIFICAR]` removed with evidence, and physical TECNO KJ5 verification passed for queue-end teardown, live crossfade `all -> one -> off`, and finished-queue cold start (30s screencast waived by owner, analogous to `+103`). Handoff to Phase 0 / Task 0.2 ready upon PR merge to `main`. See `docs/state/` and `docs/decisions/ADR_001_queue_end_audio_contract.md`.
 
 T4 has no recovered ticket record or implementation evidence in the repo history; this is intentionally documented as an evidence gap rather than a fictional scope item.
 
@@ -87,11 +87,11 @@ LRU cache: 4 pages × 50 rows. Eviction cancels the evicted page's subscription;
 
 Root cause confirmed at the time: `_coversUpdatedController.add(null)` was never invoked — a dead reactive pipe, not a page-invalidation problem. T1 gave stable identity to `SongId`. T2 closed the loop: `coversUpdatedStream` / `_coversUpdatedController` and the full-list `FutureProvider` removed; cover reactivity now comes natively from `watchSongsWindow` over `_db.songs`. Verified by four tests confirming that a change to `coverArtPath` / `title` / `lyricOffsetMs` on a song inside the visible window re-emits with the new value.
 
-### 2.2 — Audio engine refactor and queue-end transition — Queue-end hardened on `fix/slice-b-queue-end`; broader refactor remains OPEN
+### 2.2 — Audio engine refactor and queue-end transition — Queue-end/Slice B CLOSED on `fix/slice-b-queue-end`; broader refactor remains OPEN
 
 `NexoAudioHandler`: crossfade logic depends on `_isPlayerAActive` / `_isTransitioning` / `_isSkipping` plus pseudo-state `_frozenProgress > 0.0`. The broader engine refactor remains an unnumbered P1 item.
 
-Queue-end & Slice B hardening (`038c8b4` + `fix/slice-b-queue-end`):
+Queue-end & Slice B closure (`038c8b4` + `fix/slice-b-queue-end`):
 
 - `038c8b4` (+113) landed F1 (`_isEnded` latch + `PlaybackQueueCallbacks` shared FIFO serializer) and F7 (active-player check on `completed`).
 - `docs/decisions/ADR_001_queue_end_audio_contract.md` formally ratified §10.1, §10.2, §10.3, §10.4, §10.7, accepted B3 with its documented limitation, and approved Fix 5 Option 5A.
@@ -102,7 +102,7 @@ Queue-end & Slice B hardening (`038c8b4` + `fix/slice-b-queue-end`):
   - **`dispose()`:** stream subscriptions (`_playerAStateSub`, `_playerBStateSub`, `_positionSub`, `_durationSub`, `_playingSub`, `_playbackEventSub`, `_playingEventSub`) are cancelled before closing `StreamController`s.
   - **Fix 5:** `PlaybackQueueCallbacks` logs `Err` from `saveQueue` and `stopEngine` via `CrashLogger.logEvent` without throwing, without sensitive data, and without blocking `stopEngine()` inside `onEnded`.
   - **`[VERIFICAR]`:** AI-artifact comment removed after verifying `double.clamp` returns `double`.
-- Physical verification on TECNO KJ5 (`android-arm64`, Android 13, `--profile`): Scenarios 1 (natural queue end), 2 (live `RepeatMode.all -> one -> off` during crossfade), 3 (finished-queue cold start & re-entry), and 4 (`nexo_crash.log` clean) passed. Pending only 30s screencast confirmation + commit/merge for formal B4 closure.
+- Physical verification on TECNO KJ5 (`android-arm64`, Android 13, `--profile`): Scenarios 1 (natural queue end), 2 (live `RepeatMode.all -> one -> off` during crossfade), 3 (finished-queue cold start & re-entry), and 4 (`nexo_crash.log` clean) passed. 30s screencast explicitly waived by owner (visual recording gap noted, analogous to `+103`).
 
 ### 2.3 — Circuit breaker & preload/decode error resilience — OPEN
 
@@ -245,7 +245,7 @@ AIFF mojibake. The `"AdiÃ³s"` title in report 1 was an FLAC→AIFF transcoding
 
 [ ] No stable ticket ID assigned yet: circuit breaker for errors (§2.3).
 
-[ ] No stable ticket ID assigned yet: queue-end transition & Slice B (§2.2). Implemented and unit-tested (`283 passed + 1 skipped`, `ADR-001`, `Fix 5`, `F2`, `syncQueue(-1)`), plus physical verification on TECNO KJ5; pending 30s screencast confirmation + commit/merge.
+[x] Queue-end transition & Slice B (§2.2). Closed on `fix/slice-b-queue-end` (`283 passed + 1 skipped`, `ADR-001`, `Fix 5`, `F2`, `syncQueue(-1)`), plus physical verification on TECNO KJ5 (30s screencast waived by owner, analogous to `+103`).
 
 [ ] No stable ticket ID assigned yet: indexing error feedback regression (audit label N1). `c2422f5` removed the HomeShell error SnackBar; library hub has no AsyncError surface. Fix requires regression test + screencast. Independent from H3.
 
@@ -292,7 +292,7 @@ If a condition cannot yet be checked, it stays pending rather than declared sati
 Known coverage gap. The successful `_reparseAndUpsert` trigger path is not positively asserted in tests. Genuine gap, not a claim the path is broken.
 
 Slice B closure notes:
-- `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`), `B3` accepted with explicit pre-`ddce8bc` test limitation, `Fix 5` implemented with 4 tests, `B1` symmetry closed with 2 tests, `syncQueue(-1)` & `F2` & `dispose()` fixed and unit-tested, `[VERIFICAR]` removed with evidence, TECNO KJ5 physical verification passed; only 30s screencast confirmation + commit/merge pending.
+- `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`), `B3` accepted with explicit pre-`ddce8bc` test limitation, `Fix 5` implemented with 4 tests, `B1` symmetry closed with 2 tests, `syncQueue(-1)` & `F2` & `dispose()` fixed and unit-tested, `[VERIFICAR]` removed with evidence, TECNO KJ5 physical verification passed, 30s screencast waived by owner (analogous to `+103`).
 - Drift test hygiene: T2.1 multiple-AppDatabase warning is a benign false positive; optional cleanup.
 - Pre-existing preload/codec debt (§2.3 / `T7`): `_inactivePlayer` preload failures in `syncQueue()` abort valid track playback (`UnrecognizedInputFormatException` observed on TECNO KJ5 `adb logcat`).
 
@@ -300,7 +300,7 @@ Backup review note (pending verification during Phase 0 / Task 0.2 — Restore S
 
 `createBackup` appears to ignore `includePlaylists` and `includeSettings` when `includeLibrary` is true (single archive payload, no branching on non-library flags), and creates empty ZIPs if `includeLibrary` is false.
 
-`createBackup` copies `nexo.sqlite` directly after `PRAGMA wal_checkpoint(PASSIVE)` and uses synchronous `Isolate.run` closures over async `ZipFileEncoder` / `extractFileToDisk` calls in `archive ^3.6.1`.
+`createBackup` copies `nexo.sqlite` directly after `PRAGMA wal_checkpoint(PASSIVE)` and uses synchronous `Isolate.run` closures over async `ZipFileEncoder` / `extractFileToDisk` calls in `archive 3.6.1`.
 
 `restoreBackup` closes `_db` before copy/covers replacement, does not validate SQLite integrity or `user_version`, does not handle residual `-wal`/`-shm` or schema markers, and deletes `targetCovers` before `rename`.
 

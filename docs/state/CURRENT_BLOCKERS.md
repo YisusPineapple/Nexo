@@ -1,6 +1,6 @@
 # Current blockers
 
-## Resolved (through `fix/slice-b-queue-end`)
+## Resolved (Slice B closed on `fix/slice-b-queue-end`)
 
 - Remote CI verification (Run #99) and unified build numbering (`8f0bb87`, PR #1).
 - Version reconciliation (`+105` through `+114`).
@@ -10,11 +10,11 @@
 - **B2:** Closed on evidence.
 - **B3:** Formally accepted as closed in `ADR-001` (with documented pre-`ddce8bc` test limitation).
 - **Fix 5:** Implemented in `PlaybackQueueCallbacks` with 4 unit tests.
-- **`syncQueue(-1)` & `F2` & `dispose()` & `[VERIFICAR]`:** Fixed in `NexoAudioHandler`, reproduced red-to-green in unit/handler tests (`283 passed + 1 skipped`), and verified on physical TECNO KJ5 (Android 13, `--profile`) for queue-end teardown, live crossfade `all -> one -> off`, and finished-queue cold start.
+- **B4 / H3 (`syncQueue(-1)` & `F2` & `dispose()` & `[VERIFICAR]`):** Fixed in `NexoAudioHandler`, reproduced red-to-green in unit/handler tests (`283 passed + 1 skipped`), and verified manually on physical TECNO KJ5 (Android 13, `--profile`) for queue-end teardown, live crossfade `all -> one -> off`, and finished-queue cold start. 30s screencast explicitly waived by owner (visual recording gap noted, analogous to `+103`).
 
 ## Open blockers / decision gates
 
-- **B4 / H3 final PR closure gate:** Confirm/attach 30s screencast (`AGENTS.md` §6), commit and merge `fix/slice-b-queue-end` (excluding `.vscode/`), then hand off formally to Phase 0 / Task 0.2.
+- **Slice B PR merge:** Merge `fix/slice-b-queue-end` to `main` on GitHub so `main` receives Slice B closure before branching Task 0.2 cleanly.
 - **Real remote GitHub Release publication:** Unverified.
 - **T9 P0 formal smoke-test sign-off:** Metadata + 3,517/3,533 covers observed extracted in TECNO KJ5 `nexo_crash.log`; formal T9 smoke checklist & performance follow-up (`readAllMetadata` running inside `pasada=covers`) still open.
 
@@ -29,4 +29,4 @@
 
 ## Next planned task
 
-- Close PR/screencast gate for Slice B (`fix/slice-b-queue-end`), then begin **Phase 0 / Task 0.2 — Restore Safety** starting with characterization/regression tests verifying backup/restore hypotheses before production edits.
+- **Phase 0 / Task 0.2 — Restore Safety** (handoff ready once `fix/slice-b-queue-end` merges to `main`): start with characterization/regression tests verifying backup/restore hypotheses before production edits.
