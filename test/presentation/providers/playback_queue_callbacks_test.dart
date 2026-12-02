@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/core/utils/result.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/playback_queue.dart';
@@ -58,13 +59,16 @@ class _Harness {
         if (gate != null) {
           await gate.future;
         }
-        return const Ok(null);
+        return saveResult;
       },
       stopEngine: () async {
         stops++;
-        return const Ok(null);
+        return stopResult;
       },
       serializer: serializer,
+      logEvent: (category, message) {
+        logs.add((category: category, message: message));
+      },
     );
   }
 
@@ -73,9 +77,12 @@ class _Harness {
   final SerializedTaskQueue serializer = SerializedTaskQueue();
   final List<PlaybackQueue> writes = [];
   final List<PlaybackQueue> saves = [];
+  final List<({String category, String message})> logs = [];
   int stops = 0;
   bool saveStarted = false;
   Completer<void>? saveGate;
+  Result<void, Failure> saveResult = const Ok(null);
+  Result<void, Failure> stopResult = const Ok(null);
 
   Future<void> settle() => serializer.enqueue(() async {});
 }
@@ -89,6 +96,7 @@ void main() {
       expect(h.current!.currentIndex, 1);
       expect(h.saves.single.currentIndex, 1);
       expect(h.stops, 0);
+      expect(h.logs, isEmpty);
     });
 
     test('ended on the last track finishes the queue and stops once', () async {
@@ -98,6 +106,7 @@ void main() {
       expect(h.current!.currentIndex, -1);
       expect(h.saves.single.currentIndex, -1);
       expect(h.stops, 1);
+      expect(h.logs, isEmpty);
     });
   });
 
@@ -110,10 +119,6 @@ void main() {
       expect(h.current!.currentIndex, -1);
       final savesAfterFirst = h.saves.length;
 
-      // Second engine ended event (stale completion or media-button
-      // Next in the pre-teardown window). Pre-fix, this read the
-      // finished queue and withAdvancedToNext() wrapped it to 0,
-      // persisting a paused phantom track 1 with the engine stopped.
       h.callbacks.onEnded();
       await h.settle();
       expect(h.current!.currentIndex, -1,
@@ -167,11 +172,6 @@ void main() {
       expect(h.saveStarted, isTrue);
       expect(h.current!.currentIndex, 2);
 
-      // Ended arrives while the advanced save is still in flight.
-      // Pre-fix, ended ran unserialized: it read the stale index 1,
-      // advanced to 2 (not finished!), and stopped the engine — then
-      // the advanced task committed index 2, leaving a visible paused
-      // track 3 with a dead engine.
       h.callbacks.onEnded();
       await pumpEventQueue();
       expect(h.stops, 0,
@@ -188,6 +188,81 @@ void main() {
     });
   });
 
+  group(
+      'PlaybackQueueCallbacks — Fix 5 (Err logging without blocking teardown)',
+      () {
+    test('onEnded logs saveQueue Err without leaking sensitive details',
+        () async {
+      final h = _Harness(_queue(songCount: 2, currentIndex: 1))
+        ..saveResult = const Err(
+          UnexpectedFailure('/secret/music/path failure'),
+        );
+
+      h.callbacks.onEnded();
+      await h.settle();
+
+      expect(h.logs, hasLength(1));
+      expect(h.logs.single.category, 'playback.queue_callbacks');
+      expect(h.logs.single.message, contains('saveQueue'));
+      expect(h.logs.single.message, contains('UnexpectedFailure'));
+      expect(h.logs.single.message, isNot(contains('/secret/music/path')));
+    });
+
+    test('onEnded still executes stopEngine when saveQueue returns Err',
+        () async {
+      final h = _Harness(_queue(songCount: 2, currentIndex: 1))
+        ..saveResult = const Err(UnexpectedFailure('db write error'));
+
+      h.callbacks.onEnded();
+      await h.settle();
+
+      expect(h.current!.currentIndex, -1);
+      expect(h.stops, 1);
+      expect(h.logs, hasLength(1));
+    });
+
+    test('onEnded logs stopEngine Err without throwing', () async {
+      final h = _Harness(_queue(songCount: 2, currentIndex: 1))
+        ..stopResult = const Err(
+          PlaybackFailure(
+            'stop failed',
+            reason: PlaybackFailureReason.engineError,
+          ),
+        );
+
+      h.callbacks.onEnded();
+      await h.settle();
+
+      expect(h.stops, 1);
+      expect(h.logs, hasLength(1));
+      expect(h.logs.single.category, 'playback.queue_callbacks');
+      expect(h.logs.single.message, contains('stopEngine'));
+      expect(h.logs.single.message, contains('PlaybackFailure'));
+    });
+
+    test(
+        'onAdvanced logs saveQueue Err, keeps committed state, and keeps '
+        'serializer healthy for later callbacks', () async {
+      final h = _Harness(_queue(songCount: 3, currentIndex: 0))
+        ..saveResult = const Err(UnexpectedFailure('db write error'));
+
+      h.callbacks.onAdvanced(1);
+      await h.settle();
+
+      expect(h.current!.currentIndex, 1);
+      expect(h.logs, hasLength(1));
+      expect(h.logs.single.category, 'playback.queue_callbacks');
+      expect(h.logs.single.message, contains('onAdvanced'));
+      expect(h.logs.single.message, contains('saveQueue'));
+      expect(h.logs.single.message, contains('UnexpectedFailure'));
+
+      h.saveResult = const Ok(null);
+      h.callbacks.onAdvanced(2);
+      await h.settle();
+      expect(h.current!.currentIndex, 2);
+    });
+  });
+
   group('PlaybackQueueCallbacks — null state', () {
     test('ended with no active queue is a no-op', () async {
       final h = _Harness(null);
@@ -196,6 +271,7 @@ void main() {
       expect(h.writes, isEmpty);
       expect(h.saves, isEmpty);
       expect(h.stops, 0);
+      expect(h.logs, isEmpty);
     });
 
     test('advanced with no active queue is a no-op', () async {
@@ -204,6 +280,7 @@ void main() {
       await h.settle();
       expect(h.writes, isEmpty);
       expect(h.saves, isEmpty);
+      expect(h.logs, isEmpty);
     });
   });
 }

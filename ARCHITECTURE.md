@@ -2,8 +2,8 @@
 
 Repo: `github.com/YisusPineapple/Nexo` (branch `main`)
 Package Name: `io.github.yisus.nexo`
-Current HEAD: `038c8b4`, version `0.0.12-beta+113`.
-Documentation reconciliation build: `0.0.12-beta+114`.
+`origin/main` HEAD: `9202eb0`, version `0.0.12-beta+114`.
+Active Slice B branch: `fix/slice-b-queue-end` (post-`9202eb0`).
 Audit baseline: `9669e61` (+112). Toolchain: Flutter 3.44.7 / Dart 3.12.2.
 Database schema (Drift): `schemaVersion = 17` (verified by `migration_v14_to_v15_test.dart`, `migration_v15_to_v16_test.dart`, `migration_v16_to_v17_test.dart`).
 
@@ -17,7 +17,9 @@ T3 closed on 2026-09-17, verified on Linux dev box: 1408 unique cover files, zer
 
 T2.1 closed on 2026-11-14: batching of `cover_art_path` writes in `_startBackgroundCoverExtraction` verified in benchmark §5.4 (re-emisiones reducidas de 14.000 a 280 [50×], wall-clock de 21.97 s a 1.65 s [13,3×], CPU-in-map de 4.056 ms a 80,5 ms [98% reducción]). Ver `Sprint9_P0_T2.1.md`.
 
-2026-11-20 read-only technical audit of Slice B/H3 and N1 completed against baseline `9669e61`. Queue-end fix `038c8b4` (+113) subsequently landed and was pushed, implementing F1/F7. Documentation reconciled at +114. B1/B2 closed on evidence; B3 closure pending owner acceptance; B4/H3 remains open pending ratification, screencast, and physical Android verification. See `docs/state/`.
+Task 0.1 and CI build numbering unification (`8f0bb87`, PR #1) merged to `main`; scan-timing profiling (`7a851f7`, PR #2 `9202eb0`) merged to `main`.
+
+Slice B hardening on `fix/slice-b-queue-end`: `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`, `B3` acceptance, `Fix 5` Option 5A), `B1` symmetry tests closed, `syncQueue(-1)` + `F2` + `dispose()` fixed and unit-tested (`283 passed + 1 skipped`, `flutter analyze` clean), `[VERIFICAR]` removed with evidence, and physical TECNO KJ5 verification passed for queue-end teardown, live crossfade `all -> one -> off`, and finished-queue cold start. Pending only 30s screencast confirmation + commit/merge before formal Task 0.2 handoff. See `docs/state/` and `docs/decisions/ADR_001_queue_end_audio_contract.md`.
 
 T4 has no recovered ticket record or implementation evidence in the repo history; this is intentionally documented as an evidence gap rather than a fictional scope item.
 
@@ -43,7 +45,7 @@ LRU: Least Recently Used cache — 4 pages × 50 rows in `SongsWindowNotifier`.
 
 Dual-buffer: Nexo's gapless pattern — two `AudioPlayer` instances, one active one preloading, swapped on transition.
 
-H3 / N1 / F1 / F2 / F7: audit labels only, not repository ticket IDs unless the owner formally assigns identity. F-labels denote audit findings; F1/F7 addressed by `038c8b4`, F2 still open.
+H3 / N1 / F1 / F2 / F7: audit labels only, not repository ticket IDs unless the owner formally assigns identity. F-labels denote audit findings; F1/F7 addressed in `038c8b4`, F2 and `syncQueue(-1)` addressed on `fix/slice-b-queue-end`.
 
 ## 1. Resolved recently (Sprint 8 — historical, not to be re-litigated)
 
@@ -85,29 +87,28 @@ LRU cache: 4 pages × 50 rows. Eviction cancels the evicted page's subscription;
 
 Root cause confirmed at the time: `_coversUpdatedController.add(null)` was never invoked — a dead reactive pipe, not a page-invalidation problem. T1 gave stable identity to `SongId`. T2 closed the loop: `coversUpdatedStream` / `_coversUpdatedController` and the full-list `FutureProvider` removed; cover reactivity now comes natively from `watchSongsWindow` over `_db.songs`. Verified by four tests confirming that a change to `coverArtPath` / `title` / `lyricOffsetMs` on a song inside the visible window re-emits with the new value.
 
-### 2.2 — Audio engine refactor and queue-end transition — OPEN, no stable ticket ID assigned
+### 2.2 — Audio engine refactor and queue-end transition — Queue-end hardened on `fix/slice-b-queue-end`; broader refactor remains OPEN
 
-`NexoAudioHandler`: crossfade logic depends on `_isPlayerAActive` / `_isTransitioning` / `_isSkipping` plus pseudo-state `_frozenProgress > 0.0`.
+`NexoAudioHandler`: crossfade logic depends on `_isPlayerAActive` / `_isTransitioning` / `_isSkipping` plus pseudo-state `_frozenProgress > 0.0`. The broader engine refactor remains an unnumbered P1 item.
 
-The queue-end gapless transition was a visible bug: when the final track ends with repeat disabled, the player did not transition explicitly to the stopped state. This is not the same work item as the broader engine refactor and remains separately trackable.
+Queue-end & Slice B hardening (`038c8b4` + `fix/slice-b-queue-end`):
 
-No new ticket ID is assigned because the roadmap keeps historical identifiers fixed and does not define a safe successor sequence. The audio engine refactor, the queue-end issue, and the circuit breaker remain intentionally unnumbered backlog notes until that decision is formally made.
+- `038c8b4` (+113) landed F1 (`_isEnded` latch + `PlaybackQueueCallbacks` shared FIFO serializer) and F7 (active-player check on `completed`).
+- `docs/decisions/ADR_001_queue_end_audio_contract.md` formally ratified §10.1, §10.2, §10.3, §10.4, §10.7, accepted B3 with its documented limitation, and approved Fix 5 Option 5A.
+- `fix/slice-b-queue-end` introduced `NexoAudioPlayerPort` (`NexoAudioHandler.forTest`, zero `MethodChannel` mocks) and verified:
+  - `syncQueue(-1)` and out-of-range indices keep `_isEnded = true` and stop non-`idle` players without `RangeError` across all 6 caller routes (`PlayQueueUseCase._advance`, `SwitchQueueUseCase`, `PlaybackController.build`, `toggleShuffle`, `toggleRepeatMode`, `reorderQueue`).
+  - **F2:** active crossfades are aborted cleanly in `syncQueue()` when `isSameSong == true`, and `_completeCrossfade()` stops safely without `_currentIndex++` when `nextIndex == null`.
+  - **F7:** unit-tested on `NexoAudioHandler.forTest`.
+  - **`dispose()`:** stream subscriptions (`_playerAStateSub`, `_playerBStateSub`, `_positionSub`, `_durationSub`, `_playingSub`, `_playbackEventSub`, `_playingEventSub`) are cancelled before closing `StreamController`s.
+  - **Fix 5:** `PlaybackQueueCallbacks` logs `Err` from `saveQueue` and `stopEngine` via `CrashLogger.logEvent` without throwing, without sensitive data, and without blocking `stopEngine()` inside `onEnded`.
+  - **`[VERIFICAR]`:** AI-artifact comment removed after verifying `double.clamp` returns `double`.
+- Physical verification on TECNO KJ5 (`android-arm64`, Android 13, `--profile`): Scenarios 1 (natural queue end), 2 (live `RepeatMode.all -> one -> off` during crossfade), 3 (finished-queue cold start & re-entry), and 4 (`nexo_crash.log` clean) passed. Pending only 30s screencast confirmation + commit/merge for formal B4 closure.
 
-2026-11-20 audit + fix `038c8b4` addendum:
+### 2.3 — Circuit breaker & preload/decode error resilience — OPEN
 
-- Pre-fix presentation commits `c2422f5` (+109) and `fa92796` (+110) were partial mitigation only; `c2422f5` was not self-consistent without `fa92796` (working-tree desync; +108 never committed).
-- Fix `038c8b4` (+113) implements:
-  - F7: completion listeners require `identical(player, _activePlayer)`; stale completed from the outgoing player is ignored. Verified by code inspection (synchronous flip + flag-clear; stream events deliver afterward). No automated test (native players); no device evidence yet.
-  - F1 engine: `_isEnded` latch set at queue end and stop(); fires onQueueEnded once; play/next/previous no-ops on finished; cleared only by syncQueue/loadDirectly; engine keeps `_currentIndex` at last track.
-  - F1 controller: `PlaybackQueueCallbacks` seam; both callbacks share one SerializedTaskQueue; drop events on finished queue; commit state before awaiting persistence. 8 contract tests pin the F1 interleavings.
-- Callbacks remain `void` fire-and-forget (audit §10.3 answered by robust-handler design, not signature change).
-- Decisions embodied in code comments cite audit §10.1/§10.2/§10.3/§10.4/§10.7 and "Fix 5"; owner ratification PENDING and a formal decision record must be created.
-- STILL OPEN: F2 (crossfade-completion `_currentIndex++` unguarded `_queue[_currentIndex]`, untouched); Fix 5 (Err logging policy, deferred); syncQueue(-1) safety and re-entry paths (unverified); physical Android teardown verification; screencast (§6).
-- B4 remains open. The commit-message claim of closure is not accepted under §5; controller contract is tested, engine is inspected, device is pending.
+Not confirmed in code whether any limit exists on consecutive retries of corrupt files.
 
-### 2.3 — Circuit breaker for errors — OPEN, unverified
-
-Not confirmed in code whether any limit exists on consecutive retries of corrupt files. Still pending a dedicated audit.
+Device observation (TECNO KJ5, `adb logcat`, 2026-12-02): tapping an unreadable audio file — or a valid AAC track whose immediate next track (`nextIndex`) in `syncQueue()` is unreadable — triggers `androidx.media3.exoplayer.source.UnrecognizedInputFormatException` inside `NexoAudioHandler._loadSongIntoPlayer()`. Because `syncQueue()` does not isolate `_inactivePlayer` preload errors, `AudioPlayerRepositoryImpl.updateQueue()` surfaces `"Failed to sync queue to OS."` and aborts playback even of the valid current track. Tracked with `T7` / error resilience; distinct from Slice B.
 
 ### 2.4 — SongId as file path: RESOLVED IN T1
 
@@ -152,11 +153,15 @@ Regression tests: `migration_v16_to_v17_test.dart` (DB state, no filesystem) and
 
 Verified on Linux dev box, 2026-09-17: fresh-install scan produced 1408 unique cover files (1408/1408, SHA-256 named, 800 MB). Restart and second launch produced identical counts — no drift across processes. Pre-fix cache on the same library had 923 files with 58 duplicates (865 unique). All three duplication vectors confirmed closed. Physical-device verification on Helio G85 is nice-to-have, not blocking — the fix is content-addressed by construction.
 
-### 2.6 — Android metadata silent failure — FIX SHIPPED, PENDING DEVICE VERIFICATION
+### 2.6 — Android metadata silent failure — FIX SHIPPED, DEVICE TELEMETRY COLLECTED (PENDING FORMAL P0 SIGN-OFF)
 
-Status: root cause confirmed 2026-09-18; fix implemented and verified in the Linux dev box 2026-09-21 (`flutter analyze` clean, 259 tests passing). NOT closed — pending smoke test on a physical Helio G85 device, per §5 evidence standards. See §2.6.1 for the delivery record.
+Status: root cause confirmed 2026-09-18; fix implemented and verified on Linux dev box (`flutter analyze` clean). Real-device telemetry captured on TECNO KJ5 (Helio G85, Android 13) on 2026-12-02 during `profile` scan: `3,533` audio files scanned (`wall_ms=1361306`) and `3,517` covers extracted (`wall_ms=1188009`). Formal T9 P0 sign-off checklist and scan-performance follow-up remain tracked cleanly.
 
-Audit note 2026-11-20: the historical "259 tests passing" figure is not reconcilable with later static declaration counts (242 at `2809360`, 246 at `9a1e734`, 254 at `9669e61`, 262 at `038c8b4`) and default-run conditions. The skipped item is the benchmark group under `@Skip`. Measurement conditions for the historical 259 were not recorded. Preserve as historical annotation, not current evidence. See `docs/state/CURRENT_STATE.md` §"Test-count reconciliation".
+Observed scan bottleneck from TECNO KJ5 `nexo_crash.log` (2026-12-02, post-`9202eb0`):
+- `pasada=scan`: `walk=133.2 s`, `amr.readMetadata=1920.9 s` (3,533 calls), `amr.readAllMetadata=1746.8 s` (2,437 calls), `flushBatch=5.5 s` (36 calls), `wall_ms=1361306` (~22.7 min, 4 workers).
+- `pasada=covers`: `amr.readMetadata=1044.8 s` (3,533 calls), `amr.readAllMetadata=840.7 s` (2,437 calls — redundant during cover-only pass), `cacheCoverArt=18.7 s` (3,517 files), `flushBatch=24.6 s` (1,266 calls due to 500 ms timer firing every ~2–3 extractions), `wall_ms=1188009` (~19.8 min, 2 workers).
+
+Audit note 2026-11-20: the historical "259 tests passing" figure is not reconcilable with earlier static declaration counts (242 at `2809360`, 246 at `9a1e734`, 254 at `9669e61`, 262 at `038c8b4`) and default-run conditions. Preserve as historical annotation only. Current verified test baseline on `fix/slice-b-queue-end` is **283 passed + 1 skipped**.
 
 `flutter_taglib` (fork `MSOB7YY/flutter_taglib`, no version tag) packages a 32-bit ARM binary under `lib/arm64-v8a/`. On arm64 devices, `System.loadLibrary` rejects it with `is 32-bit instead of 64-bit` and does not fall back to `armeabi-v7a/`. Every metadata read on Android therefore throws `Unsupported operation: flutter_taglib is not supported or has been disabled on this platform`, and `_buildSong` falls back to `Unknown Artist` / null album / empty genres / no cover.
 
@@ -190,7 +195,7 @@ Implemented across six commits on 2026-09-21/22:
 
 `2809360` fix(data): restore cover extraction trigger after reparse; correct §2.6 status
 
-Reader. `lib/data/sources/metadata_datasource.dart` is the single backend, using `audio_metadata_reader` (pure Dart). Its public surface is `Future<ExtractedMetadata> read(File, {bool extractCover = true})` — async even though the current backend is synchronous, so a future swap (T9.1) does not touch call sites. `ExtractedMetadata.albumArtist` is always null (`amr` does not expose `ALBUMARTIST`); the field is retained only because `_buildSong`'s signature references it, and `_buildSong` never read it even before T9. A future ticket that surfaces album artist should populate it here, not reintroduce a second reader.
+Reader. `lib/data/sources/metadata_datasource.dart` is the single backend, using `audio_metadata_reader` (pure Dart). Its public surface is `Future<ExtractedMetadata> read(File, {bool extractCover = true, AudioFormat? format})` — async even though the current backend is synchronous, so a future swap (T9.1) does not touch call sites. `ExtractedMetadata.albumArtist` is always null (`amr` does not expose `ALBUMARTIST`); the field is retained only because `_buildSong`'s signature references it, and `_buildSong` never read it even before T9. A future ticket that surfaces album artist should populate it here, not reintroduce a second reader.
 
 Recovery. `SongRepository.refreshFallbackMetadata` rewrites rows left with placeholder values (`'Unknown Artist'`, null album) by a failed pre-T9 read. It is a targeted DB query, not a directory rescan, and runs once per install behind the `metadata_recovery.t9.done` marker in the app support directory, fired from `main()` under `unawaited()` so it cannot delay `runApp` past the platform ANR budget. The marker is written only on `Ok`; a failed pass retries on next launch.
 
@@ -200,11 +205,11 @@ Accepted limitation — the recovery predicate is not free on album-less librari
 
 Known coverage gap. No test asserts positively that a successful `_reparseAndUpsert` fires `_startBackgroundCoverExtraction` when `enableBackgroundCoverExtraction` is left at its default `true`. This is a pre-existing gap — not introduced by T9. Worth closing with a dedicated test in a follow-up; the pass spawns real isolates, so a test would need to either inject a spawner or observe DB state changes with a timeout.
 
-Regression contract. `test/data/sources/metadata_datasource_test.dart` (19 tests over 11 fixtures regenerated by `tool/generate_t9_fixtures.sh`) pins the measured behavior: Vorbis comment ReplayGain is surfaced for FLAC and Opus, and deliberately not for MP3/M4A/WAV/AIFF — even when the tags are present in the file (fixture 03 carries ID3v2 TXXX frames and still reads back null). A future backend swap has to flip these assertions deliberately rather than regress silently.
+Regression contract. `test/data/sources/metadata_datasource_test.dart` (21 tests over 11 fixtures regenerated by `tool/generate_t9_fixtures.sh`) pins the measured behavior: Vorbis comment ReplayGain is surfaced for FLAC and Opus, and deliberately not for MP3/M4A/WAV/AIFF — even when the tags are present in the file (fixture 03 carries ID3v2 TXXX frames and still reads back null). A future backend swap has to flip these assertions deliberately rather than regress silently.
 
 #### 2.6.2 — Spike evidence (2026-09-18 / 2026-09-19)
 
-Raw stdout from `tool/t9_amr_spike.dart` over the `/tmp/t9-corpus/` corpus is preserved verbatim in the PR description for this commit, not in the repo. Summary of findings, all measured on the same Helio G85 device that exposed the original bug:
+Raw stdout from `tool/t9_amr_spike.dart` over the `/tmp/t9-corpus/` corpus is preserved verbatim in the PR description for that commit, not in the repo. Summary of findings, all measured on the same Helio G85 device that exposed the original bug:
 
 ReplayGain. FLAC and Opus expose it via `VorbisMetadata` (`replayGainTrackGain` / `replayGainAlbumGain`). MP3, M4A, WAV and AIFF do not — `Mp3Metadata`, `Mp4Metadata` and `RiffMetadata` have no equivalent. This is a regression vs. the pre-T9 TagLib path on desktop, where TagLib DID load and read MP3 ReplayGain; tracked as a separate P1. On Android the MP3 ReplayGain never worked, so this is not a regression on the target device.
 
@@ -220,7 +225,7 @@ AIFF mojibake. The `"AdiÃ³s"` title in report 1 was an FLAC→AIFF transcoding
 
 ### P0 — blocker
 
-[ ] T9 — Android metadata silent failure (§2.6). Fix shipped, pending Helio G85 smoke test before closing.
+[ ] T9 — Android metadata silent failure (§2.6). Fix shipped; TECNO KJ5 `scan_profile` extracted 3,517/3,533 covers; formal P0 sign-off and `pasada=covers` redundant `readAllMetadata` follow-up pending.
 
 ### P1 — non-blocker
 
@@ -232,7 +237,7 @@ AIFF mojibake. The `"AdiÃ³s"` title in report 1 was an FLAC→AIFF transcoding
 
 [ ] T6 — Multi-artist / multi-genre UI. Data layer supports it; missing UI and queries.
 
-[ ] T7 — Audit: which formats actually decode on which platform. Extension table complete; decoder behavior unknown. Audit ticket, not feature.
+[ ] T7 — Audit: which formats actually decode on which platform (plus preload error isolation in `syncQueue` when `_inactivePlayer` encounters `UnrecognizedInputFormatException` on TECNO KJ5). Extension table complete; decoder behavior partially observed. Audit ticket, not feature.
 
 [ ] T8 — Audit: audio resampling and RAM profile per quality tier against the 120 MB ceiling.
 
@@ -240,7 +245,7 @@ AIFF mojibake. The `"AdiÃ³s"` title in report 1 was an FLAC→AIFF transcoding
 
 [ ] No stable ticket ID assigned yet: circuit breaker for errors (§2.3).
 
-[ ] No stable ticket ID assigned yet: queue-end transition (§2.2). Fix `038c8b4` implemented F1/F7; B4 open pending ratification, screencast, Android verification. F2 remains open.
+[ ] No stable ticket ID assigned yet: queue-end transition & Slice B (§2.2). Implemented and unit-tested (`283 passed + 1 skipped`, `ADR-001`, `Fix 5`, `F2`, `syncQueue(-1)`), plus physical verification on TECNO KJ5; pending 30s screencast confirmation + commit/merge.
 
 [ ] No stable ticket ID assigned yet: indexing error feedback regression (audit label N1). `c2422f5` removed the HomeShell error SnackBar; library hub has no AsyncError surface. Fix requires regression test + screencast. Independent from H3.
 
@@ -262,7 +267,7 @@ MKV / MP4 as audio-only containers.
 
 ### Housekeeping backlog (low priority)
 
-Reorganize `docs/` structure. Split `CONVENTIONS.md` if it grows past ~200 lines. Clean up the `[VERIFICAR]` AI-artifact comment in `nexo_audio_handler.dart`.
+Reorganize `docs/` structure. Split `CONVENTIONS.md` if it grows past ~200 lines.
 
 ### Sprint 9 Exit Criteria
 
@@ -286,25 +291,20 @@ If a condition cannot yet be checked, it stays pending rather than declared sati
 
 Known coverage gap. The successful `_reparseAndUpsert` trigger path is not positively asserted in tests. Genuine gap, not a claim the path is broken.
 
-2026-11-20 audit debt:
-- F2: crossfade-completion unguarded index access — open, untouched by 038c8b4.
-- Fix 5: Err logging policy for discarded saveQueue/stop Results — deferred in code; owner decision required.
-- syncQueue(-1) safety and finished-queue re-entry paths — unverified.
-- B3 test limitation: seam tests now partially cover onAdvanced; closure pending owner acceptance.
-- B1 Err-test symmetry: getAllQueues/deleteQueue lack DB-closed Err tests.
+Slice B closure notes:
+- `ADR-001` ratified (`§10.1`–`§10.4`, `§10.7`), `B3` accepted with explicit pre-`ddce8bc` test limitation, `Fix 5` implemented with 4 tests, `B1` symmetry closed with 2 tests, `syncQueue(-1)` & `F2` & `dispose()` fixed and unit-tested, `[VERIFICAR]` removed with evidence, TECNO KJ5 physical verification passed; only 30s screencast confirmation + commit/merge pending.
 - Drift test hygiene: T2.1 multiple-AppDatabase warning is a benign false positive; optional cleanup.
-- Historical test count: 259 preserved with non-reconciled annotation; current default-run evidence 258 passed + 1 skipped.
-- `[VERIFICAR]` AI-artifact comment in nexo_audio_handler.dart — cleanup pending.
+- Pre-existing preload/codec debt (§2.3 / `T7`): `_inactivePlayer` preload failures in `syncQueue()` abort valid track playback (`UnrecognizedInputFormatException` observed on TECNO KJ5 `adb logcat`).
 
-Backup review note (pending verification during Restore Safety). Reviewing `lib/data/repositories/backup_repository_impl.dart` surfaced code-level hypotheses not yet proven by execution or regression test:
+Backup review note (pending verification during Phase 0 / Task 0.2 — Restore Safety). Reviewing `lib/data/repositories/backup_repository_impl.dart` surfaced code-level hypotheses not yet proven by execution or regression test:
 
-`createBackup` appears to ignore `includePlaylists` and `includeSettings` when `includeLibrary` is true (single archive payload, no branching on non-library flags).
+`createBackup` appears to ignore `includePlaylists` and `includeSettings` when `includeLibrary` is true (single archive payload, no branching on non-library flags), and creates empty ZIPs if `includeLibrary` is false.
 
-The UI exposes content toggles, but the repository appears to treat the archive as effectively library-only.
+`createBackup` copies `nexo.sqlite` directly after `PRAGMA wal_checkpoint(PASSIVE)` and uses synchronous `Isolate.run` closures over async `ZipFileEncoder` / `extractFileToDisk` calls in `archive ^3.6.1`.
 
-`restoreBackup` closes the active database and copies the extracted SQLite file into place without validating the archive beyond the presence of `nexo.sqlite`.
+`restoreBackup` closes `_db` before copy/covers replacement, does not validate SQLite integrity or `user_version`, does not handle residual `-wal`/`-shm` or schema markers, and deletes `targetCovers` before `rename`.
 
-These are observed code behaviors, not confirmed defects; verify during Phase 0 / Task 0.2 — Restore Safety; treat as hypotheses until proven or disconfirmed.
+These are code-level findings to reproduce first with characterization/regression tests during Phase 0 / Task 0.2 — Restore Safety.
 
 ## 4. Non-goals (not to be re-litigated before 1.0)
 

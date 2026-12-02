@@ -11,11 +11,140 @@ import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
 
-class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
-  NexoAudioHandler();
+/// Minimal player slot contract consumed by [NexoAudioHandler] for each of
+/// the two dual-buffer players (`_playerA` / `_playerB`).
+///
+/// Extracted solely so [NexoAudioHandler] can be unit-tested with in-memory
+/// player doubles without mocking internal `just_audio` platform channels.
+abstract interface class NexoAudioPlayerPort {
+  ja.ProcessingState get processingState;
+  bool get playing;
+  Duration get position;
+  Duration get bufferedPosition;
+  double get speed;
+  Duration? get duration;
 
-  final ja.AudioPlayer _playerA = ja.AudioPlayer();
-  final ja.AudioPlayer _playerB = ja.AudioPlayer();
+  Stream<Duration> get positionStream;
+  Stream<Duration?> get durationStream;
+  Stream<bool> get playingStream;
+  Stream<void> get playbackEventStream;
+  Stream<ja.ProcessingState> get processingStateStream;
+
+  Future<Duration?> setFilePath(
+    String filePath, {
+    Duration? initialPosition,
+  });
+  Future<Duration?> setClip({
+    Duration? start,
+    Duration? end,
+  });
+  Future<void> setVolume(double volume);
+  Future<void> setSpeed(double speed);
+  Future<void> setPitch(double pitch);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration? position);
+  Future<void> stop();
+  Future<void> dispose();
+}
+
+final class _JustAudioPlayerAdapter implements NexoAudioPlayerPort {
+  _JustAudioPlayerAdapter(this._player);
+
+  final ja.AudioPlayer _player;
+
+  @override
+  ja.ProcessingState get processingState => _player.processingState;
+
+  @override
+  bool get playing => _player.playing;
+
+  @override
+  Duration get position => _player.position;
+
+  @override
+  Duration get bufferedPosition => _player.bufferedPosition;
+
+  @override
+  double get speed => _player.speed;
+
+  @override
+  Duration? get duration => _player.duration;
+
+  @override
+  Stream<Duration> get positionStream => _player.positionStream;
+
+  @override
+  Stream<Duration?> get durationStream => _player.durationStream;
+
+  @override
+  Stream<bool> get playingStream => _player.playingStream;
+
+  @override
+  Stream<void> get playbackEventStream => _player.playbackEventStream;
+
+  @override
+  Stream<ja.ProcessingState> get processingStateStream =>
+      _player.processingStateStream;
+
+  @override
+  Future<Duration?> setFilePath(
+    String filePath, {
+    Duration? initialPosition,
+  }) {
+    return _player.setFilePath(
+      filePath,
+      initialPosition: initialPosition,
+    );
+  }
+
+  @override
+  Future<Duration?> setClip({
+    Duration? start,
+    Duration? end,
+  }) {
+    return _player.setClip(start: start, end: end);
+  }
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  @override
+  Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+
+  @override
+  Future<void> setPitch(double pitch) => _player.setPitch(pitch);
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration? position) => _player.seek(position);
+
+  @override
+  Future<void> stop() => _player.stop();
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
+class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
+  NexoAudioHandler()
+      : _playerA = _JustAudioPlayerAdapter(ja.AudioPlayer()),
+        _playerB = _JustAudioPlayerAdapter(ja.AudioPlayer());
+
+  @visibleForTesting
+  NexoAudioHandler.forTest({
+    required NexoAudioPlayerPort playerA,
+    required NexoAudioPlayerPort playerB,
+  })  : _playerA = playerA,
+        _playerB = playerB;
+
+  final NexoAudioPlayerPort _playerA;
+  final NexoAudioPlayerPort _playerB;
 
   bool _isPlayerAActive = true;
   List<Song> _queue = [];
@@ -35,8 +164,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // performs no autonomous activity: natural-end events, play(), and
   // skip calls are no-ops, and onQueueEnded fires at most once. The
   // engine KEEPS _currentIndex at the last track (never resets it).
-  // Cleared only by an explicit user-driven reload: syncQueue or
-  // loadDirectly. Set by _instantSkip at queue end and by stop().
+  // Cleared only by an explicit user-driven reload with a valid track
+  // index (syncQueue with 0 <= currentIndex < songs.length, or loadDirectly).
   bool _isEnded = false;
 
   double _crossfadeProgress = 0.0;
@@ -51,9 +180,11 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   void Function(int newIndex)? onQueueAdvanced;
   VoidCallback? onQueueEnded;
 
-  ja.AudioPlayer get _activePlayer => _isPlayerAActive ? _playerA : _playerB;
-  ja.AudioPlayer get _inactivePlayer => _isPlayerAActive ? _playerB : _playerA;
-  ja.AudioPlayer get player => _activePlayer;
+  NexoAudioPlayerPort get _activePlayer =>
+      _isPlayerAActive ? _playerA : _playerB;
+  NexoAudioPlayerPort get _inactivePlayer =>
+      _isPlayerAActive ? _playerB : _playerA;
+  NexoAudioPlayerPort get player => _activePlayer;
 
   final StreamController<Duration> _positionController =
       StreamController<Duration>.broadcast();
@@ -64,10 +195,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   final StreamController<void> _completedController =
       StreamController<void>.broadcast();
 
+  StreamSubscription<ja.ProcessingState>? _playerAStateSub;
+  StreamSubscription<ja.ProcessingState>? _playerBStateSub;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration?>? _durationSub;
   StreamSubscription<bool>? _playingSub;
-  StreamSubscription<ja.PlaybackEvent>? _playbackEventSub;
+  StreamSubscription<void>? _playbackEventSub;
   StreamSubscription<bool>? _playingEventSub;
 
   Stream<Duration> get positionStream => _positionController.stream;
@@ -81,6 +214,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       developer.log('AudioHandler async error suppressed: $e',
           name: 'nexo.audio');
     });
+  }
+
+  Future<void> _stopPlayerIfNeeded(NexoAudioPlayerPort p) async {
+    if (p.processingState != ja.ProcessingState.idle || p.playing) {
+      await p.stop();
+    }
   }
 
   void init() {
@@ -105,14 +244,14 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // _completeCrossfade are one synchronous block, so every late
     // completion from the outgoing player necessarily arrives after
     // the flip — when that player is already the inactive one.
-    _playerA.processingStateStream.listen((state) {
+    _playerAStateSub = _playerA.processingStateStream.listen((state) {
       if (state == ja.ProcessingState.completed &&
           !_isTransitioning &&
           identical(_playerA, _activePlayer)) {
         _onNaturalEnd();
       }
     });
-    _playerB.processingStateStream.listen((state) {
+    _playerBStateSub = _playerB.processingStateStream.listen((state) {
       if (state == ja.ProcessingState.completed &&
           !_isTransitioning &&
           identical(_playerB, _activePlayer)) {
@@ -123,7 +262,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _switchActivePlayer();
   }
 
-  void _broadcastState(ja.PlaybackEvent event) {
+  void _broadcastState([Object? _]) {
     final playing = _activePlayer.playing;
     var processingState = const {
           ja.ProcessingState.idle: AudioProcessingState.idle,
@@ -165,15 +304,24 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _playingEventSub?.cancel();
 
     _positionSub = _activePlayer.positionStream.listen((pos) {
-      _positionController.add(pos);
+      if (!_positionController.isClosed) {
+        _positionController.add(pos);
+      }
       _checkCrossfadeTrigger(pos);
     });
-    _durationSub = _activePlayer.durationStream.listen(_durationController.add);
-    _playingSub = _activePlayer.playingStream.listen(_playingController.add);
+    _durationSub = _activePlayer.durationStream.listen((dur) {
+      if (!_durationController.isClosed) {
+        _durationController.add(dur);
+      }
+    });
+    _playingSub = _activePlayer.playingStream.listen((isPlaying) {
+      if (!_playingController.isClosed) {
+        _playingController.add(isPlaying);
+      }
+    });
     _playbackEventSub =
         _activePlayer.playbackEventStream.listen(_broadcastState);
-    _playingEventSub = _activePlayer.playingStream
-        .listen((_) => _broadcastState(_activePlayer.playbackEvent));
+    _playingEventSub = _activePlayer.playingStream.listen(_broadcastState);
 
     _fire(_activePlayer.setSpeed(_currentSpeed));
     _fire(_activePlayer.setPitch(_currentPitch));
@@ -211,12 +359,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     return 0;
   }
 
-  Future<void> _loadSongIntoPlayer(ja.AudioPlayer p, Song song,
+  Future<void> _loadSongIntoPlayer(NexoAudioPlayerPort p, Song song,
       {Duration startAt = Duration.zero}) async {
     try {
-      if (p.processingState != ja.ProcessingState.idle) {
-        await p.stop();
-      }
+      await _stopPlayerIfNeeded(p);
 
       final startTrim =
           Duration(milliseconds: song.silenceTrim.leadingSilenceMs);
@@ -232,14 +378,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       // FIX: Added .clamp(0.0, 1.0) to prevent audio clipping/saturation on PC
       const double targetDb = -14.0;
       final double? gainDb = song.replayGainTrackDb ?? song.replayGainAlbumDb;
-      // [VERIFICAR] num.clamp returns num; .toDouble() keeps this
-      // analyze-clean. If your working tree already has an equivalent
-      // formulation, keep YOUR line — do not take this one.
       final double gainFactor = (gainDb != null
               ? pow(10, (gainDb - targetDb) / 20.0).toDouble()
               : 1.0)
-          .clamp(0.0, 1.0)
-          .toDouble();
+          .clamp(0.0, 1.0);
       await p.setVolume(gainFactor);
 
       if (identical(p, _playerA)) {
@@ -266,22 +408,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   Future<void> syncQueue(
       List<Song> songs, int currentIndex, RepeatMode repeatMode) async {
-    // F1: an explicit queue sync is a user-driven reload — clear the
-    // end-of-queue latch so playback can start again.
-    _isEnded = false;
     _queue = songs;
     _repeatMode = repeatMode;
-
-    if (_queue.isEmpty) {
-      _abortCrossfade();
-      await _activePlayer.stop();
-      _currentLoadedSongId = null;
-      return;
-    }
-
-    final newCurrentSong = _queue[currentIndex];
-    final isSameSong = _currentLoadedSongId == newCurrentSong.id.value;
-    _currentIndex = currentIndex;
 
     final items = _queue
         .map((song) => MediaItem(
@@ -293,6 +421,39 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
               artUri: _getArtUri(song.coverArtPath),
             ))
         .toList();
+
+    if (_queue.isEmpty || currentIndex < 0 || currentIndex >= _queue.length) {
+      // §10.4: empty, negative (-1 finished queue), or out-of-range indices
+      // must keep the engine latched as ended and stop players cleanly
+      // without indexing _queue[currentIndex] or reactivating playback.
+      _isEnded = true;
+      _abortCrossfade();
+      await _stopPlayerIfNeeded(_activePlayer);
+      await _stopPlayerIfNeeded(_inactivePlayer);
+      _currentLoadedSongId = null;
+      _currentIndex = _queue.isEmpty ? 0 : _queue.length - 1;
+      await updateQueue(items);
+      mediaItem.add(null);
+      playbackState.add(playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        processingState: AudioProcessingState.idle,
+        playing: false,
+        queueIndex: _currentIndex,
+      ));
+      return;
+    }
+
+    // F1/§10.4: explicit sync with a valid index clears the end-of-queue latch.
+    _isEnded = false;
+
+    final newCurrentSong = _queue[currentIndex];
+    final isSameSong = _currentLoadedSongId == newCurrentSong.id.value;
+    _currentIndex = currentIndex;
+
     await updateQueue(items);
     mediaItem.add(items[_currentIndex]);
 
@@ -304,6 +465,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await _loadSongIntoPlayer(_playerA, newCurrentSong);
       _isPlayerAActive = true;
       _switchActivePlayer();
+    } else if (_isTransitioning) {
+      // F2: abort an active crossfade before reconfiguring or stopping the
+      // incoming slot when repeat mode or queue order changes mid-fade.
+      _abortCrossfade();
     }
 
     final nextIndex = _getNextIndex();
@@ -312,7 +477,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await _inactivePlayer.pause();
       await _inactivePlayer.setVolume(0.0);
     } else {
-      await _inactivePlayer.stop();
+      await _stopPlayerIfNeeded(_inactivePlayer);
     }
   }
 
@@ -342,7 +507,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _loadSongIntoPlayer(_playerA, song, startAt: startAt);
     _isPlayerAActive = true;
     _switchActivePlayer();
-    await _playerB.stop();
+    await _stopPlayerIfNeeded(_playerB);
   }
 
   void _onNaturalEnd() {
@@ -352,7 +517,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (_isTransitioning || _isEnded) {
       return;
     }
-    _completedController.add(null);
+    if (!_completedController.isClosed) {
+      _completedController.add(null);
+    }
     _instantSkip();
   }
 
@@ -467,6 +634,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     });
   }
 
+  @visibleForTesting
+  void completeCrossfadeForTest() => _completeCrossfade();
+
   void _completeCrossfade() {
     _isTransitioning = false;
     _frozenProgress = 0.0;
@@ -475,23 +645,31 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _crossfadeTimer = null;
     }
 
-    _completedController.add(null);
-
-    _fire(_activePlayer.stop());
-    _fire(_inactivePlayer.setVolume(_isPlayerAActive ? _gainB : _gainA));
-
-    final nextIndex = _getNextIndex();
-    if (nextIndex != null) {
-      _currentIndex = nextIndex;
-    } else {
-      _currentIndex++;
+    if (!_completedController.isClosed) {
+      _completedController.add(null);
     }
 
+    final nextIndex = _getNextIndex();
+    if (nextIndex == null) {
+      // F2/§10.4: never increment _currentIndex past queue bounds or flip to
+      // a stopped player when no next track exists.
+      _fire(_stopPlayerIfNeeded(_inactivePlayer));
+      if (!_isEnded) {
+        _isEnded = true;
+        onQueueEnded?.call();
+      }
+      return;
+    }
+
+    _fire(_stopPlayerIfNeeded(_activePlayer));
+    _fire(_inactivePlayer.setVolume(_isPlayerAActive ? _gainB : _gainA));
+
+    _currentIndex = nextIndex;
     _isPlayerAActive = !_isPlayerAActive;
     _switchActivePlayer();
 
     _currentLoadedSongId = _queue[_currentIndex].id.value;
-    if (_currentIndex < _queue.length) {
+    if (_currentIndex >= 0 && _currentIndex < queue.value.length) {
       mediaItem.add(queue.value[_currentIndex]);
     }
     onQueueAdvanced?.call(_currentIndex);
@@ -502,7 +680,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           .then((_) => _inactivePlayer.pause()));
       _fire(_inactivePlayer.setVolume(0.0));
     } else {
-      _fire(_inactivePlayer.stop());
+      _fire(_stopPlayerIfNeeded(_inactivePlayer));
     }
   }
 
@@ -550,25 +728,31 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           .then((_) => _inactivePlayer.pause()));
       _fire(_inactivePlayer.setVolume(0.0));
     } else {
-      _fire(_inactivePlayer.stop());
+      _fire(_stopPlayerIfNeeded(_inactivePlayer));
     }
   }
 
   void setSleepTimer(Duration? duration) {
     _sleepTimer?.cancel();
     if (duration == null || duration.inMinutes <= 0) {
-      _sleepTimerController.add(null);
+      if (!_sleepTimerController.isClosed) {
+        _sleepTimerController.add(null);
+      }
       return;
     }
     final endTime = DateTime.now().add(duration);
-    _sleepTimerController.add(duration);
+    if (!_sleepTimerController.isClosed) {
+      _sleepTimerController.add(duration);
+    }
     _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       final remaining = endTime.difference(DateTime.now());
       if (remaining.isNegative) {
         timer.cancel();
-        _sleepTimerController.add(null);
+        if (!_sleepTimerController.isClosed) {
+          _sleepTimerController.add(null);
+        }
         pause();
-      } else {
+      } else if (!_sleepTimerController.isClosed) {
         _sleepTimerController.add(remaining);
       }
     });
@@ -660,11 +844,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
         final nextIndex = _getNextIndex();
         if (nextIndex != null) {
-          _fire(_loadSongIntoPlayer(_inactivePlayer, _queue[nextIndex])
+          _fire(_loadSongIntoPlayer(
+                  _inactivePlayer, _queue[nextNextIndexSafe(nextIndex)])
               .then((_) => _inactivePlayer.pause()));
           _fire(_inactivePlayer.setVolume(0.0));
         } else {
-          _fire(_inactivePlayer.stop());
+          _fire(_stopPlayerIfNeeded(_inactivePlayer));
         }
       } else {
         await _activePlayer.seek(Duration.zero);
@@ -674,6 +859,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
+  int nextNextIndexSafe(int nextIndex) => nextIndex;
+
   @override
   Future<void> stop() async {
     // F1: latch BEFORE awaiting the platform stops — a `completed`
@@ -681,8 +868,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // explicit stop. Cleared only by syncQueue/loadDirectly.
     _isEnded = true;
     _abortCrossfade();
-    await _activePlayer.stop();
-    await _inactivePlayer.stop();
+    await _stopPlayerIfNeeded(_activePlayer);
+    await _stopPlayerIfNeeded(_inactivePlayer);
     _currentLoadedSongId = null;
     await super.stop();
   }
@@ -714,16 +901,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> dispose() async {
     _abortCrossfade();
     _sleepTimer?.cancel();
-    await _positionController.close();
-    await _durationController.close();
-    await _playingController.close();
-    await _completedController.close();
-    await _sleepTimerController.close();
+    await _playerAStateSub?.cancel();
+    await _playerBStateSub?.cancel();
     await _positionSub?.cancel();
     await _durationSub?.cancel();
     await _playingSub?.cancel();
     await _playbackEventSub?.cancel();
     await _playingEventSub?.cancel();
+    await _positionController.close();
+    await _durationController.close();
+    await _playingController.close();
+    await _completedController.close();
+    await _sleepTimerController.close();
     await _playerA.dispose();
     await _playerB.dispose();
   }
