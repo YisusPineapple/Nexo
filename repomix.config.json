@@ -1,0 +1,10 @@
+{
+  "output": { "filePath": "repomix-core.xml", "style": "xml" },
+  "ignore": {
+    "customPatterns": [
+      "lib/**/*.g.dart", "**/*.iml", ".metadata", "LICENSE",
+      "windows/runner/**", "linux/runner/**", "**/CMakeLists.txt",
+      "docs/sprints/**", ".devcontainer/**", "pubspec.lock"
+    ]
+  }
+}
