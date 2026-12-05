@@ -217,15 +217,15 @@ class _ScanProfile {
       CrashLogger.logEvent(
         'scan_profile',
         'pasada=$pass fase=$phase '
-        'ms_acumulados=${(totals.microseconds / 1000).toStringAsFixed(3)} '
-        'llamadas=${totals.calls} '
-        'archivos_procesados=${totals.filesProcessed}',
+            'ms_acumulados=${(totals.microseconds / 1000).toStringAsFixed(3)} '
+            'llamadas=${totals.calls} '
+            'archivos_procesados=${totals.filesProcessed}',
       );
     }
     CrashLogger.logEvent(
       'scan_profile',
       'pasada=$pass fase=total '
-      'wall_ms=$wallMilliseconds workers=$workers',
+          'wall_ms=$wallMilliseconds workers=$workers',
     );
   }
 }
@@ -545,6 +545,23 @@ class SongRepositoryImpl implements SongRepository {
   bool _isScanning = false;
   bool _isExtractingCovers = false;
 
+  // Shared across all SongRepositoryImpl instances in the isolate (e.g.
+  // main()'s T9 recovery instance and Riverpod's songRepositoryProvider)
+  // so backup restore can cancel active background writes before closing _db.
+  static int _restoreCancelEpoch = 0;
+  static final List<VoidCallback> _activeCancelCallbacks = <VoidCallback>[];
+  static final Set<Future<void>> _inFlightDbWrites = <Future<void>>{};
+
+  static Future<T> _trackDbWrite<T>(Future<T> Function() action) async {
+    final future = action();
+    _inFlightDbWrites.add(future);
+    try {
+      return await future;
+    } finally {
+      _inFlightDbWrites.remove(future);
+    }
+  }
+
   static const int _maxSearchResults = 500;
   static const int _coverBatchSize = 50;
   static const Duration _coverFlushInterval = Duration(milliseconds: 500);
@@ -555,6 +572,22 @@ class SongRepositoryImpl implements SongRepository {
   @visibleForTesting
   Future<void> startBackgroundCoverExtractionForTest() =>
       _startBackgroundCoverExtraction();
+
+  @override
+  Future<void> cancelBackgroundWork() async {
+    _restoreCancelEpoch++;
+    final callbacks = List<VoidCallback>.of(_activeCancelCallbacks);
+    for (final cancel in callbacks) {
+      cancel();
+    }
+    final pending = List<Future<void>>.of(_inFlightDbWrites);
+    if (pending.isNotEmpty) {
+      await Future.wait(pending).timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => const <void>[],
+      );
+    }
+  }
 
   @override
   Future<Result<void, Failure>> indexDirectories(
@@ -587,10 +620,18 @@ class SongRepositoryImpl implements SongRepository {
           ValidationFailure('A scan is already in progress. Please wait.'));
     }
     _isScanning = true;
+    final startEpoch = _restoreCancelEpoch;
 
     final excludedResult = await _libraryFolderRepository.getExcludedFolders();
     final excludedPaths =
         excludedResult.valueOrNull?.map((e) => e.path).toSet() ?? {};
+
+    if (_restoreCancelEpoch != startEpoch) {
+      _isScanning = false;
+      return const Err(
+        ValidationFailure('Scan cancelled for backup restore.'),
+      );
+    }
 
     onProgress?.call(0, 0);
     final wallWatch = Stopwatch()..start();
@@ -602,6 +643,13 @@ class SongRepositoryImpl implements SongRepository {
     for (final dir in directoryPaths) {
       await for (final file
           in scanner.scan(dir, excludedPaths: excludedPaths)) {
+        if (_restoreCancelEpoch != startEpoch) {
+          _isScanning = false;
+          wallWatch.stop();
+          return const Err(
+            ValidationFailure('Scan cancelled for backup restore.'),
+          );
+        }
         allFiles.add(file);
         onProgress?.call(allFiles.length, 0);
       }
@@ -631,6 +679,7 @@ class SongRepositoryImpl implements SongRepository {
       profile: scanProfile,
       pass: 'scan',
       wallWatch: wallWatch,
+      cancelEpoch: startEpoch,
     );
   }
 
@@ -665,6 +714,7 @@ class SongRepositoryImpl implements SongRepository {
     required _ScanProfile profile,
     required String pass,
     Stopwatch? wallWatch,
+    required int cancelEpoch,
   }) async {
     final passWallWatch = wallWatch ?? (Stopwatch()..start());
     final workerCount = math.min(Platform.numberOfProcessors, 4);
@@ -673,28 +723,34 @@ class SongRepositoryImpl implements SongRepository {
 
     final completer = Completer<Result<void, Failure>>();
     final batchSongs = <Song>[];
+    final ports = <ReceivePort>[];
     int activeWorkers = workerCount;
     int processedCount = 0;
     final totalCount = allFiles.length;
 
     Future<void> flushBatch() async {
-      if (batchSongs.isEmpty) return;
+      if (batchSongs.isEmpty || _restoreCancelEpoch != cancelEpoch) {
+        batchSongs.clear();
+        return;
+      }
       final toInsert = List<Song>.of(batchSongs);
       batchSongs.clear();
       final flushWatch = Stopwatch()..start();
       try {
-        await _db.batch((batch) {
-          for (final song in toInsert) {
-            final companion = _mapper.toCompanionForUpsert(song);
-            batch.insert(
-              _db.songs,
-              companion,
-              onConflict: DoUpdate(
-                (_) => companion,
-                target: [_db.songs.filePath],
-              ),
-            );
-          }
+        await _trackDbWrite(() {
+          return _db.batch((batch) {
+            for (final song in toInsert) {
+              final companion = _mapper.toCompanionForUpsert(song);
+              batch.insert(
+                _db.songs,
+                companion,
+                onConflict: DoUpdate(
+                  (_) => companion,
+                  target: [_db.songs.filePath],
+                ),
+              );
+            }
+          });
         });
       } finally {
         flushWatch.stop();
@@ -707,8 +763,14 @@ class SongRepositoryImpl implements SongRepository {
       }
     }
 
+    late final VoidCallback cancelCallback;
+
     void finish(Result<void, Failure> result) {
       if (!completer.isCompleted) {
+        _activeCancelCallbacks.remove(cancelCallback);
+        for (final port in ports) {
+          port.close();
+        }
         _isScanning = false;
         passWallWatch.stop();
         profile.log(
@@ -717,10 +779,25 @@ class SongRepositoryImpl implements SongRepository {
           workers: effectiveWorkerCount,
         );
         completer.complete(result);
-        if (result.isOk && _enableBackgroundCoverExtraction) {
+        if (result.isOk &&
+            _enableBackgroundCoverExtraction &&
+            _restoreCancelEpoch == cancelEpoch) {
           unawaited(_startBackgroundCoverExtraction());
         }
       }
+    }
+
+    cancelCallback = () {
+      batchSongs.clear();
+      finish(
+        const Err(ValidationFailure('Scan cancelled for backup restore.')),
+      );
+    };
+    _activeCancelCallbacks.add(cancelCallback);
+
+    if (_restoreCancelEpoch != cancelEpoch) {
+      cancelCallback();
+      return await completer.future;
     }
 
     for (var i = 0; i < workerCount; i++) {
@@ -733,8 +810,13 @@ class SongRepositoryImpl implements SongRepository {
       final chunk = allFiles.sublist(start, end);
 
       final receivePort = ReceivePort();
+      ports.add(receivePort);
 
       receivePort.listen((rawMessage) async {
+        if (_restoreCancelEpoch != cancelEpoch) {
+          cancelCallback();
+          return;
+        }
         try {
           switch (rawMessage) {
             case final _IndexingProfile profileMessage:
@@ -791,6 +873,7 @@ class SongRepositoryImpl implements SongRepository {
           ValidationFailure('A scan is already in progress. Please wait.'));
     }
     _isScanning = true;
+    final startEpoch = _restoreCancelEpoch;
 
     final List<SongRow> candidates;
     try {
@@ -811,6 +894,13 @@ class SongRepositoryImpl implements SongRepository {
           cause: e));
     }
 
+    if (_restoreCancelEpoch != startEpoch) {
+      _isScanning = false;
+      return const Err(
+        ValidationFailure('Metadata recovery cancelled for backup restore.'),
+      );
+    }
+
     if (candidates.isEmpty) {
       _isScanning = false;
       return const Ok(null);
@@ -822,6 +912,7 @@ class SongRepositoryImpl implements SongRepository {
       onProgress: onProgress,
       profile: _ScanProfile(),
       pass: 't9_recovery',
+      cancelEpoch: startEpoch,
     );
   }
 
@@ -830,6 +921,7 @@ class SongRepositoryImpl implements SongRepository {
       return;
     }
     _isExtractingCovers = true;
+    final startEpoch = _restoreCancelEpoch;
     final wallWatch = Stopwatch()..start();
     final coverProfile = _ScanProfile();
 
@@ -851,7 +943,7 @@ class SongRepositoryImpl implements SongRepository {
       return;
     }
 
-    if (songsWithoutCover.isEmpty) {
+    if (_restoreCancelEpoch != startEpoch || songsWithoutCover.isEmpty) {
       _isExtractingCovers = false;
       wallWatch.stop();
       coverProfile.log(
@@ -870,6 +962,7 @@ class SongRepositoryImpl implements SongRepository {
 
     int activeWorkers = workerCount;
     final pendingUpdates = <String, String?>{};
+    final ports = <ReceivePort>[];
     Timer? flushTimer;
     Future<void> flushChain = Future<void>.value();
     bool thresholdFlushPending = false;
@@ -877,9 +970,13 @@ class SongRepositoryImpl implements SongRepository {
     final extractionCompleter = Completer<void>();
 
     late final Future<void> Function({required bool isFinal}) enqueueFlush;
+    late final VoidCallback cancelCallback;
 
     void scheduleTimerIfNeeded() {
-      if (isFinalizing || pendingUpdates.isEmpty || flushTimer != null) {
+      if (isFinalizing ||
+          pendingUpdates.isEmpty ||
+          flushTimer != null ||
+          _restoreCancelEpoch != startEpoch) {
         return;
       }
       flushTimer = Timer(_coverFlushInterval, () {
@@ -889,7 +986,8 @@ class SongRepositoryImpl implements SongRepository {
     }
 
     Future<void> runSingleFlush({required bool isFinal}) async {
-      if (pendingUpdates.isEmpty) {
+      if (pendingUpdates.isEmpty || _restoreCancelEpoch != startEpoch) {
+        pendingUpdates.clear();
         return;
       }
 
@@ -901,21 +999,23 @@ class SongRepositoryImpl implements SongRepository {
 
       final flushWatch = Stopwatch()..start();
       try {
-        await _db.transaction(() async {
-          for (final entry in batch.entries) {
-            await (_db.update(_db.songs)
-                  ..where((t) => t.filePath.equals(entry.key)))
-                .write(
-              SongsCompanion(
-                coverArtPath: Value(entry.value),
-                hasNoCover: Value(entry.value == null),
-              ),
-            );
-          }
+        await _trackDbWrite(() {
+          return _db.transaction(() async {
+            for (final entry in batch.entries) {
+              await (_db.update(_db.songs)
+                    ..where((t) => t.filePath.equals(entry.key)))
+                  .write(
+                SongsCompanion(
+                  coverArtPath: Value(entry.value),
+                  hasNoCover: Value(entry.value == null),
+                ),
+              );
+            }
+          });
         });
       } catch (e) {
         debugPrint('Failed to flush cover art batch: $e');
-        if (!isFinal) {
+        if (!isFinal && _restoreCancelEpoch == startEpoch) {
           for (final entry in batch.entries) {
             pendingUpdates.putIfAbsent(entry.key, () => entry.value);
           }
@@ -948,9 +1048,15 @@ class SongRepositoryImpl implements SongRepository {
       isFinalizing = true;
       flushTimer?.cancel();
       flushTimer = null;
+      _activeCancelCallbacks.remove(cancelCallback);
       try {
-        await enqueueFlush(isFinal: true);
+        if (_restoreCancelEpoch == startEpoch) {
+          await enqueueFlush(isFinal: true);
+        }
       } finally {
+        for (final port in ports) {
+          port.close();
+        }
         wallWatch.stop();
         coverProfile.log(
           'covers',
@@ -964,6 +1070,22 @@ class SongRepositoryImpl implements SongRepository {
       }
     }
 
+    cancelCallback = () {
+      _activeCancelCallbacks.remove(cancelCallback);
+      isFinalizing = true;
+      flushTimer?.cancel();
+      flushTimer = null;
+      pendingUpdates.clear();
+      for (final port in ports) {
+        port.close();
+      }
+      _isExtractingCovers = false;
+      if (!extractionCompleter.isCompleted) {
+        extractionCompleter.complete();
+      }
+    };
+    _activeCancelCallbacks.add(cancelCallback);
+
     for (var i = 0; i < workerCount; i++) {
       final start = i * chunkSize;
       if (start >= songsWithoutCover.length) {
@@ -975,8 +1097,13 @@ class SongRepositoryImpl implements SongRepository {
 
       final files = chunk.map((r) => (r.filePath, r.format)).toList();
       final receivePort = ReceivePort();
+      ports.add(receivePort);
 
       receivePort.listen((message) async {
+        if (_restoreCancelEpoch != startEpoch) {
+          cancelCallback();
+          return;
+        }
         if (message is _IndexingProfile) {
           coverProfile.addWorkerProfile(message);
         } else if (message is Map<String, dynamic>) {

@@ -67,3 +67,18 @@ final class PlaybackFailure extends Failure {
   final PlaybackFailureReason reason;
   final Object? cause;
 }
+
+/// Failure during backup restoration, distinguishing errors caught before
+/// closing the database ([requiresRestart] == false) from errors caught after
+/// closing the live database where disk rollback succeeded but the current
+/// session cannot keep querying the closed database ([requiresRestart] == true).
+final class BackupRestoreFailure extends Failure {
+  const BackupRestoreFailure(
+    super.message, {
+    required this.requiresRestart,
+    this.cause,
+  });
+
+  final bool requiresRestart;
+  final Object? cause;
+}

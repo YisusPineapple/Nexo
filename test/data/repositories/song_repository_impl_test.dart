@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull;
@@ -949,6 +950,51 @@ void main() {
         result.when(ok: (_) => null, err: (e) => e),
         isA<UnexpectedFailure>(),
       );
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // Task 0.2 — cooperative cancellation across repository instances
+  // ---------------------------------------------------------------------
+  group('Task 0.2 — cooperative cancellation', () {
+    test(
+        'cancelBackgroundWork aborts active cover extraction across instances '
+        'cleanly without hanging', () async {
+      for (var i = 0; i < 5; i++) {
+        await seedSong(
+          artist: 'Artist',
+          title: 'Cancel Song $i',
+          path: '/music/cancel_$i.mp3',
+        );
+      }
+
+      final workerStarted = Completer<void>();
+      final testRepo = SongRepositoryImpl(
+        db,
+        coverArtCacheDirectory: '/tmp/nexo_covers',
+        libraryFolderRepository: FakeLibraryFolderRepository(),
+        coverWorkerSpawner: (files, cacheDir, sendPort) async {
+          sendPort.send({
+            'filePath': files.first.$1,
+            'path': '/covers/first.jpg',
+          });
+          if (!workerStarted.isCompleted) {
+            workerStarted.complete();
+          }
+          // Deliberately never send 'DONE' to simulate a slow background pass.
+        },
+      );
+
+      final extractionFuture = testRepo.startBackgroundCoverExtractionForTest();
+      await workerStarted.future;
+      await pumpEventQueue();
+
+      // Cancel via a separate repository instance (as BackupController cancels
+      // main.dart's standalone T9 recovery instance too).
+      await repo.cancelBackgroundWork();
+      await extractionFuture.timeout(const Duration(seconds: 2));
+
+      expect(testRepo.isExtractingCoversForTest, isFalse);
     });
   });
 }

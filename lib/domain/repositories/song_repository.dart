@@ -29,6 +29,10 @@ abstract interface class SongRepository {
     void Function(int current, int total)? onProgress,
   });
 
+  /// Cooperatively requests active background scan and cover-extraction loops
+  /// to stop before tearing down the database (e.g. during backup restore).
+  Future<void> cancelBackgroundWork();
+
   // --- One-Shot Reads (For Grouped Library, Playlist Import, Exports) ---
   Future<Result<List<Song>, Failure>> getAllSongs({
     SongSortOption sortOption = SongSortOption.title,
