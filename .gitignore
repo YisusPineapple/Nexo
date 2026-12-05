@@ -122,3 +122,11 @@ app.*.symbols
 # T9 spike artifacts — reports are pasted inline into ARCHITECTURE.md
 # §2.6, never committed as standalone files.
 t9_spike_report_*.json
+
+
+# Local editor / agent pack artifacts — never commit
+.vscode/
+repomix-*.xml
+
+# Flutter app lockfile: tracked for reproducible builds (overrides *.lock above)
+!pubspec.lock
