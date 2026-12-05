@@ -2,19 +2,28 @@
 
 ## Gate status
 
-- Task 0.1 complete (Run #99; unified CI numbering landed in `8f0bb87`). Hotfix phase closed.
-- Scan profiling landed in `9202eb0`.
-- Slice B closed on `main` (`9a1f503`, PR #3).
-- **Phase 0 / Task 0.2 — Restore Safety implemented and verified on `fix/task-02-restore-safety`:**
-  - `flutter analyze` clean (0 issues); `flutter test` **309 passed + 1 skipped** (+26 Task 0.2 tests).
-  - Physical TECNO KJ5 verification passed (export in SAF subfolder, invalid ZIP rejection, valid restore + restart) + 30s screencast captured (`nexo_task02.mp4`, attach to PR).
-  - Post-device DB-only cover-path clear (`_clearMissingCoverPathsOnStagedDb`) verified via unit tests.
-- Operational next step: commit `fix/task-02-restore-safety` (excluding `.vscode/` and `*.mp4`), push, attach `nexo_task02.mp4` to the PR, and merge to `main`.
+- Task 0.1 complete (Run #99; unified CI numbering in 8f0bb87). Hotfix phase closed.
+- Scan profiling landed in 9202eb0. Slice B closed on main (9a1f503, PR #3).
+- Task 0.2 — Restore Safety merged to main (fca7306 → 73a91ac, PR #4, 2026-12-05). 309 passed + 1 skipped; TECNO KJ5 verification; screencast attached to PR #4.
 - Do not interpret CI success as a hosted release.
 
-## Next engineering priorities after Task 0.2 merge
+## Verified corrections (2026-12-05)
 
-1. **T9 P0 formal sign-off & scan bottleneck follow-up:** Close formal P0 smoke checklist on TECNO KJ5 and verify/fix why `amr.readAllMetadata` runs during `pasada=covers` (`840.7 s` cumulative CPU measured in TECNO KJ5 `nexo_crash.log`).
-2. **T7 / preload error isolation (`UnrecognizedInputFormatException`):** Isolate `_inactivePlayer` preload errors in `NexoAudioHandler.syncQueue()` so an unreadable `nextIndex` file does not abort valid track playback with `"Failed to sync queue to OS."`, and complete the per-platform format decoding audit.
-3. **N1:** Restore indexing error feedback (regression test + screencast).
-4. **Release readiness check (when preparing a release tag):** Verify `v*` tag GitHub Release publication and run the `lib/arm64-v8a/*.so` 64-bit check (`AGENTS.md` §7).
+- test/fixtures/t9_amr/sample_with_metadata.mp3 IS committed (present in both remote and local packs). The T9 recovery test does NOT silently skip on a clean checkout. Remaining gap is hygiene only: tool/generate_t9_fixtures.sh regenerates 10 fixtures, not this one.
+- pubspec.lock resolves audio_metadata_reader 1.8.0 — the version the T9 spike verified against. The lockfile is now tracked.
+
+## Next engineering step (Fase 0 — instruments)
+
+1. fix(android): inspect the notification channel audio_service actually uses — align MainActivity.kt to io.github.yisus.nexo.channel.audio.v7 (the ID main.dart uses). Do NOT migrate the player to v8: a new channel drops user settings held on v7. Verify on TECNO KJ5 via Notification Diagnostics.
+2. test(data): make T9 fixture regeneration complete (reduced scope) — generate sample_with_metadata.mp3 from tool/generate_t9_fixtures.sh or point the recovery test at a generated fixture; a missing fixture must fail, not skip. Low priority: the committed fixture already prevents the silent-skip scenario.
+
+## Then (fixed order, one active task at a time)
+
+- Fase 1 (data): failed cover write keeps the song eligible for retry (hasNoCover semantics); THEN scanner upsert writes only scanner-owned columns (preserve lyricOffsetMs, dateAddedUtcMs, coverArtPath, hasNoCover on rescan). Order matters: reversing them removes the only retry path.
+- Fase 2 (close T9 P0): skip ReplayGain re-read in the cover pass (explicit readReplayGain parameter, decoupled from extractCover); single-read scan pass only after measuring. Close with scan_profile before/after on TECNO KJ5.
+- N1: indexing error feedback (widget test + 30s screencast).
+- T7 engine work only after ADR-002 answers the four open questions (see CURRENT_BLOCKERS.md).
+
+## Release readiness (when preparing a tag)
+
+Verify v* GitHub Release publication and run the lib/arm64-v8a/*.so 64-bit check (AGENTS §7).

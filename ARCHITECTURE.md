@@ -2,8 +2,8 @@
 
 Repo: `github.com/YisusPineapple/Nexo` (branch `main`)
 Package Name: `io.github.yisus.nexo`
-`origin/main` HEAD: `9a1f503`, version `0.0.12-beta+114`.
-Active Task 0.2 branch: `fix/task-02-restore-safety` (post-`9a1f503`, pending PR merge to `main`).
+`origin/main` HEAD: `73a91ac`, version `0.0.12-beta+114` (PR #4, Task 0.2, merged 2026-12-05).
+Task 0.2 merged via PR #4 (`fca7306` → `73a91ac`). No active feature branch; new work branches from `main`.
 Audit baseline: `9669e61` (+112). Toolchain: Flutter 3.44.7 / Dart 3.12.2 (`archive 3.6.1`, `drift 2.34.3`, `sqlite3 3.5.0`).
 Database schema (Drift): `schemaVersion = 17` (verified by `migration_v14_to_v15_test.dart`, `migration_v15_to_v16_test.dart`, `migration_v16_to_v17_test.dart`).
 
@@ -19,7 +19,7 @@ T2.1 closed on 2026-11-14: batching of `cover_art_path` writes in `_startBackgro
 
 Task 0.1 and CI build numbering unification (`8f0bb87`, PR #1) merged to `main`; scan-timing profiling (`7a851f7`, PR #2 `9202eb0`) merged to `main`; Slice B (`fix/slice-b-queue-end`, PR #3 `9a1f503`) merged to `main`.
 
-Task 0.2 — Restore Safety (`fix/task-02-restore-safety`): closed on automated evidence (`309 passed + 1 skipped`, `flutter analyze` clean), physical TECNO KJ5 verification, and 30s screencast (`nexo_task02.mp4`), with a post-device DB-only `cover_art_path` clear verified via DB unit tests. Pending PR merge to `main`. See `docs/state/` and §3.
+Task 0.2 — Restore Safety (`fix/task-02-restore-safety`): closed on automated evidence (`309 passed + 1 skipped`, `flutter analyze` clean), physical TECNO KJ5 verification, and 30s screencast (`nexo_task02.mp4`), with a post-device DB-only `cover_art_path` clear verified via DB unit tests. Merged to `main` in 73a91ac  (PR #4, 2026-12-05). See `docs/state/` and §3.
 
 T4 has no recovered ticket record or implementation evidence in the repo history; this is intentionally documented as an evidence gap rather than a fictional scope item.
 
