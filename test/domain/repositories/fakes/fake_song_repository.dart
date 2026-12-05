@@ -51,6 +51,9 @@ class FakeSongRepository implements SongRepository {
     return const Ok(null);
   }
 
+  @override
+  Future<void> cancelBackgroundWork() async {}
+
   int _compare(Song a, Song b, SongSortOption option, bool isAscending) {
     int res;
     switch (option) {

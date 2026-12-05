@@ -2,11 +2,11 @@
 
 ## Baseline anchors
 
-- `origin/main` anchor: `9202eb0` (PR #2 `profile/scan-timing`, after PR #1 `8f0bb87` and docs reconciliation `bfbf42d`), version `0.0.12-beta+114`.
-- Slice B hardening branch: `fix/slice-b-queue-end` (branched from `9202eb0`, pending PR merge to `main`).
+- `origin/main` anchor: `9a1f503` (PR #3 `fix/slice-b-queue-end` merged, after `9202eb0` PR #2 and `8f0bb87` PR #1), version `0.0.12-beta+114`.
+- Active Task 0.2 branch: `fix/task-02-restore-safety` (branched from `9a1f503`, pending PR merge to `main`).
 - Toolchain pinned in `9669e61`: Flutter 3.44.7 / Dart 3.12.2 (`archive 3.6.1`, `drift 2.34.3`, `sqlite3 3.5.0`). Drift `schemaVersion = 17`.
-- Local verification on `fix/slice-b-queue-end`: `flutter analyze` clean (0 issues); `flutter test` **283 passed + 1 skipped** (260 at `9202eb0` + 23 Slice B tests).
-- Physical Android verification on TECNO KJ5 (`android-arm64`, Android 13 API 33, `--profile`): Scenarios 1, 2, 3 (cold start + re-entry on valid tracks), and 4 (`nexo_crash.log` clean for Slice B) passed. 30-second screencast explicitly waived by owner (analogous to `+103`).
+- Local verification on `fix/task-02-restore-safety`: `flutter analyze` clean (0 issues); `flutter test` **309 passed + 1 skipped** (283 at `9a1f503` + 26 Task 0.2 tests).
+- Physical Android verification on TECNO KJ5 (`android-arm64`, Android 13 API 33, `--profile`): export inside SAF subfolder, invalid ZIP rejection (`banner.webp`), valid DB-only restore + restart, and `nexo_task02.mp4` 30s screencast captured.
 
 ## Task 0.1 — complete
 
@@ -41,44 +41,43 @@
 | `bfbf42d` | +114 | Documentation reconciliation |
 | `8f0bb87` | +114 | PR #1: CI build numbering unification (`release.yml` removed) |
 | `9202eb0` | +114 | PR #2: scan-timing profiling & Vorbis-only ReplayGain gate (`7a851f7`) |
+| `9a1f503` | +114 | PR #3: Slice B closure (`3f4881a` + `e754989`) |
 
 - §9 strict monotonic increase satisfied across all commits (`pubspec.yaml` `+114` stays unchanged as local-build fallback per `AGENTS.md` §9).
-- `c2422f5` is not self-consistent without `fa92796` (working-tree desync admitted in fa92796 message).
 
-## Slice B status (`fix/slice-b-queue-end`) — closed
+## Slice B — closed (`9a1f503`)
 
-- **ADR-001 (`docs/decisions/ADR_001_queue_end_audio_contract.md`):** Formalized owner ratification of §10.1, §10.2, §10.3, §10.4 (refined for negative/invalid `syncQueue` indices), and §10.7; formal B3 acceptance with documented limitation; Fix 5 Option 5A decision.
-- **B1:** Closed on evidence (`getAllQueues` and `deleteQueue` DB-closed `Err` tests added to `test/data/repositories/playback_repository_impl_test.dart`; 18/18 passed).
-- **B2:** Closed on evidence.
-- **B3:** Formally accepted as closed in `ADR-001` on `serialized_task_queue_test.dart` + `playback_queue_callbacks_test.dart` (documented limitation: no pre-`ddce8bc` fails-before test against old `PlaybackController`).
-- **Fix 5 (Option 5A):** Implemented in `PlaybackQueueCallbacks` (`CrashLogger.logEvent` via injectable `QueueCallbackLogEvent` seam; logs `Err` on `saveQueue`/`stopEngine` without sensitive data and without blocking `stopEngine()` in `onEnded`). Covered by 4 new unit tests in `playback_queue_callbacks_test.dart`.
-- **B4 / H3 (`syncQueue(-1)` & `F2` & `dispose()`):**
-  - Introduced minimal `NexoAudioPlayerPort` test seam + `NexoAudioHandler.forTest` in `lib/data/audio/nexo_audio_handler.dart` (no `MethodChannel` mocking).
-  - `syncQueue()` now validates `currentIndex < 0 || currentIndex >= _queue.length`, preserves `_isEnded = true`, aborts crossfade, stops non-`idle` players, clears `mediaItem`, and sets `playbackState` idle.
-  - `syncQueue()` also calls `_abortCrossfade()` when `_isTransitioning` is active even if `isSameSong == true` (fixing live `RepeatMode.all -> one -> off` mid-fade collisions).
-  - `_completeCrossfade()` checks `nextIndex == null` before stopping `_activePlayer` or flipping slots, preventing `_currentIndex++` out-of-bounds `RangeError`.
-  - `dispose()` cancels all player/stream subscriptions (`_playerAStateSub`, `_playerBStateSub`, `_positionSub`, `_durationSub`, `_playingSub`, `_playbackEventSub`, `_playingEventSub`) before closing `StreamController`s.
-  - All 6 caller routes to `syncQueue(-1)` (`PlayQueueUseCase._advance`, `SwitchQueueUseCase`, `PlaybackController.build`, `toggleShuffle`, `toggleRepeatMode`, `reorderQueue`) covered by tests in `nexo_audio_handler_test.dart`, `nexo_audio_handler_probe_test.dart`, `finished_queue_sync_repro_test.dart`, and `playback_controller_finished_queue_test.dart` (plus F7 stale inactive-player completion test).
-  - Closed with explicit owner waiver of the 30s screencast (`ADR-001` §5 item 5 visual recording waived by owner, analogous to `+103`).
-- **`[VERIFICAR]` cleanup:** Removed AI-artifact comment above `gainFactor` in `nexo_audio_handler.dart` (`double.clamp` returns `double`; `flutter analyze` clean).
+- `ADR-001` ratified (`§10.1`, `§10.2`, `§10.3`, `§10.4`, `§10.7`), `B1` symmetry tests closed, `B2` closed, `B3` formally accepted with documented pre-`ddce8bc` test limitation, `Fix 5` (Option 5A) implemented + 4 tests, `syncQueue(-1)` & `F2` & `dispose()` fixed via `NexoAudioPlayerPort`, `[VERIFICAR]` removed with evidence, and physical TECNO KJ5 verification passed (30s screencast waived by owner, analogous to `+103`).
 
-## Device verification & separate findings (TECNO KJ5, Android 13)
+## Task 0.2 — Restore Safety (`fix/task-02-restore-safety`) — closed (pending PR merge)
 
-- **Queue-end & crossfade (B4/H3):**
-  - Scenario 1 (`RepeatMode.off`, no crossfade): natural end closed `NowPlayingScreen` and `MiniPlayer`, notification did not resurrect, headset Play/Next did not restart track 1.
-  - Scenario 2 (`RepeatMode.all -> one -> off` during active crossfade on last track — F2): no crash, track finished cleanly, UI & notification tore down with no resurrection.
-  - Scenario 3 (cold start after finished queue + re-entry): cold start clean with no phantom mini-player; valid tracks play cleanly.
-  - Scenario 4 (`nexo_crash.log`): zero `RangeError`, `Bad state`, or `PlaybackQueueCallbacks` errors.
-  - Visual recording note: 30s screencast waived by owner (no video artifact attached; physical behavior observed manually on device).
-- **Observed pre-existing preload/codec bug (distinct from Slice B, tracked under T7 / error resilience):**
-  - Tapping one specific track (or valid AAC tracks immediately preceding it alphabetically) surfaced `"Failed to sync queue to OS."`
-  - `adb logcat` captured `androidx.media3.exoplayer.source.UnrecognizedInputFormatException` (AndroidXMedia3 1.4.1) on that file and on `_inactivePlayer` preloading `nextIndex` inside `NexoAudioHandler.syncQueue()`.
-- **Observed T9 scan telemetry (`nexo_crash.log`, 3,533 files on TECNO KJ5):**
-  - `pasada=scan`: `wall_ms=1361306` (~22.7 min), `amr.readMetadata=1920.9 s` cumulative, `amr.readAllMetadata=1746.8 s` cumulative (2,437 files).
-  - `pasada=covers`: `wall_ms=1188009` (~19.8 min), `3,517/3,533` covers extracted (`amr.readAllMetadata` also ran 2,437 times = `840.7 s` cumulative during cover pass; `flushBatch` called 1,266 times).
+- **Honest contract & UI (`BackupRepository`, `BackupParams`, `BackupController`, `SettingsScreen`):**
+  - Removed misleading `includeLibrary` / `includePlaylists` / `includeSettings` flags; backup always snapshots `nexo.sqlite` (full local database) with optional `includeCovers` (default `false`, UI warns about size).
+  - `BackupController` now returns `Result` (propagating `Failure.message` on `createBackup` and `BackupRestoreFailure.requiresRestart` on `restoreBackup`).
+  - `SettingsScreen` displays real error messages and forces an exit/restart dialog if Phase 2 rollback occurred after `_db.close()`.
+- **Consistent SQLite backup (`BackupRepositoryImpl.createBackup`):**
+  - Uses `VACUUM INTO` into a private `temp_backup` directory (cleaned in `finally`, never placed in user `destinationDirectory`).
+  - Awaits all async `ZipFileEncoder` operations (`addFile`, `addDirectory`-free regular-file iteration with `followLinks: false`, `close`) inside an `async` `Isolate.run` closure; rejects missing `nexo.sqlite`.
+- **Safe streaming ZIP restore & two-phase rollback (`BackupRepositoryImpl.restoreBackup`):**
+  - Replaced `archive 3.6.1`'s `extractFileToDisk()` (which swallowed `writeContent` exceptions, lacked real byte limits, and allowed symlinks) with manual `ZipDecoder().decodeBuffer(InputFileStream(...))` + `_CountingOutputStream` (`64 KB` buffer) enforcing strict allowlist (`nexo.sqlite` + `covers/<filename>`), rejecting symlinks, path traversal, duplicate DB entries, corrupt deflate streams, entry-count ceiling (`50,000`), and decompressed byte limits (`512 MB` / entry, `2 GB` total).
+  - Phase 1 validates `PRAGMA integrity_check == 'ok'`, `0 < PRAGMA user_version <= _db.schemaVersion`, and required schema tables on the staged SQLite file, and stages the `covers/` swap (with rollback backup) **before** calling `await _db.close()`.
+  - Phase 2 stops playback (`PlaybackController.stop()`) and cooperatively cancels active `SongRepositoryImpl` background loops across instances (`cancelBackgroundWork()`), closes `_db`, deletes residual `-wal`/`-shm` files, commits `nexo.sqlite`, resets `cover_cache.v17.purged` / `metadata_recovery.t9.done` when restoring `user_version < 17`, and rolls back both `nexo.sqlite` and `covers/` on disk if commit fails (`BackupRestoreFailure(requiresRestart: true)`).
+  - **Post-device-test regression fix (verified by DB unit tests, pending optional physical re-check):** When restoring a DB-only backup without `covers/`, `_clearMissingCoverPathsOnStagedDb()` clears `cover_art_path` (`NULL`, and `has_no_cover = 0` for `user_version >= 11`) on the staged DB so UI does not hit missing cover file paths and `Force Library Rescan` can repopulate them.
+- **Automated coverage (`+26` tests, all passing):**
+  - `test/domain/usecases/backup_usecases_test.dart` (4 tests).
+  - `test/data/repositories/backup_repository_impl_test.dart` (19 tests: `VACUUM INTO` probe, WAL concurrent-reader snapshot, missing DB, invalid SQLite, `user_version > 17`, missing tables, `../` traversal, disallowed extra file, patched central-dir symlink, corrupt deflate stream, streaming ZIP-bomb byte limit, DB-only cover-path clear + cover-included preservation, residual `-wal`/`-shm` cleanup, `user_version < 17` marker reset & Drift migration, and Phase 2 rollback).
+  - `test/presentation/providers/backup_providers_test.dart` (2 tests: error propagation, playback stop + `cancelBackgroundWork` + `requiresRestart` forwarding).
+  - `test/data/repositories/song_repository_impl_test.dart` (+1 test: cross-instance `cancelBackgroundWork()` aborting active cover extraction).
+  - Note: `backup_repository_impl_test.dart` emits benign Drift multiple-`AppDatabase` debug warnings when `buildValidSqliteFile` opens a distinct temporary file while the test's `db` is open (same benign pattern as T2.1).
+- **Physical Android verification (TECNO KJ5, Android 13, `--profile`):**
+  - Export backup (`includeCovers: false`) into SAF subfolder under `Download/` (Android 11+ SAF restricts `Download/` root directly) succeeded cleanly.
+  - Invalid ZIP (`banner.webp` entry) rejected cleanly (`ValidationFailure`), preserving live library.
+  - Valid DB-only restore + exit/restart removed post-backup test playlist and preserved library/preferences; surfaced the dangling `cover_art_path` UX issue subsequently fixed and covered by unit tests above.
+  - 30-second screencast captured (`nexo_task02.mp4`, 11.1 MB) for PR attachment (untracked, not committed).
 
 ## Test-count reconciliation
 
 - `038c8b4`: 258 passed + 1 skipped.
-- `9202eb0` (`7a851f7`): +2 tests in `metadata_datasource_test.dart` = 260 passed + 1 skipped.
-- `fix/slice-b-queue-end`: +2 (`playback_repository_impl_test.dart`), +4 (`playback_queue_callbacks_test.dart`), +8 (`nexo_audio_handler_test.dart`), +3 (`nexo_audio_handler_probe_test.dart`), +2 (`finished_queue_sync_repro_test.dart`), +4 (`playback_controller_finished_queue_test.dart`) = **283 passed + 1 skipped** (`song_repository_pagination_benchmark_test.dart` under `@Skip`).
+- `9202eb0` (`7a851f7`): 260 passed + 1 skipped.
+- `9a1f503` (Slice B): 283 passed + 1 skipped.
+- `fix/task-02-restore-safety`: +4 (`backup_usecases_test.dart`), +19 (`backup_repository_impl_test.dart`), +2 (`backup_providers_test.dart`), +1 (`song_repository_impl_test.dart`) = **309 passed + 1 skipped** (`song_repository_pagination_benchmark_test.dart` under `@Skip`).

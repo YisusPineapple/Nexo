@@ -4,9 +4,7 @@ import '../repositories/backup_repository.dart';
 import 'use_case.dart';
 
 typedef BackupParams = ({
-  bool includeLibrary,
-  bool includePlaylists,
-  bool includeSettings,
+  bool includeCovers,
   String? destinationDirectory,
 });
 
@@ -17,9 +15,7 @@ final class CreateBackupUseCase implements UseCase<String, BackupParams> {
   @override
   Future<Result<String, Failure>> call(BackupParams params) {
     return _repository.createBackup(
-      includeLibrary: params.includeLibrary,
-      includePlaylists: params.includePlaylists,
-      includeSettings: params.includeSettings,
+      includeCovers: params.includeCovers,
       destinationDirectory: params.destinationDirectory,
     );
   }

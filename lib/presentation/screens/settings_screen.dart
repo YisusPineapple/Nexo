@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
+import '../../core/utils/result.dart';
 import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../providers/app_preferences_provider.dart';
@@ -27,15 +29,11 @@ class SettingsScreen extends ConsumerWidget {
     BuildContext loadingCtx,
     BuildContext mainCtx,
     WidgetRef ref,
-    bool includeLibrary,
-    bool includePlaylists,
-    bool includeSettings,
+    bool includeCovers,
     String destinationDirectory,
   ) async {
-    final backupPath = await ref.read(backupControllerProvider).createBackup(
-          includeLibrary: includeLibrary,
-          includePlaylists: includePlaylists,
-          includeSettings: includeSettings,
+    final result = await ref.read(backupControllerProvider).createBackup(
+          includeCovers: includeCovers,
           destinationDirectory: destinationDirectory,
         );
 
@@ -43,17 +41,22 @@ class SettingsScreen extends ConsumerWidget {
       Navigator.pop(loadingCtx);
     }
 
-    if (!mainCtx.mounted) return;
-
-    if (backupPath == null) {
-      ScaffoldMessenger.of(mainCtx).showSnackBar(
-        const SnackBar(content: Text('Backup creation failed.')),
-      );
-    } else {
-      ScaffoldMessenger.of(mainCtx).showSnackBar(
-        SnackBar(content: Text('Backup saved to: $backupPath')),
-      );
+    if (!mainCtx.mounted) {
+      return;
     }
+
+    result.when(
+      ok: (backupPath) {
+        ScaffoldMessenger.of(mainCtx).showSnackBar(
+          SnackBar(content: Text('Backup saved to: $backupPath')),
+        );
+      },
+      err: (failure) {
+        ScaffoldMessenger.of(mainCtx).showSnackBar(
+          SnackBar(content: Text('Backup failed: ${failure.message}')),
+        );
+      },
+    );
   }
 
   Future<void> _showBackupDialog(BuildContext context, WidgetRef ref) async {
@@ -62,9 +65,7 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    bool includeLibrary = true;
-    bool includePlaylists = true;
-    bool includeSettings = true;
+    bool includeCovers = false;
 
     await showDialog(
       context: context,
@@ -73,31 +74,28 @@ class SettingsScreen extends ConsumerWidget {
           title: const Text('Create Backup'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 'Destination: $destinationDirectory',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
-              const Text('Select what to include in the backup.'),
+              const Text(
+                'Includes your full local database (library, playlists, queues, '
+                'and settings). Backups are tied to this device\'s file paths.',
+              ),
               const SizedBox(height: 12),
               CheckboxListTile(
-                title: const Text('Library'),
-                value: includeLibrary,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Include Cover Art Cache'),
+                subtitle: const Text(
+                  'Optional. Covers can be re-extracted from your audio files '
+                  'and may make the backup hundreds of MBs larger.',
+                ),
+                value: includeCovers,
                 onChanged: (value) =>
-                    setState(() => includeLibrary = value ?? true),
-              ),
-              CheckboxListTile(
-                title: const Text('Playlists'),
-                value: includePlaylists,
-                onChanged: (value) =>
-                    setState(() => includePlaylists = value ?? true),
-              ),
-              CheckboxListTile(
-                title: const Text('Settings & preferences'),
-                value: includeSettings,
-                onChanged: (value) =>
-                    setState(() => includeSettings = value ?? true),
+                    setState(() => includeCovers = value ?? false),
               ),
             ],
           ),
@@ -119,9 +117,7 @@ class SettingsScreen extends ConsumerWidget {
                         loadingCtx,
                         context,
                         ref,
-                        includeLibrary,
-                        includePlaylists,
-                        includeSettings,
+                        includeCovers,
                         destinationDirectory,
                       ));
 
@@ -134,7 +130,7 @@ class SettingsScreen extends ConsumerWidget {
                             Text('Creating backup...'),
                             SizedBox(height: 8),
                             Text(
-                              'This may take a few minutes depending on your library size.',
+                              'This may take a few minutes if cover art cache is included.',
                               style: TextStyle(
                                   fontSize: 12, fontStyle: FontStyle.italic),
                               textAlign: TextAlign.center,
@@ -161,14 +157,17 @@ class SettingsScreen extends ConsumerWidget {
     );
 
     final path = result?.files.single.path;
-    if (path == null || !context.mounted) return;
+    if (path == null || !context.mounted) {
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Restore Backup?'),
         content: const Text(
-          'This will overwrite your current library, playlists, and settings. The app will close after restoration.',
+          'This will overwrite your current library, playlists, and settings. '
+          'The app will close after restoration.',
         ),
         actions: [
           TextButton(
@@ -186,7 +185,9 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
 
-    if (confirm != true || !context.mounted) return;
+    if (confirm != true || !context.mounted) {
+      return;
+    }
 
     unawaited(
       showDialog(
@@ -215,21 +216,45 @@ class SettingsScreen extends ConsumerWidget {
     WidgetRef ref,
     String path,
   ) async {
-    final error = await ref.read(backupControllerProvider).restoreBackup(path);
+    final result = await ref.read(backupControllerProvider).restoreBackup(path);
 
     if (loadingCtx.mounted) {
       Navigator.pop(loadingCtx);
     }
 
-    if (!mainCtx.mounted) return;
+    if (!mainCtx.mounted) {
+      return;
+    }
 
-    if (error != null) {
-      ScaffoldMessenger.of(mainCtx).showSnackBar(
-        SnackBar(content: Text(error)),
-      );
-    } else {
-      await SystemNavigator.pop();
-      exit(0);
+    switch (result) {
+      case Ok():
+        await SystemNavigator.pop();
+        exit(0);
+      case Err(:final error):
+        if (error is BackupRestoreFailure && error.requiresRestart) {
+          await showDialog<void>(
+            context: mainCtx,
+            barrierDismissible: false,
+            builder: (dialogCtx) => AlertDialog(
+              title: const Text('Restore Failed'),
+              content: Text(error.message),
+              actions: [
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(dialogCtx);
+                    await SystemNavigator.pop();
+                    exit(0);
+                  },
+                  child: const Text('Close App'),
+                ),
+              ],
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(mainCtx).showSnackBar(
+            SnackBar(content: Text(error.message)),
+          );
+        }
     }
   }
 
@@ -492,7 +517,7 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.export),
                     title: const Text('Export Backup'),
                     subtitle: const Text(
-                        'Create a backup of your library, playlists, and settings'),
+                        'Back up your local database (library, playlists, settings) and optional covers'),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
                     onTap: () => unawaited(_showBackupDialog(context, ref)),
