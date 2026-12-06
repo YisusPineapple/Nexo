@@ -5,7 +5,7 @@
 - Task 0.1 complete (Run #99; unified CI numbering in 8f0bb87). Hotfix phase closed.
 - Scan profiling landed in 9202eb0. Slice B closed on main (9a1f503, PR #3).
 - Task 0.2 — Restore Safety merged to main (fca7306 → 73a91ac, PR #4, 2026-12-05). 309 passed + 1 skipped; TECNO KJ5 verification; screencast attached to PR #4.
-- Fase 0 step 1 (post-a55bb6b): `MainActivity.kt` aligned to `io.github.yisus.nexo.channel.audio.v7` with alignment test (`test/android/notification_channel_alignment_test.dart`). `flutter analyze` clean (0 issues); `flutter test` 311 passed + 1 skipped. Physical TECNO KJ5 verification via Notification Diagnostics still pending (`AGENTS.md` §10).
+- Fase 0 step 1 (commit `d134694`): `MainActivity.kt` aligned and physically verified on TECNO KJ5 via Notification Diagnostics (sdkInt=33, channelId=io.github.yisus.nexo.channel.audio.v7, channelExists=true, hasActiveAudioChannelNotification=true).
 - Do not interpret CI success as a hosted release.
 
 ## Verified corrections (2026-12-05)
@@ -15,7 +15,7 @@
 
 ## Next engineering step (Fase 0 — instruments)
 
-1. [code + test landed; TECNO KJ5 check pending] fix(android): `MainActivity.kt` aligned to `io.github.yisus.nexo.channel.audio.v7` (the ID `lib/main.dart` uses), keeping user settings on v7 intact. Verify on TECNO KJ5 via Notification Diagnostics (`AGENTS.md` §10).
+1. [Verified on TECNO KJ5] fix(android): `MainActivity.kt` aligned to `io.github.yisus.nexo.channel.audio.v7` (verified via Notification Diagnostics on commit `d134694`).
 2. test(data): make T9 fixture regeneration complete (reduced scope) — generate sample_with_metadata.mp3 from tool/generate_t9_fixtures.sh or point the recovery test at a generated fixture; a missing fixture must fail, not skip. Low priority: the committed fixture already prevents the silent-skip scenario.
 
 ## Then (fixed order, one active task at a time)
