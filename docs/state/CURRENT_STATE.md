@@ -2,11 +2,12 @@
 
 ## Baseline anchors
 
-- `origin/main` anchor: `73a91ac` (PR #4 `fix/task-02-restore-safety` merged 2026-12-05, after `9a1f503` PR #3, `9202eb0` PR #2 and `8f0bb87` PR #1), version `0.0.12-beta+114`.
+- Pre-Fase-0 `main` `HEAD` anchor: `a55bb6b` (following PR #4 `fix/task-02-restore-safety` merged at `73a91ac` on 2026-12-05, after `9a1f503` PR #3, `9202eb0` PR #2 and `8f0bb87` PR #1), version `0.0.12-beta+114`.
 - Task 0.2 commit: `fca7306`, merged via `73a91ac`. The branch `fix/task-02-restore-safety` is an ancestor of `main`; do not branch from it for new work.
 - Toolchain pinned in `9669e61`: Flutter 3.44.7 / Dart 3.12.2 (`archive 3.6.1`, `drift 2.34.3`, `sqlite3 3.5.0`). Drift `schemaVersion = 17`.
 - Dependency resolution verified on the dev box (2026-12-05): `pubspec.lock` resolves `audio_metadata_reader` 1.8.0 (constraint `^1.7.0`), matching the version the T9 spike verified against. The lockfile is now tracked so CI and fresh checkouts resolve identical versions.
-- Verification baseline on `main` (`73a91ac`): `flutter analyze` clean (0 issues); `flutter test` 309 passed + 1 skipped (283 at `9a1f503` + 26 Task 0.2 tests).
+- Verification baseline (`73a91ac`): `flutter analyze` clean (0 issues); `flutter test` 309 passed + 1 skipped (283 at `9a1f503` + 26 Task 0.2 tests).
+- Current local verification baseline (Fase 0 step 1, post-`a55bb6b`): `flutter analyze` clean (0 issues); `flutter test` 311 passed + 1 skipped (309 + 2 in `test/android/notification_channel_alignment_test.dart`).
 - Physical Android verification on TECNO KJ5 (android-arm64, Android 13 API 33, --profile): export inside SAF subfolder, invalid ZIP rejection (banner.webp), valid DB-only restore + restart, 30s screencast (nexo_task02.mp4) attached to PR #4.
 
 ## Task 0.1 — complete
@@ -54,9 +55,17 @@ ADR-001 ratified (§10.1–§10.4, §10.7); B1/B2 closed; B3 accepted with docum
 
 Full implementation and evidence record: ARCHITECTURE.md §3 and §2.6-era state docs. Summary: honest backup contract (includeCovers optional), VACUUM INTO snapshot, streaming ZIP restore with allowlist/limits on archive 3.6.1, pre-close SQLite validation, two-phase covers/DB swap with rollback (requiresRestart), residual WAL/SHM cleanup, <17 marker reset, cooperative cancelBackgroundWork(), DB-only cover_art_path clear. +26 tests. Post-merge process note: the merge initially landed WITHOUT updating these state docs; any AI reading the stale anchors concluded the merge was pending. Reconciled in the commit that introduced this revision.
 
+## Fase 0 — Notification channel alignment (step 1 — code + test landed; device check pending)
+
+- `MainActivity.kt` `AUDIO_CHANNEL_ID` aligned from `io.github.yisus.nexo.channel.audio.v8` to `io.github.yisus.nexo.channel.audio.v7` to match `AudioServiceConfig.androidNotificationChannelId` in `lib/main.dart`, preserving user notification settings on `v7` and letting Notification Diagnostics inspect the active channel.
+- Regression test added in `test/android/notification_channel_alignment_test.dart` (+2 tests).
+- Local quality gates run: `flutter analyze` clean (0 issues); `flutter test` 311 passed + 1 skipped.
+- Pending (`AGENTS.md` §10): physical verification on TECNO KJ5 via Notification Diagnostics.
+
 ## Test-count reconciliation
 
 - 038c8b4: 258 passed + 1 skipped.
 - 9202eb0 (7a851f7): 260 passed + 1 skipped.
 - 9a1f503 (Slice B): 283 passed + 1 skipped.
 - main (73a91ac, Task 0.2): 309 passed + 1 skipped (song_repository_pagination_benchmark_test.dart under @Skip).
+- Fase 0 step 1 (post-a55bb6b): 311 passed + 1 skipped (song_repository_pagination_benchmark_test.dart under @Skip).

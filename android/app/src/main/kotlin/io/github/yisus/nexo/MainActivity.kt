@@ -18,9 +18,10 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val DIAGNOSTICS_CHANNEL =
             "io.github.yisus.nexo/notification_diagnostics"
-        // FIX: Bumped to v8 for silent playback channel (no sound, no vibration on updates)
+        // Must match AudioServiceConfig.androidNotificationChannelId in lib/main.dart (v7)
+        // so Notification Diagnostics inspects the active channel without orphaning user settings.
         private const val AUDIO_CHANNEL_ID =
-            "io.github.yisus.nexo.channel.audio.v8"
+            "io.github.yisus.nexo.channel.audio.v7"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +79,7 @@ class MainActivity : AudioServiceActivity() {
             } catch (e2: Exception) {
                 // Ignore and proceed to fallback
             }
-            
+
             try {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 intent.data = Uri.parse("package:$packageName")

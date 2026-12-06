@@ -7,7 +7,7 @@
 - Drift multiple-AppDatabase warnings: benign false positives (T2.1 and backup_repository_impl_test.dart).
 - Slice B (9a1f503): ADR-001, B1, B2, B3, Fix 5, B4/H3 (syncQueue(-1), F2, dispose(), [VERIFICAR]) closed.
 - Task 0.2 — Restore Safety: merged to main via PR #4 (fca7306 → 73a91ac, 2026-12-05). Full record in ARCHITECTURE.md §3.
-- State-doc reconciliation after the Task 0.2 merge (this commit): anchors updated to 73a91ac; stale "pending PR merge" wording removed.
+- State-doc reconciliation after the Task 0.2 merge (`a55bb6b` pre-Fase-0 baseline): stale "pending PR merge" wording removed.
 - pubspec.lock tracked; audio_metadata_reader pinned at 1.8.0 for CI and fresh checkouts.
 
 ## Open blockers / decision gates
@@ -20,8 +20,8 @@
 
 - T7 / preload error isolation (UnrecognizedInputFormatException): observed on TECNO KJ5 adb logcat (AndroidXMedia3/1.4.1); syncQueue aborts valid tracks when the _inactivePlayer preload of nextIndex hits an unreadable file ("Failed to sync queue to OS.").
 - N1: indexing error feedback regression — untouched; regression test + screencast required.
-- Notification channel mismatch: main.dart uses io.github.yisus.nexo.channel.audio.v7 while MainActivity.kt creates/inspects v8; Notification Diagnostics describes the wrong channel. Align to v7 (migrating to v8 would orphan user settings). Device verification only on TECNO KJ5.
+- Notification channel alignment (v7): `MainActivity.kt` `AUDIO_CHANNEL_ID` aligned to `io.github.yisus.nexo.channel.audio.v7` (matching `lib/main.dart`) with contract test `test/android/notification_channel_alignment_test.dart` (311 passed + 1 skipped). Physical verification on TECNO KJ5 via Notification Diagnostics still pending (`AGENTS.md` §10).
 
 ## Historical evidence note
 
-"259 tests passing" (2026-09-21) is not reconcilable with historical static counts; annotation only. Current verified baseline on main (73a91ac): 309 passed + 1 skipped.
+"259 tests passing" (2026-09-21) is not reconcilable with historical static counts; annotation only. Previous baseline (`73a91ac` / `a55bb6b`): 309 passed + 1 skipped. Current verified local baseline: 311 passed + 1 skipped.
