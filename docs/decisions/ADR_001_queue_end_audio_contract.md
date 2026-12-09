@@ -1,9 +1,9 @@
 # ADR-001: Queue-End Audio Engine Contract, B3 Closure Terms, and Fix 5 Policy
 
-- **Status:** Ratified for Slice B closure path (implementation & physical verification pending)
+- **Status:** Ratified. Implemented and closed in `9a1f503` (Slice B, PR #3). Verification history is in `STATUS.md`.
 - **Baseline commit:** `9202eb0` (`origin/main`, incorporating `ddce8bc`, `038c8b4`, and `bfbf42d`)
 - **Owner:** Jesús Piña
-- **Scope:** Resolves the formal decision-record requirement in `docs/state/NEXT_TASK.md` ("Required before B4 / H3 closure", items 1 & 5) and formalizes B3 acceptance terms. Does not close B4 / H3 by itself.
+- **Scope:** Resolves the formal decision-record requirement listed in the pre-consolidation `docs/state/NEXT_TASK.md` (history: `git show 7caea9a:docs/state/NEXT_TASK.md`) ("Required before B4 / H3 closure", items 1 & 5) and formalizes B3 acceptance terms. Does not close B4 / H3 by itself.
 
 ---
 
@@ -58,4 +58,4 @@ B4 / H3 remains **OPEN** until all of the following are evidenced:
 3. `B1` symmetry `Err` tests (`getAllQueues`, `deleteQueue`) in `playback_repository_impl_test.dart`.
 4. Verification/resolution of the `[VERIFICAR]` comment in `nexo_audio_handler.dart` with evidence.
 5. Physical Android verification on TECNO Spark 20 (Helio G85): queue-end teardown, no phantom mini-player, no premature end, and 30-second screencast (`AGENTS.md` §6).
-6. State documentation updated (`CURRENT_STATE.md`, `CURRENT_BLOCKERS.md`, `NEXT_TASK.md`, `AI_CONTEXT.md`, `ARCHITECTURE.md`) with execution evidence before handoff to Phase 0 / Task 0.2.
+6. State documentation updated (`CURRENT_STATE.md`, `CURRENT_BLOCKERS.md`, `NEXT_TASK.md`, `AI_CONTEXT.md`, `ARCHITECTURE.md`) with execution evidence before handoff to Phase 0 / Task 0.2. Now consolidated into `STATUS.md`; the listed files are in git history.

@@ -5,9 +5,9 @@ DeepSeek, ChatGPT, etc.) and human contributors. Do not edit it yourself;
 ask Piñá to update it if a rule changes.
 
 **Rule 0 — Context loading (do this first):**
-Read `ARCHITECTURE.md` before proposing or reviewing any code. It holds
-the current state, the open tickets, and the definition of "confirmed"
-vs. "pending". Read `CONVENTIONS.md` for the non-negotiable code rules.
+Read `STATUS.md` for the current state, the open items and the next task.
+Read `ARCHITECTURE.md` for the design and the reasons behind it. Read
+`CONVENTIONS.md` for the non-negotiable code rules.
 If the task touches a file you have not seen in full in this session,
 request it before editing.
 
@@ -86,7 +86,8 @@ request it before editing.
   existing, already-released `if (from < N)` migration block** — always
   add a new one.
 - Every migration requires a migration test following the pattern of
-  `migration_v14_to_v15_test.dart` and `migration_v15_to_v16_test.dart`.
+  `migration_v14_to_v15_test.dart`, `migration_v15_to_v16_test.dart` and
+  `migration_v16_to_v17_test.dart`.
 
 ---
 
@@ -195,8 +196,16 @@ request it before editing.
 - When another AI reports a fix as complete, treat it as unconfirmed
   until there is real evidence — apply independent technical judgment,
   do not accept external proposals at face value.
-- See `ARCHITECTURE.md` §5 for the exact list of what counts as
-  evidence.
+- **Confirmed** means at least one of these exists: a `logcat` excerpt with
+  timestamps; a screenshot or 30-second screencast of the physical device; a
+  failing test that now passes; output of `flutter test --tags=benchmark` with
+  real numbers; output of `adb shell dumpsys` or an equivalent native
+  diagnostic; `md5sum` or `sha256sum` output on the actual data.
+- **Not evidence:** "should work because...", "the logic is correct...", a
+  previous AI's summary claiming verification, or theoretical projections
+  presented as measured facts.
+- Anything without confirmed evidence is **pending**. Record it as pending in
+  `STATUS.md`. Never declare it satisfied.
 
 ---
 
@@ -204,4 +213,20 @@ request it before editing.
 
 Ask before assuming. A short pause is always better than a fix that
 violates any of the above rules.
-```
+
+---
+
+## 12. Project status (`STATUS.md`)
+
+- `STATUS.md` is the only document that tracks what is open, closed and
+  next. `ARCHITECTURE.md` describes the design and does not track status.
+- Update `STATUS.md` in the same commit only when a task opens or closes,
+  when the verification record changes (after `flutter analyze` and
+  `flutter test` have run), or when the version changes. Otherwise leave it
+  alone.
+- Never write the hash of the commit that contains `STATUS.md`. The code
+  anchor is the last commit on which `flutter analyze` and `flutter test`
+  were run. It moves only when they are run again.
+- Closing a task requires evidence under §10. Without it, the task stays
+  open and is recorded as pending.
+- Work on one active task at a time, in the order listed in `STATUS.md`.

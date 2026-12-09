@@ -1,0 +1,185 @@
+# STATUS
+
+This is the only document that tracks what is open, closed and next.
+Design lives in `ARCHITECTURE.md`. Rules live in `AGENTS.md` (governance)
+and `CONVENTIONS.md` (code). History lives in git (section 8).
+
+How to update this file: `AGENTS.md` §12.
+
+## 1. Verification
+
+- **Code anchor** (last commit on which `flutter analyze` and `flutter test`
+  were run): `d134694`.
+- **HEAD before the consolidation commit:** `7caea9a`.
+- **Check the anchor before relying on it:**
+  `git diff --stat d134694..HEAD -- lib test android pubspec.yaml`
+  must print nothing. If it prints anything, the anchor is stale: run
+  `flutter analyze` and `flutter test` on HEAD, then move the anchor to HEAD.
+- **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
+  bumped per commit.
+- **Drift `schemaVersion`:** 17.
+- **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
+  `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
+  `audio_metadata_reader` 1.8.0.
+- **`flutter analyze`:** 0 issues.
+- **`flutter test`:** 311 passed, 1 skipped. The skipped entry is the opt-in
+  benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **Date of that run:** not recorded. Add it when known.
+- The figure "259 tests passing" (2026-09-21) does not reconcile with static
+  counts. Do not use it.
+
+## 2. Minimum reading
+
+- Every task: `AGENTS.md`, then this file.
+- Design or architecture questions: `ARCHITECTURE.md`.
+- Code changes: `CONVENTIONS.md`.
+- Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
+  audio contract.
+
+## 3. Now
+
+One active task at a time.
+
+**Fase 0, step 2: T9 fixture hygiene.** Make the T9 test fixtures
+reproducible. `tool/generate_t9_fixtures.sh` produces 10 fixtures.
+`test/fixtures/t9_amr/sample_with_metadata.mp3`, used by the T9 recovery test
+in `test/data/repositories/song_repository_impl_test.dart`, is committed, but
+the script does not produce it. Done when a missing fixture fails the test
+instead of skipping it, or when the test points at a generated fixture. Low
+priority: the committed fixture already prevents the silent-skip case.
+
+Queue, in this order:
+
+1. Fase 0, step 2: T9 fixture hygiene (active).
+2. Fase 1a: a failed cover write keeps the song eligible for retry
+   (`hasNoCover` semantics).
+3. Fase 1b: the scanner upsert writes only scanner-owned columns, so a rescan
+   preserves `lyricOffsetMs`, `dateAddedUtcMs`, `coverArtPath` and
+   `hasNoCover`. Starts only after 1a: doing 1b first removes the only retry
+   path.
+4. Fase 2: close T9 P0. Skip the ReplayGain re-read in the cover pass (explicit
+   `readReplayGain` parameter, decoupled from `extractCover`). Use a
+   single-read scan pass only after measuring. Close with `scan_profile`
+   before and after on TECNO KJ5.
+5. N1: indexing error feedback. Regression widget test plus a 30-second
+   screencast. Context: `c2422f5` removed the HomeShell error SnackBar, and
+   the library hub has no `AsyncError` surface.
+6. T7 engine work. Blocked until ADR-002 is written (section 4).
+
+## 4. Gates and blockers
+
+- **ADR-002 (engine failure policy): not written.** It blocks all T7 engine
+  work. It must answer five questions: (1) failed-preload policy; (2) bounded
+  auto-skip on decode failure; (3) index ownership (`_getNextIndex` versus
+  `PlaybackQueue`); (4) seek and skip during a crossfade; (5) whether
+  `HandlePlaybackErrorUseCase` is wired into playback or deleted. Today
+  `HandlePlaybackErrorUseCase` is not referenced from presentation code.
+- **T9 P0 formal sign-off: open.** Real-device telemetry on TECNO KJ5
+  (2026-12-02, `profile` build): scan pass 3,533 files, wall 1,361,306 ms;
+  cover pass 3,517 covers, wall 1,188,009 ms. The sign-off checklist is not
+  formalized. Follow-up: the cover pass calls `amr.readAllMetadata` redundantly,
+  2,437 calls and 840.7 s cumulative.
+- **Release publication (`v*`): not verified.** CI artifacts are not a hosted
+  release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
+  (`AGENTS.md` §7) and verify the published release.
+
+## 5. Backlog (not blocking)
+
+- **T2 device verification.** Carried over from T2. Measure RAM during
+  continuous scroll: at most 120 MB on Android, at most 250 MB on a Linux
+  release build. Record a 30-second screencast of scroll, alphabetical jump
+  and search. Pending since T2 (`docs/sprints/Sprint9_P0_T2.md` §8).
+- **T4.** No reliable source or Git evidence recovered. Recorded as an
+  evidence gap. Do not invent scope.
+- **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
+  (`lib/presentation/providers/grouped_library_providers.dart`), and migration
+  of the detail screens to `itemExtent`. Renamed from "T3" in
+  `Sprint9_P0_T2.md` §9.
+- **T6.** Multi-artist and multi-genre UI. The data layer supports it; the UI
+  and the queries do not exist yet.
+- **T7.** Audit which formats decode on which platform, and isolate preload
+  errors in `syncQueue`. On TECNO KJ5 (AndroidXMedia3 1.4.1), an
+  `UnrecognizedInputFormatException` during the `_inactivePlayer` preload
+  aborts valid tracks with "Failed to sync queue to OS." Engine work waits for
+  ADR-002.
+- **T8.** Audit audio resampling and the RAM profile of each quality tier
+  against the 120 MB ceiling.
+- **T9.1.** Research only: Rust with `lofty` through `flutter_rust_bridge`, if
+  a measured benefit justifies the ABI, maintenance and distribution costs. Not
+  a decision.
+- **Audio engine refactor (`NexoAudioHandler`).** Crossfade state is spread over
+  `_isPlayerAActive`, `_isTransitioning`, `_isSkipping` and the pseudo-state
+  `_frozenProgress > 0.0`. No ticket ID yet.
+- **Circuit breaker for decode errors.** Not confirmed in code whether any limit
+  exists on consecutive retries of corrupt files. No ticket ID yet.
+- **Coverage gap.** No test asserts that a successful `_reparseAndUpsert`
+  triggers `_startBackgroundCoverExtraction` with the default
+  `enableBackgroundCoverExtraction = true`. Pre-existing; not caused by T9.
+- **Verify: renamed, moved and missing files.** The scanner upserts on
+  `file_path`, so a renamed or moved file is inserted as a new row, and nothing
+  removes the old one. Two comments say otherwise, and the packed sources do not
+  support either: `lib/domain/value_objects/song_id.dart` says ids stay stable
+  across renames and moves, and `lib/data/local/tables/songs_table.dart` says
+  missing files are flagged through `isMissing`, but no code sets `isMissing` to
+  true. Decide the intended behavior, test it, then correct the comments in a
+  code commit.
+- **CI maintenance.** Node.js 20/24 warnings; `setup-java` v4 to v5;
+  `ubuntu-latest` to Ubuntu 26.
+- **Drift test hygiene.** The multiple-`AppDatabase` debug warnings in the T2.1
+  tests and in `backup_repository_impl_test.dart` are benign false positives.
+  Optional cleanup.
+- **Docs housekeeping.** This consolidation removes `docs/state/`. Still open:
+  split `CONVENTIONS.md` if it grows past about 200 lines.
+- **Deferred exploration.** Not tickets until T5, T6, T7, T8 and the engine
+  refactor close: a rewrite of the audio engine in Rust, C++ or Zig; a
+  bit-perfect path with an external USB DAC; MKV or MP4 as audio-only
+  containers.
+
+## 6. Closed
+
+| Milestone | Commit or PR | Evidence |
+|---|---|---|
+| Hotfix phase, +102 to +104 | none | +103 (duplicate Hero tag crash) has no recorded screencast; not claimed device-verified. |
+| Task 0.1: CI build numbering and release signing gates | `8f0bb87` (PR #1) | Local checks and Run #99 (`375b30e`). |
+| Scan profiling and Vorbis-only ReplayGain gate | `7a851f7`, `9202eb0` (PR #2) | Scan-timing logs. |
+| Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
+| Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
+| Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
+| T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
+| T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
+| T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emissions 14,000 to 280; wall clock 21.97 s to 1.65 s. |
+| T3: SHA-256 cover cache key | version `+89`, 2026-09-17 | Linux dev box: 1,408 unique covers, zero duplicates across a restart. |
+| T9: Android metadata reader fix (fix shipped) | `201bc3e` to `2809360` | TECNO KJ5 cover pass: 3,517 of 3,533. Formal sign-off open (section 4). |
+| MiniPlayer repaint | none | Resolved by the `RepaintBoundary` in `home_shell.dart`. |
+
+## 7. Sprint 9 closure criteria
+
+Remove this section when Sprint 9 closes.
+
+- Implementation is completed and verified, or stays explicitly open with a
+  documented evidence gap.
+- Acceptance criteria are checked against the code and measured output, not
+  assumed from the narrative.
+- Quality gates are run and recorded: `flutter analyze`, the target tests and
+  benchmarks, and the hardware verification the task requires.
+- No open P0 blocker at closure.
+- Status, debt and documentation are updated after the change, including
+  pending verification notes.
+- Local verification, CI verification and a published release stay separate.
+  No release claim without a verified hosted artifact.
+- A condition that cannot be checked yet stays pending. It is not declared
+  satisfied.
+
+## 8. History
+
+Everything before this consolidation remains in git. HEAD before the
+consolidation was `7caea9a`:
+
+- `git show 7caea9a:AI_CONTEXT.md`
+- `git show 7caea9a:docs/state/CURRENT_STATE.md`: version table, test-count
+  reconciliation, Task 0.2 closure record.
+- `git show 7caea9a:docs/state/CURRENT_BLOCKERS.md`
+- `git show 7caea9a:docs/state/NEXT_TASK.md`
+- `git show 7caea9a:ARCHITECTURE.md`: sections 1, 2.6.1, 2.6.2 and 3, with the
+  full evidence.
+- Full commit list: `git log --oneline`.
