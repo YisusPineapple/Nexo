@@ -69,6 +69,10 @@ typedef CoverWorkerSpawner = Future<void> Function(
   SendPort sendPort,
 );
 
+/// Outcome of one cover extraction, keyed by file path in the cover flush.
+/// [hasNoCover] is true only when the file carries no embedded picture.
+typedef _CoverUpdate = ({String? coverArtPath, bool hasNoCover});
+
 sealed class _IndexingMessage {
   const _IndexingMessage();
 }
@@ -284,8 +288,11 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
       } catch (_) {}
 
       if (args.extractCover) {
-        args.sendPort
-            .send({'filePath': song?.filePath, 'path': song?.coverArtPath});
+        args.sendPort.send({
+          'filePath': song?.filePath,
+          'path': song?.coverArtPath,
+          'hasNoCover': song?.hasNoCover ?? false,
+        });
         await Future.delayed(const Duration(milliseconds: 10));
       } else {
         args.sendPort.send(_IndexingProgress(0, 0, song));
@@ -326,6 +333,7 @@ Future<Song?> _buildSong(
   List<String> genres = const [];
   int? year;
   String? coverArtPath;
+  bool hasNoCover = false;
   double? replayGainTrackDb;
   double? replayGainAlbumDb;
 
@@ -343,6 +351,10 @@ Future<Song?> _buildSong(
     duration = extracted.duration;
     genres = extracted.genres;
     year = extracted.year;
+
+    // A song has no cover only when its file carries no picture. A picture
+    // that fails to persist below must stay retryable.
+    hasNoCover = extractCover && extracted.coverArtBytes == null;
 
     replayGainTrackDb = extracted.replayGainTrackDb;
     replayGainAlbumDb = extracted.replayGainAlbumDb;
@@ -379,7 +391,7 @@ Future<Song?> _buildSong(
     replayGainTrackDb: replayGainTrackDb,
     replayGainAlbumDb: replayGainAlbumDb,
     dateAddedUtc: DateTime.now().toUtc(),
-    hasNoCover: false,
+    hasNoCover: hasNoCover,
     sectionKey: _computeSectionKey(title),
   ).valueOrNull;
 }
@@ -961,7 +973,7 @@ class SongRepositoryImpl implements SongRepository {
     final spawner = _coverWorkerSpawner ?? _defaultCoverWorkerSpawner;
 
     int activeWorkers = workerCount;
-    final pendingUpdates = <String, String?>{};
+    final pendingUpdates = <String, _CoverUpdate>{};
     final ports = <ReceivePort>[];
     Timer? flushTimer;
     Future<void> flushChain = Future<void>.value();
@@ -993,7 +1005,7 @@ class SongRepositoryImpl implements SongRepository {
 
       flushTimer?.cancel();
       flushTimer = null;
-      final batch = Map<String, String?>.of(pendingUpdates);
+      final batch = Map<String, _CoverUpdate>.of(pendingUpdates);
       pendingUpdates.clear();
       thresholdFlushPending = false;
 
@@ -1006,8 +1018,8 @@ class SongRepositoryImpl implements SongRepository {
                     ..where((t) => t.filePath.equals(entry.key)))
                   .write(
                 SongsCompanion(
-                  coverArtPath: Value(entry.value),
-                  hasNoCover: Value(entry.value == null),
+                  coverArtPath: Value(entry.value.coverArtPath),
+                  hasNoCover: Value(entry.value.hasNoCover),
                 ),
               );
             }
@@ -1109,9 +1121,11 @@ class SongRepositoryImpl implements SongRepository {
         } else if (message is Map<String, dynamic>) {
           final filePath = message['filePath'] as String?;
           final path = message['path'] as String?;
+          final hasNoCover = message['hasNoCover'] as bool? ?? false;
 
           if (filePath != null) {
-            pendingUpdates[filePath] = path;
+            pendingUpdates[filePath] =
+                (coverArtPath: path, hasNoCover: hasNoCover);
             if (pendingUpdates.length >= _coverBatchSize &&
                 !thresholdFlushPending) {
               thresholdFlushPending = true;

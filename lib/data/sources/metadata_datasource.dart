@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as amr;
 import 'package:flutter/foundation.dart';
@@ -195,6 +196,12 @@ class MetadataDatasource {
     }
   }
 
+  static final Random _random = Random();
+
+  /// Writes [coverBytes] to the cache as `<coverId>.jpg` and returns its path,
+  /// or null when the cover cannot be persisted. The bytes go to a unique
+  /// temporary file that is renamed into place, so no reader ever sees a
+  /// partially written cover under its final name.
   Future<String?> cacheCoverArt({
     required Uint8List coverBytes,
     required String cacheDirectory,
@@ -207,17 +214,22 @@ class MetadataDatasource {
       final outPath = p.join(cacheDirectory, '$coverId.jpg');
       final file = File(outPath);
 
-      if (await file.exists()) {
+      // Reuse only a complete file. A truncated leftover, for example from an
+      // interrupted write, has the wrong length and is rewritten.
+      if (await file.exists() && await file.length() == coverBytes.length) {
         return outPath;
       }
 
       await Directory(cacheDirectory).create(recursive: true);
 
+      final tempFile = File('$outPath.${_uniqueSuffix()}.part');
       try {
-        await file.writeAsBytes(coverBytes);
+        await tempFile.writeAsBytes(coverBytes);
+        await tempFile.rename(outPath);
         return outPath;
       } catch (e) {
         debugPrint('Failed to write cover art for $coverId: $e');
+        await _deleteIfExists(tempFile);
         return null;
       }
     } finally {
@@ -228,6 +240,19 @@ class MetadataDatasource {
           cacheCoverWatch.elapsedMicroseconds,
         );
       }
+    }
+  }
+
+  String _uniqueSuffix() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_random.nextInt(0x7fffffff)}';
+
+  Future<void> _deleteIfExists(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Best effort. A leftover .part file is never returned as a cover.
     }
   }
 

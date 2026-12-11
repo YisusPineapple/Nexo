@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nexo/data/sources/metadata_datasource.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
+import 'package:path/path.dart' as p;
 
 /// Path to the synthetic T9 fixtures. Kept as a directory constant so
 /// every test names its file the same way the generator script does.
@@ -225,6 +227,54 @@ void main() {
         format: AudioFormat.flac,
       );
       expect(meta.replayGainTrackDb, closeTo(-3.50, 0.001));
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // Phase 1a: cover cache writes are atomic and never reuse a partial file.
+  // ---------------------------------------------------------------------
+  group('cacheCoverArt (atomic cache writes)', () {
+    test(
+        'a truncated leftover of an interrupted write is rewritten, not '
+        'reused', () async {
+      final cacheDir =
+          await Directory.systemTemp.createTemp('nexo_cache_cover_');
+      addTearDown(() => cacheDir.delete(recursive: true));
+      final coverBytes = Uint8List.fromList(List.generate(12, (i) => i));
+      // An interrupted write left 2 of the 12 bytes under the final name.
+      final leftover = File(p.join(cacheDir.path, 'cover-under-test.jpg'))
+        ..writeAsBytesSync([0, 1]);
+
+      final path = await const MetadataDatasource().cacheCoverArt(
+        coverBytes: coverBytes,
+        cacheDirectory: cacheDir.path,
+        coverId: 'cover-under-test',
+      );
+
+      expect(path, leftover.path);
+      expect(await File(path!).readAsBytes(), coverBytes,
+          reason: 'A truncated file must never be reused as a valid cover.');
+    });
+
+    test('a failed write leaves no temporary file behind', () async {
+      final cacheDir =
+          await Directory.systemTemp.createTemp('nexo_cache_cover_');
+      addTearDown(() => cacheDir.delete(recursive: true));
+      // A directory under the final name makes the final rename fail.
+      Directory(p.join(cacheDir.path, 'blocked.jpg')).createSync();
+
+      final path = await const MetadataDatasource().cacheCoverArt(
+        coverBytes: Uint8List.fromList([1, 2, 3]),
+        cacheDirectory: cacheDir.path,
+        coverId: 'blocked',
+      );
+
+      expect(path, isNull);
+      expect(
+        cacheDir.listSync().map((e) => p.basename(e.path)).toList(),
+        ['blocked.jpg'],
+        reason: 'Only the blocking directory may remain: no .part file.',
+      );
     });
   });
 }
