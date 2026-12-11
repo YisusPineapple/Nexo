@@ -159,6 +159,49 @@ void main() {
       final meta = await datasource.read(_fixture('08_sample.ogg'));
       expect(meta.replayGainTrackDb, isNull);
     });
+
+    test(
+        'readReplayGain: false skips amr.readAllMetadata while still '
+        'extracting embedded cover when extractCover is true', () async {
+      final phases = <String>[];
+      final instrumented = MetadataDatasource(
+        onTiming: (phase, _) => phases.add(phase),
+      );
+
+      final meta = await instrumented.read(
+        _fixture('10_with_cover.flac'),
+        extractCover: true,
+        readReplayGain: false,
+        format: AudioFormat.flac,
+      );
+
+      expect(phases, contains('amr.readMetadata'));
+      expect(phases, isNot(contains('amr.readAllMetadata')));
+      expect(meta.replayGainTrackDb, isNull);
+      expect(meta.replayGainAlbumDb, isNull);
+      expect(meta.coverArtBytes, isNotNull);
+    });
+
+    test(
+        'readReplayGain: true with extractCover: false reads ReplayGain '
+        'without extracting cover bytes', () async {
+      final phases = <String>[];
+      final instrumented = MetadataDatasource(
+        onTiming: (phase, _) => phases.add(phase),
+      );
+
+      final meta = await instrumented.read(
+        _fixture('10_with_cover.flac'),
+        extractCover: false,
+        readReplayGain: true,
+        format: AudioFormat.flac,
+      );
+
+      expect(phases, containsAll(['amr.readMetadata', 'amr.readAllMetadata']));
+      expect(meta.replayGainTrackDb, closeTo(-3.50, 0.001));
+      expect(meta.replayGainAlbumDb, closeTo(-2.10, 0.001));
+      expect(meta.coverArtBytes, isNull);
+    });
   });
 
   // ---------------------------------------------------------------------

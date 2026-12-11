@@ -8,11 +8,11 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor** (last committed anchor prior to Fase 1b): `94e5405` (pending bump to Fase 1b commit hash on next anchor pass).
-- **HEAD before Fase 1b:** `94e5405`.
+- **Code anchor** (last committed anchor prior to Fase 2): `132daa2` (pending bump to Fase 2 commit hash on next anchor pass).
+- **HEAD before Fase 2:** `132daa2`.
 - **Check the anchor before relying on it:**
-  `git diff --stat 94e5405..HEAD -- lib test android pubspec.yaml`
-  must print nothing for the anchor to remain valid. Once Fase 1b lands, run
+  `git diff --stat 132daa2..HEAD -- lib test android pubspec.yaml`
+  must print nothing for the anchor to remain valid. Once Fase 2 lands, run
   `flutter analyze` and `flutter test` on HEAD (or anchor the verified tree)
   and move the anchor to HEAD.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on Fase 1b working tree over `94e5405`).
-- **`flutter test`:** 324 passed, 1 skipped (verified on Fase 1b working tree over `94e5405`: 314 + 6 in `song_repository_selective_upsert_test.dart` + 2 in `song_mapper_test.dart` + 2 in `clear_cover_art_cache_usecase_test.dart`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on Fase 2 working tree over `132daa2`).
+- **`flutter test`:** 328 passed, 1 skipped (verified on Fase 2 working tree over `132daa2`: 324 + 2 in `song_repository_cover_replaygain_skip_test.dart` + 2 in `metadata_datasource_test.dart`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -39,24 +39,20 @@ How to update this file: `AGENTS.md` §12.
 
 One active task at a time.
 
-**Fase 2: close T9 P0.** Skip the ReplayGain re-read in the cover pass
-(explicit `readReplayGain` parameter on `MetadataDatasource.read`, decoupled
-from `extractCover`). Use a single-read scan pass only after measuring. Close
-with `scan_profile` before and after on TECNO KJ5.
+**N1: indexing error feedback.** Regression widget test plus a 30-second
+screencast. Context: `c2422f5` removed the HomeShell error SnackBar, and
+the library hub has no `AsyncError` surface.
 
 Queue, in this order:
 
-1. Fase 2: close T9 P0 (active).
-2. N1: indexing error feedback. Regression widget test plus a 30-second
-   screencast. Context: `c2422f5` removed the HomeShell error SnackBar, and
-   the library hub has no `AsyncError` surface.
-3. Fase 0, step 2: T9 fixture hygiene (deferred from prior slot by owner
+1. N1: indexing error feedback (active).
+2. Fase 0, step 2: T9 fixture hygiene (deferred from prior slot by owner
    decision; low priority because all 11 fixtures in `test/fixtures/t9_amr/`
    are already tracked in git). Remaining items: fail instead of
    `markTestSkipped` when a fixture is missing, and make
    `tool/generate_t9_fixtures.sh` generate `sample_with_metadata.mp3` (or
    point the recovery test at a generated fixture).
-4. T7 engine work. Blocked until ADR-002 is written (section 4).
+3. T7 engine work. Blocked until ADR-002 is written (section 4).
 
 ## 4. Gates and blockers
 
@@ -66,11 +62,11 @@ Queue, in this order:
   `PlaybackQueue`); (4) seek and skip during a crossfade; (5) whether
   `HandlePlaybackErrorUseCase` is wired into playback or deleted. Today
   `HandlePlaybackErrorUseCase` is not referenced from presentation code.
-- **T9 P0 formal sign-off: open.** Real-device telemetry on TECNO KJ5
-  (2026-12-02, `profile` build): scan pass 3,533 files, wall 1,361,306 ms;
-  cover pass 3,517 covers, wall 1,188,009 ms. The sign-off checklist is not
-  formalized. Follow-up: the cover pass calls `amr.readAllMetadata` redundantly,
-  2,437 calls and 840.7 s cumulative.
+- **T9 P0 formal sign-off: open.** Code optimization completed in Fase 2:
+  `MetadataDatasource.read` decouples `readReplayGain` from `extractCover` so the
+  cover extraction pass avoids calling `amr.readAllMetadata` (`llamadas=0`
+  verified). Formal sign-off and device comparison of `scan_profile` before/after
+  on TECNO KJ5 pending next device profiling run.
 - **Release publication (`v*`): not verified.** CI artifacts are not a hosted
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7) and verify the published release.
@@ -152,10 +148,11 @@ Queue, in this order:
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
 | Fase 1a: keep failed cover writes retryable and write cover cache atomically | `94e5405` | Red before fix (`song_repository_cover_retry_test.dart`, `metadata_datasource_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
-| Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | pending anchor (post-`94e5405`) | Red before fix (`song_repository_selective_upsert_test.dart` failed overwriting `lyricOffsetMs` 750/420 -> 0). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
+| Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | `132daa2` | Red before fix (`song_repository_selective_upsert_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
+| Fase 2: decouple readReplayGain from cover extraction pass | pending anchor (post-`132daa2`) | Red before fix (`song_repository_cover_replaygain_skip_test.dart` had `llamadas=1`, now `0`; `metadata_datasource_test.dart` for `readReplayGain: false`). After fix: `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped. TECNO KJ5 profile comparison pending device run. |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
-| T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emissions 14,000 to 280; wall clock 21.97 s to 1.65 s. |
+| T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emisiones 14,000 to 280; wall clock 21.97 s to 1.65 s. |
 | T3: SHA-256 cover cache key | version `+89`, 2026-09-17 | Linux dev box: 1,408 unique covers, zero duplicates across a restart. |
 | T9: Android metadata reader fix (fix shipped) | `201bc3e` to `2809360` | TECNO KJ5 cover pass: 3,517 of 3,533. Formal sign-off open (section 4). |
 | MiniPlayer repaint | none | Resolved by the `RepaintBoundary` in `home_shell.dart`. |

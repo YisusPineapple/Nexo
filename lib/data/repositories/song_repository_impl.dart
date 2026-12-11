@@ -341,6 +341,7 @@ Future<Song?> _buildSong(
     final extracted = await metadataReader.read(
       file,
       extractCover: extractCover,
+      readReplayGain: !extractCover,
       format: format,
     );
     title = extracted.title ?? title;

@@ -103,6 +103,7 @@ class MetadataDatasource {
   Future<ExtractedMetadata> read(
     File file, {
     bool extractCover = true,
+    bool readReplayGain = true,
     AudioFormat? format,
   }) async {
     try {
@@ -127,10 +128,11 @@ class MetadataDatasource {
         }
       })();
 
-      // ReplayGain extraction from Vorbis comments
+      // ReplayGain extraction from Vorbis comments. Decoupled from
+      // extractCover so the background cover pass does not re-read tags.
       double? replayGainTrackDb;
       double? replayGainAlbumDb;
-      if (format == null || _needsReplayGainPass(format)) {
+      if (readReplayGain && (format == null || _needsReplayGainPass(format))) {
         final readAllMetadataWatch =
             timingCallback == null ? null : (Stopwatch()..start());
         try {
