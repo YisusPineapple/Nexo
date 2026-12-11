@@ -602,6 +602,47 @@ class SongRepositoryImpl implements SongRepository {
   }
 
   @override
+  Future<Result<void, Failure>> clearCoverArtCache() async {
+    if (_isScanning) {
+      return const Err(
+        ValidationFailure(
+          'Cannot clear cover art cache while a library scan is in progress.',
+        ),
+      );
+    }
+
+    if (_isExtractingCovers) {
+      await cancelBackgroundWork();
+    }
+
+    try {
+      await _trackDbWrite(() {
+        return (_db.update(_db.songs)
+              ..where(
+                (t) => t.coverArtPath.isNotNull() | t.hasNoCover.equals(true),
+              ))
+            .write(
+          const SongsCompanion(
+            coverArtPath: Value(null),
+            hasNoCover: Value(false),
+          ),
+        );
+      });
+
+      final dir = Directory(_coverArtCacheDirectory);
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+
+      return const Ok(null);
+    } catch (e) {
+      return Err(
+        UnexpectedFailure('Failed to clear cover art cache.', cause: e),
+      );
+    }
+  }
+
+  @override
   Future<Result<void, Failure>> indexDirectories(
     List<String> directoryPaths, {
     void Function(int current, int total)? onProgress,
@@ -749,15 +790,30 @@ class SongRepositoryImpl implements SongRepository {
       batchSongs.clear();
       final flushWatch = Stopwatch()..start();
       try {
-        await _trackDbWrite(() {
-          return _db.batch((batch) {
+        await _trackDbWrite(() async {
+          final paths = toInsert.map((s) => s.filePath).toList();
+          final existingRows = await (_db.selectOnly(_db.songs)
+                ..addColumns([_db.songs.filePath, _db.songs.fileSizeBytes])
+                ..where(_db.songs.filePath.isIn(paths)))
+              .get();
+          final existingSizes = <String, int>{
+            for (final row in existingRows)
+              row.read(_db.songs.filePath)!: row.read(_db.songs.fileSizeBytes)!,
+          };
+
+          await _db.batch((batch) {
             for (final song in toInsert) {
-              final companion = _mapper.toCompanionForUpsert(song);
+              final existingSize = existingSizes[song.filePath];
+              final resetHasNoCover =
+                  existingSize != null && existingSize != song.fileSizeBytes;
               batch.insert(
                 _db.songs,
-                companion,
+                _mapper.toCompanionForUpsert(song),
                 onConflict: DoUpdate(
-                  (_) => companion,
+                  (_) => _mapper.toScannerUpdateCompanion(
+                    song,
+                    resetHasNoCover: resetHasNoCover,
+                  ),
                   target: [_db.songs.filePath],
                 ),
               );

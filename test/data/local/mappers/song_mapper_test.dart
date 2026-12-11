@@ -119,4 +119,39 @@ void main() {
     expect(roundTripped.hasNoCover, isFalse);
     expect(roundTripped.sectionKey, '#');
   });
+
+  test('toScannerUpdateCompanion omits user and post-scan columns by default',
+      () {
+    final song = _fullSong();
+    final companion = mapper.toScannerUpdateCompanion(song);
+
+    expect(companion.title.present, isTrue);
+    expect(companion.fileSizeBytes.present, isTrue);
+    expect(companion.sectionKey.present, isTrue);
+
+    expect(companion.id.present, isFalse);
+    expect(companion.filePath.present, isFalse);
+    expect(companion.coverArtPath.present, isFalse);
+    expect(companion.leadingSilenceMs.present, isFalse);
+    expect(companion.trailingSilenceMs.present, isFalse);
+    expect(companion.dateAddedUtcMs.present, isFalse);
+    expect(companion.lyricOffsetMs.present, isFalse);
+    expect(companion.hasNoCover.present, isFalse);
+  });
+
+  test(
+      'toScannerUpdateCompanion sets hasNoCover to false only when '
+      'resetHasNoCover is true', () {
+    final song = _fullSong();
+    final companion = mapper.toScannerUpdateCompanion(
+      song,
+      resetHasNoCover: true,
+    );
+
+    expect(companion.hasNoCover.present, isTrue);
+    expect(companion.hasNoCover.value, isFalse);
+    expect(companion.coverArtPath.present, isFalse);
+    expect(companion.lyricOffsetMs.present, isFalse);
+    expect(companion.dateAddedUtcMs.present, isFalse);
+  });
 }

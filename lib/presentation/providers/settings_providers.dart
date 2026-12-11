@@ -8,7 +8,9 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_speed.dart';
+import '../../domain/usecases/clear_cover_art_cache_usecase.dart';
 import '../../domain/usecases/update_playback_settings_usecase.dart';
+import '../../domain/usecases/use_case.dart';
 import 'library_providers.dart';
 import 'repository_providers.dart';
 
@@ -26,7 +28,8 @@ class SettingsController {
   SettingsController(this._ref);
   final Ref _ref;
 
-  static const _channel = MethodChannel('io.github.yisus.nexo/notification_diagnostics');
+  static const _channel =
+      MethodChannel('io.github.yisus.nexo/notification_diagnostics');
 
   Future<void> updateCrossfade(
     CrossfadeMode mode,
@@ -44,7 +47,8 @@ class SettingsController {
     );
 
     if (newCrossfadeResult.isOk) {
-      final newSettings = current.copyWith(crossfade: newCrossfadeResult.valueOrNull);
+      final newSettings =
+          current.copyWith(crossfade: newCrossfadeResult.valueOrNull);
       await _applyAndSave(newSettings);
     } else {
       final errorMsg = newCrossfadeResult.when(
@@ -96,11 +100,26 @@ class SettingsController {
 
   Future<String?> forceLibraryRefresh() async {
     try {
-      await _ref.read(indexDirectoriesControllerProvider.notifier).refreshLibrary();
+      await _ref
+          .read(indexDirectoriesControllerProvider.notifier)
+          .refreshLibrary();
       return null;
     } catch (e) {
       return e.toString();
     }
+  }
+
+  Future<String?> clearCoverArtCache() async {
+    final useCase =
+        ClearCoverArtCacheUseCase(_ref.read(songRepositoryProvider));
+    final result = await useCase.call(const NoParams());
+    if (result.isOk) {
+      _ref.invalidate(sortedSongsProvider);
+    }
+    return result.when(
+      ok: (_) => null,
+      err: (failure) => failure.message,
+    );
   }
 
   Future<bool> requestBatteryOptimizationExemption() async {

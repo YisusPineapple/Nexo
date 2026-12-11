@@ -16,7 +16,6 @@ import '../../domain/entities/crossfade_config.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/app_version_provider.dart';
 import '../providers/backup_providers.dart';
-import '../providers/repository_providers.dart';
 import '../providers/settings_providers.dart';
 import 'equalizer_screen.dart';
 import 'library/folder_management_screen.dart';
@@ -688,16 +687,15 @@ class SettingsScreen extends ConsumerWidget {
                     subtitle: const Text(
                         'Frees up storage space. Covers will be re-extracted on next scan.'),
                     onTap: () async {
-                      final dir =
-                          Directory(ref.read(coverArtCacheDirectoryProvider));
-                      if (await dir.exists()) {
-                        await dir.delete(recursive: true);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('Cover art cache cleared.')),
-                          );
-                        }
+                      final error = await controller.clearCoverArtCache();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              error ?? 'Cover art cache cleared.',
+                            ),
+                          ),
+                        );
                       }
                     },
                   ),

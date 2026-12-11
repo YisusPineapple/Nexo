@@ -18,6 +18,7 @@ class FakeSongRepository implements SongRepository {
   final List<Song> _songs;
   bool failIndexing = false;
   int indexDirectoriesCallCount = 0;
+  int clearCoverArtCacheCallCount = 0;
 
   @override
   Future<Result<void, Failure>> indexDirectories(
@@ -53,6 +54,41 @@ class FakeSongRepository implements SongRepository {
 
   @override
   Future<void> cancelBackgroundWork() async {}
+
+  @override
+  Future<Result<void, Failure>> clearCoverArtCache() async {
+    clearCoverArtCacheCallCount++;
+    if (failIndexing) {
+      return const Err(UnexpectedFailure('Fake clear cover cache failure.'));
+    }
+    for (var i = 0; i < _songs.length; i++) {
+      _songs[i] = Song.create(
+        id: _songs[i].id,
+        title: _songs[i].title,
+        trackArtistId: _songs[i].trackArtistId,
+        albumArtistId: _songs[i].albumArtistId,
+        albumId: _songs[i].albumId,
+        trackNumber: _songs[i].trackNumber,
+        discNumber: _songs[i].discNumber,
+        duration: _songs[i].duration,
+        filePath: _songs[i].filePath,
+        format: _songs[i].format,
+        fileSizeBytes: _songs[i].fileSizeBytes,
+        genreNames: _songs[i].genreNames,
+        year: _songs[i].year,
+        coverArtPath: null,
+        silenceTrim: _songs[i].silenceTrim,
+        replayGainTrackDb: _songs[i].replayGainTrackDb,
+        replayGainAlbumDb: _songs[i].replayGainAlbumDb,
+        dateAddedUtc: _songs[i].dateAddedUtc,
+        isMissing: _songs[i].isMissing,
+        lyricOffsetMs: _songs[i].lyricOffsetMs,
+        hasNoCover: false,
+        sectionKey: _songs[i].sectionKey,
+      ).valueOrNull!;
+    }
+    return const Ok(null);
+  }
 
   int _compare(Song a, Song b, SongSortOption option, bool isAscending) {
     int res;

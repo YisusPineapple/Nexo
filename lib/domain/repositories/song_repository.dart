@@ -33,6 +33,11 @@ abstract interface class SongRepository {
   /// to stop before tearing down the database (e.g. during backup restore).
   Future<void> cancelBackgroundWork();
 
+  /// Deletes cached cover art files on disk and clears cover persistence flags
+  /// (`coverArtPath` and `hasNoCover`) in the catalog so covers can be
+  /// re-extracted cleanly.
+  Future<Result<void, Failure>> clearCoverArtCache();
+
   // --- One-Shot Reads (For Grouped Library, Playlist Import, Exports) ---
   Future<Result<List<Song>, Failure>> getAllSongs({
     SongSortOption sortOption = SongSortOption.title,

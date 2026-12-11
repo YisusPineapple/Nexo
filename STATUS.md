@@ -8,21 +8,21 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor** (last committed anchor verified before 1a): `d134694` (pending bump to 1a commit hash after commit).
-- **HEAD before 1a:** `17e8c96`.
+- **Code anchor** (last committed anchor prior to Fase 1b): `94e5405` (pending bump to Fase 1b commit hash on next anchor pass).
+- **HEAD before Fase 1b:** `94e5405`.
 - **Check the anchor before relying on it:**
-  `git diff --stat d134694..HEAD -- lib test android pubspec.yaml`
-  must print nothing. If it prints anything, the anchor is stale: run
-  `flutter analyze` and `flutter test` on HEAD, then move the anchor to HEAD.
+  `git diff --stat 94e5405..HEAD -- lib test android pubspec.yaml`
+  must print nothing for the anchor to remain valid. Once Fase 1b lands, run
+  `flutter analyze` and `flutter test` on HEAD (or anchor the verified tree)
+  and move the anchor to HEAD.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
 - **Drift `schemaVersion`:** 17.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on 1a working tree over `17e8c96`).
-- **`flutter test`:** 314 passed, 1 skipped (verified on 1a working tree over `17e8c96`: 311 + 1 in `song_repository_cover_retry_test.dart` + 2 in `metadata_datasource_test.dart`). The skipped entry is the opt-in
-  benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on Fase 1b working tree over `94e5405`).
+- **`flutter test`:** 324 passed, 1 skipped (verified on Fase 1b working tree over `94e5405`: 314 + 6 in `song_repository_selective_upsert_test.dart` + 2 in `song_mapper_test.dart` + 2 in `clear_cover_art_cache_usecase_test.dart`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -39,30 +39,24 @@ How to update this file: `AGENTS.md` §12.
 
 One active task at a time.
 
-**Fase 1b: selective scanner upsert.** Make the scanner upsert write only
-scanner-owned columns so a rescan preserves `lyricOffsetMs`, `dateAddedUtcMs`,
-`coverArtPath` and `hasNoCover` (while keeping `Clear Cover Art Cache` in
-Settings and `hasNoCover` invalidation on manual rescan consistent). Starts
-after 1a because 1a keeps failed cover writes retryable independently of rescan
-resets.
+**Fase 2: close T9 P0.** Skip the ReplayGain re-read in the cover pass
+(explicit `readReplayGain` parameter on `MetadataDatasource.read`, decoupled
+from `extractCover`). Use a single-read scan pass only after measuring. Close
+with `scan_profile` before and after on TECNO KJ5.
 
 Queue, in this order:
 
-1. Fase 1b: selective scanner upsert (active).
-2. Fase 2: close T9 P0. Skip the ReplayGain re-read in the cover pass (explicit
-   `readReplayGain` parameter, decoupled from `extractCover`). Use a
-   single-read scan pass only after measuring. Close with `scan_profile`
-   before and after on TECNO KJ5.
-3. N1: indexing error feedback. Regression widget test plus a 30-second
+1. Fase 2: close T9 P0 (active).
+2. N1: indexing error feedback. Regression widget test plus a 30-second
    screencast. Context: `c2422f5` removed the HomeShell error SnackBar, and
    the library hub has no `AsyncError` surface.
-4. Fase 0, step 2: T9 fixture hygiene (deferred from prior slot by owner
+3. Fase 0, step 2: T9 fixture hygiene (deferred from prior slot by owner
    decision; low priority because all 11 fixtures in `test/fixtures/t9_amr/`
    are already tracked in git). Remaining items: fail instead of
    `markTestSkipped` when a fixture is missing, and make
    `tool/generate_t9_fixtures.sh` generate `sample_with_metadata.mp3` (or
    point the recovery test at a generated fixture).
-5. T7 engine work. Blocked until ADR-002 is written (section 4).
+4. T7 engine work. Blocked until ADR-002 is written (section 4).
 
 ## 4. Gates and blockers
 
@@ -87,6 +81,11 @@ Queue, in this order:
   continuous scroll: at most 120 MB on Android, at most 250 MB on a Linux
   release build. Record a 30-second screencast of scroll, alphabetical jump
   and search. Pending since T2 (`docs/sprints/Sprint9_P0_T2.md` §8).
+- **Clear Cover Art Cache UI verification (Fase 1b).** Wired
+  `settings_screen.dart` through `SettingsController.clearCoverArtCache()` and
+  `ClearCoverArtCacheUseCase`; data/domain/mapper logic verified by unit tests,
+  but manual UI tap / 30-second screencast (`AGENTS.md` §6) is pending and not
+  claimed device-verified.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -132,8 +131,9 @@ Queue, in this order:
 - **CI maintenance.** Node.js 20/24 warnings; `setup-java` v4 to v5;
   `ubuntu-latest` to Ubuntu 26.
 - **Drift test hygiene.** The multiple-`AppDatabase` debug warnings in the T2.1
-  tests and in `backup_repository_impl_test.dart` are benign false positives.
-  Optional cleanup.
+  tests, in `song_repository_selective_upsert_test.dart` and in
+  `backup_repository_impl_test.dart` are benign false positives. Optional
+  cleanup.
 - **Docs housekeeping.** This consolidation removes `docs/state/`. Still open:
   split `CONVENTIONS.md` if it grows past about 200 lines.
 - **Deferred exploration.** Not tickets until T5, T6, T7, T8 and the engine
@@ -151,7 +151,8 @@ Queue, in this order:
 | Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
-| Fase 1a: keep failed cover writes retryable and write cover cache atomically | post-`17e8c96` (pending anchor commit) | Red before fix (`song_repository_cover_retry_test.dart` expected `false` got `true`; `metadata_datasource_test.dart` reused 2-byte truncated file instead of 12-byte). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
+| Fase 1a: keep failed cover writes retryable and write cover cache atomically | `94e5405` | Red before fix (`song_repository_cover_retry_test.dart`, `metadata_datasource_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
+| Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | pending anchor (post-`94e5405`) | Red before fix (`song_repository_selective_upsert_test.dart` failed overwriting `lyricOffsetMs` 750/420 -> 0). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
 | T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emissions 14,000 to 280; wall clock 21.97 s to 1.65 s. |

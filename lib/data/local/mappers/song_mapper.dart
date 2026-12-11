@@ -84,17 +84,13 @@ class SongMapper {
     );
   }
 
-  /// Companion variant that OMITS `id`, for the scanner's upsert path.
+  /// Companion variant that OMITS `id`, for the scanner's initial insert path.
   ///
   /// The scanner resolves conflicts on `songs.file_path` (which carries a
-  /// UNIQUE constraint — see `songs_table.dart`). On conflict, the existing
-  /// row is updated in place and its stable integer id is preserved (the
-  /// absent id field is simply not written). On first insert, SQLite
-  /// assigns a new id via the rowid alias.
-  ///
-  /// Providing an id here would be wrong in both directions: on conflict
-  /// it would overwrite the existing stable id with a placeholder, and on
-  /// first insert it would consume a specific integer that may collide.
+  /// UNIQUE constraint — see `songs_table.dart`). On first insert, SQLite
+  /// assigns a new id via the rowid alias. On conflict, use
+  /// [toScannerUpdateCompanion] so user and post-scan state on the existing
+  /// row is preserved.
   SongsCompanion toCompanionForUpsert(Song song) {
     return SongsCompanion(
       title: Value(song.title),
@@ -118,6 +114,38 @@ class SongMapper {
       isMissing: Value(song.isMissing),
       lyricOffsetMs: Value(song.lyricOffsetMs),
       hasNoCover: Value(song.hasNoCover),
+      sectionKey: Value(song.sectionKey),
+    );
+  }
+
+  /// Companion used in the `DO UPDATE` branch of
+  /// `DoUpdate(..., target: [songs.filePath])`.
+  ///
+  /// Updates only scanner-owned metadata columns so existing user and
+  /// post-scan state is preserved across rescans: `lyricOffsetMs`,
+  /// `dateAddedUtcMs`, `coverArtPath`, `leadingSilenceMs`,
+  /// `trailingSilenceMs`, and (unless [resetHasNoCover] is true due to a
+  /// file-size change) `hasNoCover`.
+  SongsCompanion toScannerUpdateCompanion(
+    Song song, {
+    bool resetHasNoCover = false,
+  }) {
+    return SongsCompanion(
+      title: Value(song.title),
+      trackArtistId: Value(song.trackArtistId.value),
+      albumArtistId: Value(song.albumArtistId?.value),
+      albumId: Value(song.albumId?.value),
+      trackNumber: Value(song.trackNumber),
+      discNumber: Value(song.discNumber),
+      durationMs: Value(song.duration.inMilliseconds),
+      format: Value(song.format),
+      fileSizeBytes: Value(song.fileSizeBytes),
+      genreNames: Value(song.genreNames),
+      year: Value(song.year),
+      replayGainTrackDb: Value(song.replayGainTrackDb),
+      replayGainAlbumDb: Value(song.replayGainAlbumDb),
+      isMissing: Value(song.isMissing),
+      hasNoCover: resetHasNoCover ? const Value(false) : const Value.absent(),
       sectionKey: Value(song.sectionKey),
     );
   }
