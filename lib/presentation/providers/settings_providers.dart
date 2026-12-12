@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/error/failures.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_speed.dart';
@@ -37,7 +38,9 @@ class SettingsController {
     required bool isAutoDuration,
   }) async {
     final currentAsync = _ref.read(playbackSettingsProvider);
-    if (currentAsync is! AsyncData) return;
+    if (currentAsync is! AsyncData) {
+      return;
+    }
 
     final current = currentAsync.value!;
     final newCrossfadeResult = CrossfadeConfig.create(
@@ -61,7 +64,9 @@ class SettingsController {
 
   Future<void> updateSpeed(double multiplier, bool pitchCorrection) async {
     final currentAsync = _ref.read(playbackSettingsProvider);
-    if (currentAsync is! AsyncData) return;
+    if (currentAsync is! AsyncData) {
+      return;
+    }
 
     final current = currentAsync.value!;
     final newSpeedResult = PlaybackSpeed.create(
@@ -99,14 +104,18 @@ class SettingsController {
   }
 
   Future<String?> forceLibraryRefresh() async {
-    try {
-      await _ref
-          .read(indexDirectoriesControllerProvider.notifier)
-          .refreshLibrary();
-      return null;
-    } catch (e) {
-      return e.toString();
+    final notifier = _ref.read(indexDirectoriesControllerProvider.notifier);
+    if (notifier.isRunning) {
+      return 'A scan is already in progress. Please wait.';
     }
+
+    await notifier.refreshLibrary();
+    final state = _ref.read(indexDirectoriesControllerProvider);
+    if (state is AsyncError<IndexingProgress?>) {
+      final error = state.error;
+      return error is Failure ? error.message : error.toString();
+    }
+    return null;
   }
 
   Future<String?> clearCoverArtCache() async {

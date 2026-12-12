@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../../../core/error/failures.dart';
 import '../../providers/library_providers.dart';
 import '../settings_screen.dart';
 import 'albums_screen.dart';
@@ -47,11 +50,17 @@ class _LibraryHubScreenState extends ConsumerState<LibraryHubScreen>
     super.dispose();
   }
 
+  String _formatIndexingError(Object error) {
+    final detail = error is Failure ? error.message : error.toString();
+    return 'Library scan failed: $detail';
+  }
+
   @override
   Widget build(BuildContext context) {
     final indexState = ref.watch(indexDirectoriesControllerProvider);
     final isIndexing = indexState is AsyncData && indexState.value != null;
     final progress = indexState.valueOrNull;
+    final hasError = indexState.hasError;
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -120,6 +129,61 @@ class _LibraryHubScreenState extends ConsumerState<LibraryHubScreen>
                     ),
                   ),
                 ],
+              ),
+            ),
+          if (!isIndexing && hasError)
+            Material(
+              color: theme.colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      PhosphorIconsRegular.warning,
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _formatIndexingError(indexState.error!),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        unawaited(
+                          ref
+                              .read(indexDirectoriesControllerProvider.notifier)
+                              .retry(),
+                        );
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onErrorContainer,
+                      ),
+                      child: const Text('Retry'),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        PhosphorIconsRegular.x,
+                        color: theme.colorScheme.onErrorContainer,
+                      ),
+                      tooltip: 'Dismiss',
+                      onPressed: () {
+                        ref
+                            .read(indexDirectoriesControllerProvider.notifier)
+                            .clearError();
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           Expanded(

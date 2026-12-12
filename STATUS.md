@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `ec2eceb` (pending bump to the single-pass commit hash on next anchor pass).
-- **HEAD before single-pass scan:** `ec2eceb`.
+- **Code anchor:** `bcb31af` (pending bump to N1 commit hash on next anchor pass).
+- **HEAD before N1:** `bcb31af`.
 - **Check the anchor before relying on it:**
-  `git diff --stat ec2eceb..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat bcb31af..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on local tree prior to single-pass commit).
-- **`flutter test`:** 331 passed, 1 skipped (verified on local tree prior to single-pass commit; confirm exact output on `flutter test` run). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to N1 commit).
+- **`flutter test`:** 340 passed, 1 skipped (verified on local tree prior to N1 commit; confirm exact output on `flutter test` run). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -37,22 +37,17 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-One active task at a time.
+Code queue, in order (device screencasts and physical measurements are deferred
+to the owner's batched device-testing pass and remain explicitly pending in
+sections 4 and 5):
 
-**N1: indexing error feedback.** Regression widget test plus a 30-second
-screencast. Context: `c2422f5` removed the HomeShell error SnackBar, and
-the library hub has no `AsyncError` surface.
-
-Queue, in this order:
-
-1. N1: indexing error feedback (active).
-2. Fase 0, step 2: T9 fixture hygiene (deferred from prior slot by owner
-   decision; low priority because all 11 fixtures in `test/fixtures/t9_amr/`
-   are already tracked in git). Remaining items: fail instead of
-   `markTestSkipped` when a fixture is missing, and make
-   `tool/generate_t9_fixtures.sh` generate `sample_with_metadata.mp3` (or
-   point the recovery test at a generated fixture).
-3. T7 engine work. Blocked until ADR-002 is written (section 4).
+1. **Fase 0, step 2: T9 fixture hygiene (next code task).** Deferred from prior
+   slot by owner decision; low priority because all 11 fixtures in
+   `test/fixtures/t9_amr/` are already tracked in git. Remaining items: fail
+   instead of `markTestSkipped` when a fixture is missing, and make
+   `tool/generate_t9_fixtures.sh` generate `sample_with_metadata.mp3` (or point
+   the recovery test at a generated fixture).
+2. **T7 engine work.** Blocked until ADR-002 is written (section 4).
 
 ## 4. Gates and blockers
 
@@ -66,15 +61,22 @@ Queue, in this order:
   (`ec2eceb`, verified on TECNO KJ5: `pasada=covers` logged
   `amr.readAllMetadata llamadas=0`, `489.6 s` `readMetadata` for 1,489 covers,
   `wall_ms=366763`; `pasada=scan` logged `wall_ms=1251926`/`1311437` on 3,571
-  tracks) and followed by single-pass scan unification (eliminating the second
-  `pasada=covers` file-open pass). Formal sign-off and post-single-pass
-  `scan_profile` measurement on TECNO KJ5 pending next device run.
+  tracks) and followed by single-pass scan unification (`bcb31af`, eliminating
+  the second `pasada=covers` file-open pass). Formal sign-off and
+  post-single-pass `scan_profile` measurement on TECNO KJ5 pending next device
+  run.
 - **Release publication (`v*`): not verified.** CI artifacts are not a hosted
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7) and verify the published release.
 
 ## 5. Backlog (not blocking)
 
+- **N1: indexing error feedback (pending device screencast).** Code, provider
+  re-entry guard, `LibraryHubScreen` `AsyncError` banner (Retry/Dismiss),
+  `SettingsScreen` error SnackBar, and unit/widget regression tests
+  (`library_providers_test.dart`, `library_hub_screen_test.dart`) are in place;
+  remains open until the 30-second device screencast (`AGENTS.md` §6, §10) is
+  recorded.
 - **T2 device verification.** Carried over from T2. Measure RAM during
   continuous scroll: at most 120 MB on Android, at most 250 MB on a Linux
   release build. Record a 30-second screencast of scroll, alphabetical jump
@@ -106,8 +108,9 @@ Queue, in this order:
   TECNO KJ5 `scan_profile` on `ec2eceb` showed `amr.readAllMetadata`
   consuming 1,607–1,721 s (~47% of `amr` worker CPU time) across 2,475
   Vorbis/FLAC files due to opening each file twice (`readMetadata` +
-  `readAllMetadata`). Single-pass removes the separate `pasada=covers` pass;
-  halving the remaining Vorbis/FLAC scan time is a separate follow-up.
+  `readAllMetadata`). Single-pass (`bcb31af`) removes the separate
+  `pasada=covers` pass; halving the remaining Vorbis/FLAC scan time is a
+  separate follow-up.
 - **Audio engine refactor (`NexoAudioHandler`).** Crossfade state is spread over
   `_isPlayerAActive`, `_isTransitioning`, `_isSkipping` and the pseudo-state
   `_frozenProgress > 0.0`. No ticket ID yet.
@@ -155,7 +158,7 @@ Queue, in this order:
 | Fase 1a: keep failed cover writes retryable and write cover cache atomically | `94e5405` | Red before fix (`song_repository_cover_retry_test.dart`, `metadata_datasource_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
 | Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | `132daa2` | Red before fix (`song_repository_selective_upsert_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
 | Fase 2: decouple readReplayGain from cover extraction pass | `ec2eceb` | `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped; CI Run #133. TECNO KJ5 confirmed `amr.readAllMetadata llamadas=0` in `pasada=covers` (`489.6 s` `readMetadata` for 1,489 covers, `wall_ms=366763`; `pasada=scan` `wall_ms=1251926`/`1311437` on 3,571 songs). |
-| Fase 3: unify metadata and cover extraction into single-pass scan | pending anchor (post-`ec2eceb`) | `flutter analyze` 0 issues; `flutter test` 331 passed, 1 skipped. Single-pass tests (`song_repository_selective_upsert_test.dart`, `song_repository_cover_retry_test.dart`, `song_repository_cover_replaygain_skip_test.dart`, `song_repository_impl_test.dart`, `song_mapper_test.dart`). TECNO KJ5 `scan_profile` single-pass run pending device measurement (section 4). |
+| Fase 3: unify metadata and cover extraction into single-pass scan | `bcb31af` | `flutter analyze` 0 issues; `flutter test` 331 passed, 1 skipped. Single-pass tests (`song_repository_selective_upsert_test.dart`, `song_repository_cover_retry_test.dart`, `song_repository_cover_replaygain_skip_test.dart`, `song_repository_impl_test.dart`, `song_mapper_test.dart`). TECNO KJ5 `scan_profile` single-pass run pending device measurement (section 4). |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
 | T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emisiones 14,000 to 280; wall clock 21.97 s to 1.65 s. |

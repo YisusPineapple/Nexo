@@ -16,6 +16,7 @@ import '../../domain/entities/crossfade_config.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/app_version_provider.dart';
 import '../providers/backup_providers.dart';
+import '../providers/library_providers.dart';
 import '../providers/settings_providers.dart';
 import 'equalizer_screen.dart';
 import 'library/folder_management_screen.dart';
@@ -505,10 +506,36 @@ class SettingsScreen extends ConsumerWidget {
                     subtitle: const Text(
                         'Check indexed folders for new or deleted files'),
                     onTap: () async {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      final messenger = ScaffoldMessenger.of(context);
+                      final isAlreadyRunning = ref
+                          .read(indexDirectoriesControllerProvider.notifier)
+                          .isRunning;
+                      if (isAlreadyRunning) {
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'A scan is already in progress. Please wait.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      messenger.showSnackBar(
+                        const SnackBar(
                           content: Text(
-                              'Scan started. Check Library tab for progress.')));
-                      await controller.forceLibraryRefresh();
+                            'Scan started. Check Library tab for progress.',
+                          ),
+                        ),
+                      );
+                      final error = await controller.forceLibraryRefresh();
+                      if (error != null && context.mounted) {
+                        messenger.hideCurrentSnackBar();
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Library scan failed: $error'),
+                          ),
+                        );
+                      }
                     },
                   ),
                   const _GroupDivider(),
@@ -584,7 +611,6 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                   const _GroupDivider(),
-                  // FIX: Option to toggle system font to save RAM
                   SwitchListTile(
                     secondary: const Icon(PhosphorIconsRegular.textAa),
                     title: const Text('Use System Font'),
