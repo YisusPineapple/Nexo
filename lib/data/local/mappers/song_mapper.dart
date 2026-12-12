@@ -123,12 +123,15 @@ class SongMapper {
   ///
   /// Updates only scanner-owned metadata columns so existing user and
   /// post-scan state is preserved across rescans: `lyricOffsetMs`,
-  /// `dateAddedUtcMs`, `coverArtPath`, `leadingSilenceMs`,
-  /// `trailingSilenceMs`, and (unless [resetHasNoCover] is true due to a
-  /// file-size change) `hasNoCover`.
+  /// `dateAddedUtcMs`, `leadingSilenceMs`, and `trailingSilenceMs`.
+  ///
+  /// Cover columns (`coverArtPath` and `hasNoCover`) are updated only when
+  /// [updateCover] is true (e.g., pending cover extraction, file-size
+  /// change, or retry after a prior failed cache write). When [updateCover]
+  /// is false, existing cover state on the row is left untouched.
   SongsCompanion toScannerUpdateCompanion(
     Song song, {
-    bool resetHasNoCover = false,
+    bool updateCover = false,
   }) {
     return SongsCompanion(
       title: Value(song.title),
@@ -142,10 +145,12 @@ class SongMapper {
       fileSizeBytes: Value(song.fileSizeBytes),
       genreNames: Value(song.genreNames),
       year: Value(song.year),
+      coverArtPath:
+          updateCover ? Value(song.coverArtPath) : const Value.absent(),
       replayGainTrackDb: Value(song.replayGainTrackDb),
       replayGainAlbumDb: Value(song.replayGainAlbumDb),
       isMissing: Value(song.isMissing),
-      hasNoCover: resetHasNoCover ? const Value(false) : const Value.absent(),
+      hasNoCover: updateCover ? Value(song.hasNoCover) : const Value.absent(),
       sectionKey: Value(song.sectionKey),
     );
   }

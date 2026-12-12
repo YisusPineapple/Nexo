@@ -95,7 +95,6 @@ class _LibraryHubScreenState extends ConsumerState<LibraryHubScreen>
       ),
       body: Column(
         children: [
-          // FIX: Clean, non-overlapping banner that displays intelligent progress
           if (isIndexing && progress != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -114,7 +113,7 @@ class _LibraryHubScreenState extends ConsumerState<LibraryHubScreen>
                     child: Text(
                       progress.total == 0
                           ? 'Discovering audio files... ${progress.current} found'
-                          : 'Analyzing tags... ${progress.current} / ${progress.total}',
+                          : 'Analyzing tags & artwork... ${progress.current} / ${progress.total}',
                       style: TextStyle(
                           color: theme.colorScheme.onPrimaryContainer,
                           fontWeight: FontWeight.w500),

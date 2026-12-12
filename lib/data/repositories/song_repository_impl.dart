@@ -7,8 +7,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import '../../core/error/failures.dart';
-import '../../core/utils/crash_logger.dart';
 import '../../core/utils/artist_splitter.dart';
+import '../../core/utils/crash_logger.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/library_aggregates.dart';
@@ -31,19 +31,8 @@ import '../sources/metadata_datasource.dart';
 /// across isolates AND across process restarts, so two songs whose
 /// audio files embed the exact same image share one cached `.jpg`.
 ///
-/// The previous implementation used
-/// `'${album}_${albumArtist}'.hashCode.toRadixString(16)` — Dart's
-/// `String.hashCode` is NOT stable across isolates or across runs
-/// (the seed is per-isolate and per-process), which caused:
-///   * duplicate files written by parallel extraction isolates during
-///     a single scan (each isolate had its own seed),
-///   * new duplicates on every app restart (new seed each process),
-///   * collisions when `album == null` (every album-less song hashed
-///     the literal `'unknown_<artist>'`, potentially many distinct
-///     covers mapped to one file).
-///
-/// See ARCHITECTURE.md §2.5 for the full diagnosis and the measured
-/// impact on the target device.
+/// See ARCHITECTURE.md §2.5 for the diagnosis of the legacy
+/// `String.hashCode`-based key.
 String computeCoverId(Uint8List coverBytes) {
   return sha256.convert(coverBytes).toString();
 }
@@ -55,33 +44,50 @@ String computeCoverId(Uint8List coverBytes) {
 ///   1. [_buildSong] writes it as the default `trackArtistId`.
 ///   2. [SongRepositoryImpl.refreshFallbackMetadata] queries for it to
 ///      identify rows that look like a never-successful metadata read.
-/// If these two ever disagreed, the recovery pass would silently stop
-/// seeing affected rows — hence the shared symbol instead of a literal.
 const _fallbackArtistName = 'Unknown Artist';
 
-/// Seam for spawning background cover extraction workers.
+/// Per-file input passed to scan worker isolates.
+///
+/// [existingFileSizeBytes] is null for files not yet present in `songs`.
+/// When non-null, the worker compares it with the file's actual `stat.size`
+/// inside the isolate so cover extraction only runs when needed (new file,
+/// modified file size, or [needsCoverIfSameSize] is true).
+typedef ScanWorkerFileInput = ({
+  String path,
+  AudioFormat format,
+  int? existingFileSizeBytes,
+  bool needsCoverIfSameSize,
+});
+
+/// Seam for spawning scan workers during `_reparseAndUpsert`.
 /// Defaults to `Isolate.spawn(_workerIsolateEntry, ...)` in production;
-/// tests supply a synthetic spawner to drive batching and timing without
-/// touching real audio files or isolates.
-typedef CoverWorkerSpawner = Future<void> Function(
-  List<(String path, AudioFormat format)> files,
+/// tests supply a synthetic spawner to drive batching, coalescing, and
+/// cancellation deterministically without touching real audio files.
+@visibleForTesting
+typedef ScanWorkerSpawner = Future<void> Function(
+  List<ScanWorkerFileInput> files,
   String coverArtCacheDirectory,
   SendPort sendPort,
 );
 
-/// Outcome of one cover extraction, keyed by file path in the cover flush.
-/// [hasNoCover] is true only when the file carries no embedded picture.
-typedef _CoverUpdate = ({String? coverArtPath, bool hasNoCover});
+typedef _PendingUpsert = ({Song song, bool updateCover});
 
 sealed class _IndexingMessage {
   const _IndexingMessage();
 }
 
 final class _IndexingProgress extends _IndexingMessage {
-  const _IndexingProgress(this.current, this.total, this.song);
+  const _IndexingProgress(
+    this.current,
+    this.total,
+    this.song, {
+    this.updateCover = false,
+  });
+
   final int current;
   final int total;
   final Song? song;
+  final bool updateCover;
 }
 
 final class _IndexingProfile extends _IndexingMessage {
@@ -239,16 +245,17 @@ class _WorkerArgs {
     required this.files,
     required this.coverArtCacheDirectory,
     required this.sendPort,
-    required this.extractCover,
   });
-  final List<(String path, AudioFormat format)> files;
+
+  final List<ScanWorkerFileInput> files;
   final String coverArtCacheDirectory;
   final SendPort sendPort;
-  final bool extractCover;
 }
 
 String _computeSectionKey(String raw) {
-  if (raw.isEmpty) return '#';
+  if (raw.isEmpty) {
+    return '#';
+  }
   final firstChar = raw.trim().characters.first.toUpperCase();
 
   if (RegExp(r'[0-9]').hasMatch(firstChar)) {
@@ -272,39 +279,33 @@ String _computeSectionKey(String raw) {
 Future<void> _workerIsolateEntry(_WorkerArgs args) async {
   final workerTiming = _WorkerTimingAccumulator();
   final metadataReader = MetadataDatasource(onTiming: workerTiming.record);
-  late final Object completionMessage;
+  late final _IndexingMessage completionMessage;
 
   try {
-    for (final (path, format) in args.files) {
-      Song? song;
+    for (final item in args.files) {
+      ({Song song, bool updateCover})? built;
       try {
-        song = await _buildSong(
-          path,
-          format,
+        built = await _buildSong(
+          item.path,
+          item.format,
           metadataReader: metadataReader,
           coverArtCacheDirectory: args.coverArtCacheDirectory,
-          extractCover: args.extractCover,
+          existingFileSizeBytes: item.existingFileSizeBytes,
+          needsCoverIfSameSize: item.needsCoverIfSameSize,
         );
       } catch (_) {}
 
-      if (args.extractCover) {
-        args.sendPort.send({
-          'filePath': song?.filePath,
-          'path': song?.coverArtPath,
-          'hasNoCover': song?.hasNoCover ?? false,
-        });
-        await Future.delayed(const Duration(milliseconds: 10));
-      } else {
-        args.sendPort.send(_IndexingProgress(0, 0, song));
-      }
+      args.sendPort.send(_IndexingProgress(
+        0,
+        0,
+        built?.song,
+        updateCover: built?.updateCover ?? false,
+      ));
+      await Future.delayed(const Duration(milliseconds: 10));
     }
-    completionMessage = args.extractCover ? 'DONE' : const _IndexingDone();
+    completionMessage = const _IndexingDone();
   } catch (e) {
-    if (!args.extractCover) {
-      completionMessage = _IndexingFailed(e.toString());
-    } else {
-      completionMessage = 'DONE';
-    }
+    completionMessage = _IndexingFailed(e.toString());
   }
 
   // The profile must arrive before the terminal message closes the receiver.
@@ -312,15 +313,19 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
   args.sendPort.send(completionMessage);
 }
 
-Future<Song?> _buildSong(
+Future<({Song song, bool updateCover})?> _buildSong(
   String path,
   AudioFormat format, {
   required MetadataDatasource metadataReader,
   required String coverArtCacheDirectory,
-  required bool extractCover,
+  required int? existingFileSizeBytes,
+  required bool needsCoverIfSameSize,
 }) async {
   final file = File(path);
   final stat = await file.stat();
+  final bool extractCover = existingFileSizeBytes == null ||
+      existingFileSizeBytes != stat.size ||
+      needsCoverIfSameSize;
 
   const placeholderId = SongId(0);
 
@@ -341,7 +346,7 @@ Future<Song?> _buildSong(
     final extracted = await metadataReader.read(
       file,
       extractCover: extractCover,
-      readReplayGain: !extractCover,
+      readReplayGain: true,
       format: format,
     );
     title = extracted.title ?? title;
@@ -353,18 +358,17 @@ Future<Song?> _buildSong(
     genres = extracted.genres;
     year = extracted.year;
 
-    // A song has no cover only when its file carries no picture. A picture
-    // that fails to persist below must stay retryable.
+    // A song has no cover only when cover extraction ran and its file carries
+    // no picture. A picture that fails to persist below keeps hasNoCover =
+    // false so it stays retryable on the next scan.
     hasNoCover = extractCover && extracted.coverArtBytes == null;
 
     replayGainTrackDb = extracted.replayGainTrackDb;
     replayGainAlbumDb = extracted.replayGainAlbumDb;
 
     if (extractCover && extracted.coverArtBytes != null) {
-      // T3: content-addressed cache key. SHA-256 over the raw image
-      // bytes is stable across isolates and across runs — see
-      // [computeCoverId]'s docstring and ARCHITECTURE.md §2.5 for why
-      // the previous `String.hashCode`-based key was wrong.
+      // T3: content-addressed cache key. SHA-256 over raw image bytes is
+      // stable across isolates and across runs (ARCHITECTURE.md §2.5).
       coverArtPath = await metadataReader.cacheCoverArt(
         coverBytes: extracted.coverArtBytes!,
         cacheDirectory: coverArtCacheDirectory,
@@ -375,7 +379,7 @@ Future<Song?> _buildSong(
     debugPrint('Metadata read failed for $path: $e');
   }
 
-  return Song.create(
+  final song = Song.create(
     id: placeholderId,
     title: title,
     trackArtistId: ArtistId(artist),
@@ -395,6 +399,11 @@ Future<Song?> _buildSong(
     hasNoCover: hasNoCover,
     sectionKey: _computeSectionKey(title),
   ).valueOrNull;
+
+  if (song == null) {
+    return null;
+  }
+  return (song: song, updateCover: extractCover);
 }
 
 typedef _ArtistIsolateArgs = ({
@@ -423,7 +432,9 @@ List<Artist> _computeArtists(_ArtistIsolateArgs args) {
 
     for (final artist in individuals) {
       final key = normalizeArtist(artist);
-      if (key.isEmpty) continue;
+      if (key.isEmpty) {
+        continue;
+      }
 
       if (!map.containsKey(key)) {
         map[key] = (
@@ -436,7 +447,9 @@ List<Artist> _computeArtists(_ArtistIsolateArgs args) {
       }
       final entry = map[key]!;
       final updatedAlbums = entry.albums.toSet();
-      if (albumId != null) updatedAlbums.add(albumId);
+      if (albumId != null) {
+        updatedAlbums.add(albumId);
+      }
 
       map[key] = (
         displayName: entry.displayName,
@@ -509,8 +522,8 @@ List<FolderSummary> _computeFolders(List<String> filePaths) {
   return list;
 }
 
-Future<void> _defaultCoverWorkerSpawner(
-  List<(String path, AudioFormat format)> files,
+Future<void> _defaultScanWorkerSpawner(
+  List<ScanWorkerFileInput> files,
   String coverArtCacheDirectory,
   SendPort sendPort,
 ) async {
@@ -520,7 +533,6 @@ Future<void> _defaultCoverWorkerSpawner(
       files: files,
       coverArtCacheDirectory: coverArtCacheDirectory,
       sendPort: sendPort,
-      extractCover: true,
     ),
   );
 }
@@ -531,32 +543,19 @@ class SongRepositoryImpl implements SongRepository {
     required String coverArtCacheDirectory,
     required LibraryFolderRepository libraryFolderRepository,
     SongMapper mapper = const SongMapper(),
-    bool enableBackgroundCoverExtraction = true,
-    CoverWorkerSpawner? coverWorkerSpawner,
+    @visibleForTesting ScanWorkerSpawner? scanWorkerSpawner,
   })  : _coverArtCacheDirectory = coverArtCacheDirectory,
         _libraryFolderRepository = libraryFolderRepository,
         _mapper = mapper,
-        _enableBackgroundCoverExtraction = enableBackgroundCoverExtraction,
-        _coverWorkerSpawner = coverWorkerSpawner;
+        _scanWorkerSpawner = scanWorkerSpawner;
 
   final AppDatabase _db;
   final String _coverArtCacheDirectory;
   final LibraryFolderRepository _libraryFolderRepository;
   final SongMapper _mapper;
-
-  /// Test seam, not a product flag. `true` in every production
-  /// construction site; the only callers that pass `false` are unit
-  /// tests.
-  ///
-  /// Mirrors the injectable `Random?` seam on `ShuffleQueueUseCase` —
-  /// a constructor parameter that exists to make behavior
-  /// deterministic under test, with no production caller supplying a
-  /// non-default value.
-  final bool _enableBackgroundCoverExtraction;
-  final CoverWorkerSpawner? _coverWorkerSpawner;
+  final ScanWorkerSpawner? _scanWorkerSpawner;
 
   bool _isScanning = false;
-  bool _isExtractingCovers = false;
 
   // Shared across all SongRepositoryImpl instances in the isolate (e.g.
   // main()'s T9 recovery instance and Riverpod's songRepositoryProvider)
@@ -576,15 +575,10 @@ class SongRepositoryImpl implements SongRepository {
   }
 
   static const int _maxSearchResults = 500;
-  static const int _coverBatchSize = 50;
-  static const Duration _coverFlushInterval = Duration(milliseconds: 500);
+  static const int _scanBatchSize = 50;
 
   @visibleForTesting
-  bool get isExtractingCoversForTest => _isExtractingCovers;
-
-  @visibleForTesting
-  Future<void> startBackgroundCoverExtractionForTest() =>
-      _startBackgroundCoverExtraction();
+  bool get isScanningForTest => _isScanning;
 
   @override
   Future<void> cancelBackgroundWork() async {
@@ -610,10 +604,6 @@ class SongRepositoryImpl implements SongRepository {
           'Cannot clear cover art cache while a library scan is in progress.',
         ),
       );
-    }
-
-    if (_isExtractingCovers) {
-      await cancelBackgroundWork();
     }
 
     try {
@@ -737,31 +727,15 @@ class SongRepositoryImpl implements SongRepository {
     );
   }
 
-  /// Shared tail for any "reparse these files and upsert by filePath"
-  /// operation. Spawns [_workerIsolateEntry] workers in the non-cover
-  /// mode (each worker sends the full `Song` back over
-  /// `_IndexingProgress`), flushes parsed songs in batches via
-  /// upsert-by-filePath, and clears [_isScanning] on completion.
+  /// Single-pass metadata and cover extraction + selective upsert over
+  /// [allFiles].
   ///
-  /// Callers own the [_isScanning] guard entry — this method does NOT
-  /// check it. It DOES clear it via `finish()`. That split exists so
-  /// [refreshFallbackMetadata] and [_scanAndPersist] can share the
-  /// spawn/flush machinery without duplicating the guard contract that
-  /// callers are individually responsible for.
-  ///
-  /// The isolate protocol and upsert semantics are identical whether
-  /// [allFiles] came from walking directories or from a targeted DB
-  /// query — the workers don't know or care.
-  ///
-  /// On a successful completion, `finish()` also fires
-  /// [_startBackgroundCoverExtraction] (unless
-  /// [_enableBackgroundCoverExtraction] is false, which is test-only).
-  /// The cover pass already operates on the full `songs` table rather
-  /// than on the batch just processed, so it is the correct follow-up
-  /// for *any* successful reparse — including [refreshFallbackMetadata]'s
-  /// recovery pass, whose whole purpose includes repopulating covers
-  /// that the pre-T9 TagLib failure left null.
-  ///
+  /// Preloads existing `(filePath, fileSizeBytes, coverArtPath, hasNoCover)`
+  /// from `songs` once so each worker decides per file whether cover
+  /// extraction is needed: new files, files whose byte size changed, or
+  /// pending rows (`coverArtPath == null && !hasNoCover`) extract and cache
+  /// cover art in the same read; unchanged files whose cover state is already
+  /// resolved skip image decoding and preserve existing cover columns on update.
   Future<Result<void, Failure>> _reparseAndUpsert(
     List<(String, AudioFormat)> allFiles, {
     void Function(int current, int total)? onProgress,
@@ -771,65 +745,136 @@ class SongRepositoryImpl implements SongRepository {
     required int cancelEpoch,
   }) async {
     final passWallWatch = wallWatch ?? (Stopwatch()..start());
-    final workerCount = math.min(Platform.numberOfProcessors, 4);
-    final effectiveWorkerCount = math.min(workerCount, allFiles.length).toInt();
-    final chunkSize = (allFiles.length / workerCount).ceil();
+
+    final existingMeta = <String,
+        ({
+      int fileSizeBytes,
+      String? coverArtPath,
+      bool hasNoCover,
+    })>{};
+
+    try {
+      final existingRows = await (_db.selectOnly(_db.songs)
+            ..addColumns([
+              _db.songs.filePath,
+              _db.songs.fileSizeBytes,
+              _db.songs.coverArtPath,
+              _db.songs.hasNoCover,
+            ]))
+          .get();
+      for (final row in existingRows) {
+        final path = row.read(_db.songs.filePath);
+        final size = row.read(_db.songs.fileSizeBytes);
+        if (path != null && size != null) {
+          existingMeta[path] = (
+            fileSizeBytes: size,
+            coverArtPath: row.read(_db.songs.coverArtPath),
+            hasNoCover: row.read(_db.songs.hasNoCover) ?? false,
+          );
+        }
+      }
+    } catch (e) {
+      _isScanning = false;
+      passWallWatch.stop();
+      return Err(
+        UnexpectedFailure('Database error preparing index pass: $e', cause: e),
+      );
+    }
+
+    if (_restoreCancelEpoch != cancelEpoch) {
+      _isScanning = false;
+      passWallWatch.stop();
+      return const Err(
+        ValidationFailure('Scan cancelled for backup restore.'),
+      );
+    }
+
+    final workerInputs = <ScanWorkerFileInput>[
+      for (final (path, format) in allFiles)
+        (
+          path: path,
+          format: format,
+          existingFileSizeBytes: existingMeta[path]?.fileSizeBytes,
+          needsCoverIfSameSize: existingMeta[path] == null ||
+              (existingMeta[path]!.coverArtPath == null &&
+                  !existingMeta[path]!.hasNoCover),
+        ),
+    ];
+
+    final workerCount = math.max(1, math.min(Platform.numberOfProcessors, 4));
+    final chunkSize = (workerInputs.length / workerCount).ceil();
+    final chunks = <List<ScanWorkerFileInput>>[];
+    for (var i = 0; i < workerCount; i++) {
+      final start = i * chunkSize;
+      if (start >= workerInputs.length) {
+        break;
+      }
+      final end = math.min(start + chunkSize, workerInputs.length);
+      chunks.add(workerInputs.sublist(start, end));
+    }
+
+    final effectiveWorkerCount = chunks.length;
+    final spawner = _scanWorkerSpawner ?? _defaultScanWorkerSpawner;
 
     final completer = Completer<Result<void, Failure>>();
-    final batchSongs = <Song>[];
+    final batchSongs = <_PendingUpsert>[];
     final ports = <ReceivePort>[];
-    int activeWorkers = workerCount;
+    int activeWorkers = effectiveWorkerCount;
     int processedCount = 0;
-    final totalCount = allFiles.length;
+    final totalCount = workerInputs.length;
+    Future<void> flushChain = Future<void>.value();
+    bool thresholdFlushPending = false;
 
-    Future<void> flushBatch() async {
-      if (batchSongs.isEmpty || _restoreCancelEpoch != cancelEpoch) {
-        batchSongs.clear();
-        return;
-      }
-      final toInsert = List<Song>.of(batchSongs);
-      batchSongs.clear();
-      final flushWatch = Stopwatch()..start();
+    Future<void> flushBatch({required bool drainAll}) async {
       try {
-        await _trackDbWrite(() async {
-          final paths = toInsert.map((s) => s.filePath).toList();
-          final existingRows = await (_db.selectOnly(_db.songs)
-                ..addColumns([_db.songs.filePath, _db.songs.fileSizeBytes])
-                ..where(_db.songs.filePath.isIn(paths)))
-              .get();
-          final existingSizes = <String, int>{
-            for (final row in existingRows)
-              row.read(_db.songs.filePath)!: row.read(_db.songs.fileSizeBytes)!,
-          };
+        while (batchSongs.isNotEmpty &&
+            _restoreCancelEpoch == cancelEpoch &&
+            (drainAll || batchSongs.length >= _scanBatchSize)) {
+          final count = math.min(_scanBatchSize, batchSongs.length);
+          final toInsert = batchSongs.sublist(0, count);
+          batchSongs.removeRange(0, count);
 
-          await _db.batch((batch) {
-            for (final song in toInsert) {
-              final existingSize = existingSizes[song.filePath];
-              final resetHasNoCover =
-                  existingSize != null && existingSize != song.fileSizeBytes;
-              batch.insert(
-                _db.songs,
-                _mapper.toCompanionForUpsert(song),
-                onConflict: DoUpdate(
-                  (_) => _mapper.toScannerUpdateCompanion(
-                    song,
-                    resetHasNoCover: resetHasNoCover,
-                  ),
-                  target: [_db.songs.filePath],
-                ),
-              );
-            }
-          });
-        });
+          final flushWatch = Stopwatch()..start();
+          try {
+            await _trackDbWrite(() async {
+              await _db.batch((batch) {
+                for (final item in toInsert) {
+                  final song = item.song;
+                  batch.insert(
+                    _db.songs,
+                    _mapper.toCompanionForUpsert(song),
+                    onConflict: DoUpdate(
+                      (_) => _mapper.toScannerUpdateCompanion(
+                        song,
+                        updateCover: item.updateCover,
+                      ),
+                      target: [_db.songs.filePath],
+                    ),
+                  );
+                }
+              });
+            });
+          } finally {
+            flushWatch.stop();
+            profile.add(
+              'flushBatch',
+              elapsedMicroseconds: flushWatch.elapsedMicroseconds,
+              calls: 1,
+              filesProcessed: toInsert.length,
+            );
+          }
+        }
       } finally {
-        flushWatch.stop();
-        profile.add(
-          'flushBatch',
-          elapsedMicroseconds: flushWatch.elapsedMicroseconds,
-          calls: 1,
-          filesProcessed: toInsert.length,
-        );
+        thresholdFlushPending = false;
       }
+    }
+
+    Future<void> enqueueFlush({required bool drainAll}) {
+      final next = flushChain
+          .catchError((Object _) {})
+          .then((_) => flushBatch(drainAll: drainAll));
+      flushChain = next;
+      return next;
     }
 
     late final VoidCallback cancelCallback;
@@ -848,11 +893,6 @@ class SongRepositoryImpl implements SongRepository {
           workers: effectiveWorkerCount,
         );
         completer.complete(result);
-        if (result.isOk &&
-            _enableBackgroundCoverExtraction &&
-            _restoreCancelEpoch == cancelEpoch) {
-          unawaited(_startBackgroundCoverExtraction());
-        }
       }
     }
 
@@ -869,15 +909,25 @@ class SongRepositoryImpl implements SongRepository {
       return await completer.future;
     }
 
-    for (var i = 0; i < workerCount; i++) {
-      final start = i * chunkSize;
-      if (start >= allFiles.length) {
-        activeWorkers--;
-        continue;
+    void handleProgressSong(Song? song, {required bool updateCover}) {
+      if (song != null) {
+        batchSongs.add((song: song, updateCover: updateCover));
+        if (batchSongs.length >= _scanBatchSize && !thresholdFlushPending) {
+          thresholdFlushPending = true;
+          unawaited(
+            enqueueFlush(drainAll: false).catchError((Object e) {
+              finish(
+                Err(UnexpectedFailure('Database error during indexing: $e')),
+              );
+            }),
+          );
+        }
       }
-      final end = math.min(start + chunkSize, allFiles.length);
-      final chunk = allFiles.sublist(start, end);
+      processedCount++;
+      onProgress?.call(processedCount, totalCount);
+    }
 
+    for (final chunk in chunks) {
       final receivePort = ReceivePort();
       ports.add(receivePort);
 
@@ -890,40 +940,35 @@ class SongRepositoryImpl implements SongRepository {
           switch (rawMessage) {
             case final _IndexingProfile profileMessage:
               profile.addWorkerProfile(profileMessage);
-            case _IndexingProgress(:final song):
-              if (song != null) {
-                batchSongs.add(song);
-                if (batchSongs.length >= 100) {
-                  await flushBatch();
-                }
-              }
-              processedCount++;
-              onProgress?.call(processedCount, totalCount);
-            case _IndexingDone():
+            case _IndexingProgress(:final song, :final updateCover):
+              handleProgressSong(song, updateCover: updateCover);
+            case final Song song:
+              handleProgressSong(song, updateCover: true);
+            case final ({Song song, bool updateCover}) entry:
+              handleProgressSong(entry.song, updateCover: entry.updateCover);
+            case _IndexingDone() || 'DONE':
+              receivePort.close();
               activeWorkers--;
               if (activeWorkers == 0) {
-                await flushBatch();
+                await enqueueFlush(drainAll: true);
                 finish(const Ok(null));
               }
-              receivePort.close();
             case _IndexingFailed(:final message):
-              finish(Err(UnexpectedFailure(message)));
               receivePort.close();
+              finish(Err(UnexpectedFailure(message)));
           }
         } catch (e) {
           finish(Err(UnexpectedFailure('Database error during indexing: $e')));
         }
       });
 
-      await Isolate.spawn(
-        _workerIsolateEntry,
-        _WorkerArgs(
-          files: chunk,
-          coverArtCacheDirectory: _coverArtCacheDirectory,
-          sendPort: receivePort.sendPort,
-          extractCover: false,
-        ),
-      );
+      try {
+        await spawner(chunk, _coverArtCacheDirectory, receivePort.sendPort);
+      } catch (e) {
+        receivePort.close();
+        finish(Err(UnexpectedFailure('Failed to spawn scan worker: $e')));
+        break;
+      }
     }
 
     if (activeWorkers == 0) {
@@ -953,10 +998,6 @@ class SongRepositoryImpl implements SongRepository {
                     (t.albumId.isNull() & t.hasNoCover.equals(false)))))
           .get();
     } catch (e) {
-      // Defensive: if the SELECT itself fails, we must not leave
-      // `_isScanning` stuck on — the instance would be permanently
-      // unusable for subsequent scans. Return a typed failure instead,
-      // and let the caller's marker-file logic retry on next launch.
       _isScanning = false;
       return Err(UnexpectedFailure(
           'Failed to query fallback metadata candidates.',
@@ -983,239 +1024,6 @@ class SongRepositoryImpl implements SongRepository {
       pass: 't9_recovery',
       cancelEpoch: startEpoch,
     );
-  }
-
-  Future<void> _startBackgroundCoverExtraction() async {
-    if (_isExtractingCovers) {
-      return;
-    }
-    _isExtractingCovers = true;
-    final startEpoch = _restoreCancelEpoch;
-    final wallWatch = Stopwatch()..start();
-    final coverProfile = _ScanProfile();
-
-    final List<SongRow> songsWithoutCover;
-    try {
-      songsWithoutCover = await (_db.select(_db.songs)
-            ..where(
-                (t) => t.coverArtPath.isNull() & t.hasNoCover.equals(false)))
-          .get();
-    } catch (e) {
-      _isExtractingCovers = false;
-      debugPrint('Failed to query songs without cover: $e');
-      wallWatch.stop();
-      coverProfile.log(
-        'covers',
-        wallMilliseconds: wallWatch.elapsedMilliseconds,
-        workers: 0,
-      );
-      return;
-    }
-
-    if (_restoreCancelEpoch != startEpoch || songsWithoutCover.isEmpty) {
-      _isExtractingCovers = false;
-      wallWatch.stop();
-      coverProfile.log(
-        'covers',
-        wallMilliseconds: wallWatch.elapsedMilliseconds,
-        workers: 0,
-      );
-      return;
-    }
-
-    final workerCount = math.min(Platform.numberOfProcessors, 2);
-    final effectiveWorkerCount =
-        math.min(workerCount, songsWithoutCover.length).toInt();
-    final chunkSize = (songsWithoutCover.length / workerCount).ceil();
-    final spawner = _coverWorkerSpawner ?? _defaultCoverWorkerSpawner;
-
-    int activeWorkers = workerCount;
-    final pendingUpdates = <String, _CoverUpdate>{};
-    final ports = <ReceivePort>[];
-    Timer? flushTimer;
-    Future<void> flushChain = Future<void>.value();
-    bool thresholdFlushPending = false;
-    bool isFinalizing = false;
-    final extractionCompleter = Completer<void>();
-
-    late final Future<void> Function({required bool isFinal}) enqueueFlush;
-    late final VoidCallback cancelCallback;
-
-    void scheduleTimerIfNeeded() {
-      if (isFinalizing ||
-          pendingUpdates.isEmpty ||
-          flushTimer != null ||
-          _restoreCancelEpoch != startEpoch) {
-        return;
-      }
-      flushTimer = Timer(_coverFlushInterval, () {
-        flushTimer = null;
-        unawaited(enqueueFlush(isFinal: false));
-      });
-    }
-
-    Future<void> runSingleFlush({required bool isFinal}) async {
-      if (pendingUpdates.isEmpty || _restoreCancelEpoch != startEpoch) {
-        pendingUpdates.clear();
-        return;
-      }
-
-      flushTimer?.cancel();
-      flushTimer = null;
-      final batch = Map<String, _CoverUpdate>.of(pendingUpdates);
-      pendingUpdates.clear();
-      thresholdFlushPending = false;
-
-      final flushWatch = Stopwatch()..start();
-      try {
-        await _trackDbWrite(() {
-          return _db.transaction(() async {
-            for (final entry in batch.entries) {
-              await (_db.update(_db.songs)
-                    ..where((t) => t.filePath.equals(entry.key)))
-                  .write(
-                SongsCompanion(
-                  coverArtPath: Value(entry.value.coverArtPath),
-                  hasNoCover: Value(entry.value.hasNoCover),
-                ),
-              );
-            }
-          });
-        });
-      } catch (e) {
-        debugPrint('Failed to flush cover art batch: $e');
-        if (!isFinal && _restoreCancelEpoch == startEpoch) {
-          for (final entry in batch.entries) {
-            pendingUpdates.putIfAbsent(entry.key, () => entry.value);
-          }
-        }
-      } finally {
-        flushWatch.stop();
-        coverProfile.add(
-          'flushBatch',
-          elapsedMicroseconds: flushWatch.elapsedMicroseconds,
-          calls: 1,
-          filesProcessed: batch.length,
-        );
-      }
-    }
-
-    enqueueFlush = ({required bool isFinal}) {
-      flushChain = flushChain.then((_) async {
-        await runSingleFlush(isFinal: isFinal);
-        if (!isFinal) {
-          scheduleTimerIfNeeded();
-        }
-      });
-      return flushChain;
-    };
-
-    Future<void> finalize() async {
-      if (isFinalizing) {
-        return;
-      }
-      isFinalizing = true;
-      flushTimer?.cancel();
-      flushTimer = null;
-      _activeCancelCallbacks.remove(cancelCallback);
-      try {
-        if (_restoreCancelEpoch == startEpoch) {
-          await enqueueFlush(isFinal: true);
-        }
-      } finally {
-        for (final port in ports) {
-          port.close();
-        }
-        wallWatch.stop();
-        coverProfile.log(
-          'covers',
-          wallMilliseconds: wallWatch.elapsedMilliseconds,
-          workers: effectiveWorkerCount,
-        );
-        _isExtractingCovers = false;
-        if (!extractionCompleter.isCompleted) {
-          extractionCompleter.complete();
-        }
-      }
-    }
-
-    cancelCallback = () {
-      _activeCancelCallbacks.remove(cancelCallback);
-      isFinalizing = true;
-      flushTimer?.cancel();
-      flushTimer = null;
-      pendingUpdates.clear();
-      for (final port in ports) {
-        port.close();
-      }
-      _isExtractingCovers = false;
-      if (!extractionCompleter.isCompleted) {
-        extractionCompleter.complete();
-      }
-    };
-    _activeCancelCallbacks.add(cancelCallback);
-
-    for (var i = 0; i < workerCount; i++) {
-      final start = i * chunkSize;
-      if (start >= songsWithoutCover.length) {
-        activeWorkers--;
-        continue;
-      }
-      final end = math.min(start + chunkSize, songsWithoutCover.length);
-      final chunk = songsWithoutCover.sublist(start, end);
-
-      final files = chunk.map((r) => (r.filePath, r.format)).toList();
-      final receivePort = ReceivePort();
-      ports.add(receivePort);
-
-      receivePort.listen((message) async {
-        if (_restoreCancelEpoch != startEpoch) {
-          cancelCallback();
-          return;
-        }
-        if (message is _IndexingProfile) {
-          coverProfile.addWorkerProfile(message);
-        } else if (message is Map<String, dynamic>) {
-          final filePath = message['filePath'] as String?;
-          final path = message['path'] as String?;
-          final hasNoCover = message['hasNoCover'] as bool? ?? false;
-
-          if (filePath != null) {
-            pendingUpdates[filePath] =
-                (coverArtPath: path, hasNoCover: hasNoCover);
-            if (pendingUpdates.length >= _coverBatchSize &&
-                !thresholdFlushPending) {
-              thresholdFlushPending = true;
-              flushTimer?.cancel();
-              flushTimer = null;
-              unawaited(enqueueFlush(isFinal: false));
-            } else {
-              scheduleTimerIfNeeded();
-            }
-          }
-        } else if (message == 'DONE') {
-          receivePort.close();
-          activeWorkers--;
-          if (activeWorkers == 0) {
-            await finalize();
-          }
-        }
-      });
-
-      try {
-        await spawner(files, _coverArtCacheDirectory, receivePort.sendPort);
-      } catch (e) {
-        debugPrint('Failed to spawn cover worker: $e');
-        receivePort.close();
-        activeWorkers--;
-      }
-    }
-
-    if (activeWorkers == 0 && _isExtractingCovers) {
-      await finalize();
-    }
-
-    await extractionCompleter.future;
   }
 
   @override
@@ -1260,7 +1068,9 @@ class SongRepositoryImpl implements SongRepository {
         .where((s) => s.isNotEmpty)
         .toList();
 
-    if (terms.isEmpty) return const Ok([]);
+    if (terms.isEmpty) {
+      return const Ok([]);
+    }
 
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
 
@@ -1305,7 +1115,9 @@ class SongRepositoryImpl implements SongRepository {
         .where((s) => s.isNotEmpty)
         .toList();
 
-    if (terms.isEmpty) return const Ok([]);
+    if (terms.isEmpty) {
+      return const Ok([]);
+    }
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
 
     try {
@@ -1332,7 +1144,9 @@ class SongRepositoryImpl implements SongRepository {
         .where((s) => s.isNotEmpty)
         .toList();
 
-    if (terms.isEmpty) return const Ok([]);
+    if (terms.isEmpty) {
+      return const Ok([]);
+    }
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
 
     try {
@@ -1476,7 +1290,7 @@ class SongRepositoryImpl implements SongRepository {
     // The SQL only names `songs_fts`, a virtual FTS5 external-content table
     // whose content is maintained by triggers on `songs`. Declaring `songs`
     // explicitly anchors reactivity to the physical table that the scanner
-    // and cover extraction actually write to.
+    // writes to.
     return _db
         .customSelect(
           'SELECT COUNT(*) AS n FROM songs_fts WHERE songs_fts MATCH ?',

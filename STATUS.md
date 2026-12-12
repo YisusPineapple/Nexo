@@ -8,21 +8,21 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor** (last committed anchor prior to Fase 2): `132daa2` (pending bump to Fase 2 commit hash on next anchor pass).
-- **HEAD before Fase 2:** `132daa2`.
+- **Code anchor:** `ec2eceb` (pending bump to the single-pass commit hash on next anchor pass).
+- **HEAD before single-pass scan:** `ec2eceb`.
 - **Check the anchor before relying on it:**
-  `git diff --stat 132daa2..HEAD -- lib test android pubspec.yaml`
-  must print nothing for the anchor to remain valid. Once Fase 2 lands, run
-  `flutter analyze` and `flutter test` on HEAD (or anchor the verified tree)
-  and move the anchor to HEAD.
+  `git diff --stat ec2eceb..HEAD -- lib test android pubspec.yaml`
+  must print nothing for the anchor to remain valid. Run
+  `flutter analyze` and `flutter test` on HEAD after changes and move the
+  anchor on the next verification pass.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
 - **Drift `schemaVersion`:** 17.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on Fase 2 working tree over `132daa2`).
-- **`flutter test`:** 328 passed, 1 skipped (verified on Fase 2 working tree over `132daa2`: 324 + 2 in `song_repository_cover_replaygain_skip_test.dart` + 2 in `metadata_datasource_test.dart`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to single-pass commit).
+- **`flutter test`:** 331 passed, 1 skipped (verified on local tree prior to single-pass commit; confirm exact output on `flutter test` run). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -62,11 +62,13 @@ Queue, in this order:
   `PlaybackQueue`); (4) seek and skip during a crossfade; (5) whether
   `HandlePlaybackErrorUseCase` is wired into playback or deleted. Today
   `HandlePlaybackErrorUseCase` is not referenced from presentation code.
-- **T9 P0 formal sign-off: open.** Code optimization completed in Fase 2:
-  `MetadataDatasource.read` decouples `readReplayGain` from `extractCover` so the
-  cover extraction pass avoids calling `amr.readAllMetadata` (`llamadas=0`
-  verified). Formal sign-off and device comparison of `scan_profile` before/after
-  on TECNO KJ5 pending next device profiling run.
+- **T9 P0 formal sign-off: open.** Code optimization completed in Fase 2
+  (`ec2eceb`, verified on TECNO KJ5: `pasada=covers` logged
+  `amr.readAllMetadata llamadas=0`, `489.6 s` `readMetadata` for 1,489 covers,
+  `wall_ms=366763`; `pasada=scan` logged `wall_ms=1251926`/`1311437` on 3,571
+  tracks) and followed by single-pass scan unification (eliminating the second
+  `pasada=covers` file-open pass). Formal sign-off and post-single-pass
+  `scan_profile` measurement on TECNO KJ5 pending next device run.
 - **Release publication (`v*`): not verified.** CI artifacts are not a hosted
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7) and verify the published release.
@@ -100,6 +102,12 @@ Queue, in this order:
 - **T9.1.** Research only: Rust with `lofty` through `flutter_rust_bridge`, if
   a measured benefit justifies the ABI, maintenance and distribution costs. Not
   a decision.
+- **Double Vorbis/FLAC metadata read in `pasada=scan` (measured finding).**
+  TECNO KJ5 `scan_profile` on `ec2eceb` showed `amr.readAllMetadata`
+  consuming 1,607–1,721 s (~47% of `amr` worker CPU time) across 2,475
+  Vorbis/FLAC files due to opening each file twice (`readMetadata` +
+  `readAllMetadata`). Single-pass removes the separate `pasada=covers` pass;
+  halving the remaining Vorbis/FLAC scan time is a separate follow-up.
 - **Audio engine refactor (`NexoAudioHandler`).** Crossfade state is spread over
   `_isPlayerAActive`, `_isTransitioning`, `_isSkipping` and the pseudo-state
   `_frozenProgress > 0.0`. No ticket ID yet.
@@ -111,11 +119,8 @@ Queue, in this order:
   disk (never returned as a valid cover, not automatically cleaned up).
 - **Unreadable audio files in cover pass (Fase 1a limit).** `readFailed` retry
   was intentionally omitted by owner decision so genuinely corrupt files (e.g.
-  `07_corrupt.mp3`) are not re-parsed on every cover pass on Helio G85;
+  `07_corrupt.mp3`) are not re-parsed on every scan on Helio G85;
   unreadable files stay marked `hasNoCover = true`.
-- **Coverage gap.** No test asserts that a successful `_reparseAndUpsert`
-  triggers `_startBackgroundCoverExtraction` with the default
-  `enableBackgroundCoverExtraction = true`. Pre-existing; not caused by T9.
 - **Verify: renamed, moved and missing files.** The scanner upserts on
   `file_path`, so a renamed or moved file is inserted as a new row, and nothing
   removes the old one. Two comments say otherwise, and the packed sources do not
@@ -145,11 +150,12 @@ Queue, in this order:
 | Task 0.1: CI build numbering and release signing gates | `8f0bb87` (PR #1) | Local checks and Run #99 (`375b30e`). |
 | Scan profiling and Vorbis-only ReplayGain gate | `7a851f7`, `9202eb0` (PR #2) | Scan-timing logs. |
 | Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
-| Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5restore on Android 13; `nexo_task02.mp4`. |
+| Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
 | Fase 1a: keep failed cover writes retryable and write cover cache atomically | `94e5405` | Red before fix (`song_repository_cover_retry_test.dart`, `metadata_datasource_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
 | Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | `132daa2` | Red before fix (`song_repository_selective_upsert_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
-| Fase 2: decouple readReplayGain from cover extraction pass | pending anchor (post-`132daa2`) | Red before fix (`song_repository_cover_replaygain_skip_test.dart` had `llamadas=1`, now `0`; `metadata_datasource_test.dart` for `readReplayGain: false`). After fix: `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped. TECNO KJ5 profile comparison pending device run. |
+| Fase 2: decouple readReplayGain from cover extraction pass | `ec2eceb` | `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped; CI Run #133. TECNO KJ5 confirmed `amr.readAllMetadata llamadas=0` in `pasada=covers` (`489.6 s` `readMetadata` for 1,489 covers, `wall_ms=366763`; `pasada=scan` `wall_ms=1251926`/`1311437` on 3,571 songs). |
+| Fase 3: unify metadata and cover extraction into single-pass scan | pending anchor (post-`ec2eceb`) | `flutter analyze` 0 issues; `flutter test` 331 passed, 1 skipped. Single-pass tests (`song_repository_selective_upsert_test.dart`, `song_repository_cover_retry_test.dart`, `song_repository_cover_replaygain_skip_test.dart`, `song_repository_impl_test.dart`, `song_mapper_test.dart`). TECNO KJ5 `scan_profile` single-pass run pending device measurement (section 4). |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
 | T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emisiones 14,000 to 280; wall clock 21.97 s to 1.65 s. |

@@ -9,7 +9,10 @@ import 'package:nexo/domain/value_objects/album_id.dart';
 import 'package:nexo/domain/value_objects/artist_id.dart';
 import 'package:nexo/domain/value_objects/song_id.dart';
 
-Song _fullSong() {
+Song _fullSong({
+  String? coverArtPath = '/cache/covers/s1.jpg',
+  bool hasNoCover = true,
+}) {
   return Song.create(
     id: const SongId(1),
     title: 'Test Song',
@@ -24,7 +27,7 @@ Song _fullSong() {
     fileSizeBytes: 25000000,
     genreNames: const ['Ambient', 'Electronic'],
     year: 2020,
-    coverArtPath: '/cache/covers/s1.jpg',
+    coverArtPath: coverArtPath,
     silenceTrim: const SilenceTrimPoints(
       leadingSilenceMs: 120,
       trailingSilenceMs: 340,
@@ -34,7 +37,7 @@ Song _fullSong() {
     dateAddedUtc: DateTime.utc(2026, 1, 15, 10, 30),
     isMissing: true,
     lyricOffsetMs: 500,
-    hasNoCover: true,
+    hasNoCover: hasNoCover,
     sectionKey: 'T',
   ).valueOrNull!;
 }
@@ -120,8 +123,9 @@ void main() {
     expect(roundTripped.sectionKey, '#');
   });
 
-  test('toScannerUpdateCompanion omits user and post-scan columns by default',
-      () {
+  test(
+      'toScannerUpdateCompanion omits user, post-scan, and cover columns '
+      'by default', () {
     final song = _fullSong();
     final companion = mapper.toScannerUpdateCompanion(song);
 
@@ -140,18 +144,42 @@ void main() {
   });
 
   test(
-      'toScannerUpdateCompanion sets hasNoCover to false only when '
-      'resetHasNoCover is true', () {
-    final song = _fullSong();
+      'toScannerUpdateCompanion updates coverArtPath and hasNoCover only '
+      'when updateCover is true', () {
+    final song = _fullSong(
+      coverArtPath: '/cache/covers/new.jpg',
+      hasNoCover: false,
+    );
     final companion = mapper.toScannerUpdateCompanion(
       song,
-      resetHasNoCover: true,
+      updateCover: true,
     );
 
+    expect(companion.coverArtPath.present, isTrue);
+    expect(companion.coverArtPath.value, '/cache/covers/new.jpg');
     expect(companion.hasNoCover.present, isTrue);
     expect(companion.hasNoCover.value, isFalse);
-    expect(companion.coverArtPath.present, isFalse);
     expect(companion.lyricOffsetMs.present, isFalse);
     expect(companion.dateAddedUtcMs.present, isFalse);
+    expect(companion.leadingSilenceMs.present, isFalse);
+    expect(companion.trailingSilenceMs.present, isFalse);
+  });
+
+  test(
+      'toScannerUpdateCompanion writes null coverArtPath and false '
+      'hasNoCover when updateCover is true for a retryable failure', () {
+    final song = _fullSong(
+      coverArtPath: null,
+      hasNoCover: false,
+    );
+    final companion = mapper.toScannerUpdateCompanion(
+      song,
+      updateCover: true,
+    );
+
+    expect(companion.coverArtPath.present, isTrue);
+    expect(companion.coverArtPath.value, isNull);
+    expect(companion.hasNoCover.present, isTrue);
+    expect(companion.hasNoCover.value, isFalse);
   });
 }

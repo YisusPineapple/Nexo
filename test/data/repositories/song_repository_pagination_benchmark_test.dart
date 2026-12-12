@@ -22,22 +22,10 @@
 // the user has the screen open.
 //
 // §5.3 re-measures the §5.1 OFFSET sweep AFTER adding functional indexes on
-// LOWER(title) and LOWER(track_artist_id). The index is required regardless
-// of route (A+A.1 or B), so this is not a speculative experiment: it answers
-// whether the user-facing cost of the OFFSET-based pagination drops below
-// the §2.1.3 pre-committed threshold once the index is in place.
+// LOWER(title) and LOWER(track_artist_id).
 //
-// §5.4 (added in T2.1) measures the impact of batching cover_art_path writes
-// (50 updates per transaction) under the exact same 3,500 song / 4-window
-// scenario as §5.2.
-//
-// CRITICAL METHODOLOGY NOTE:
-// `AppDatabase.schemaVersion` is 16+, and `onCreate` now calls
-// `_createSortIndexes()` directly. That means ANY fresh
-// `AppDatabase(NativeDatabase.memory())` is born with all six sort indexes
-// already in place. §5.1's baseline explicitly DROPs the six indexes right
-// after opening the database to restore a genuine no-index baseline. §5.3's
-// index creation uses `IF NOT EXISTS` so it does not collide.
+// §5.4 measures batched single-pass upserts (50 updates per transaction)
+// under the same 3,500 song / 4-window scenario as §5.2.
 
 @Tags(['benchmark'])
 @Skip('Run explicitly: flutter test --tags=benchmark --run-skipped -r expanded '
@@ -45,6 +33,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
@@ -57,15 +46,13 @@ import 'package:nexo/data/local/mappers/song_mapper.dart';
 import 'package:nexo/data/repositories/song_repository_impl.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/song.dart';
+import 'package:nexo/domain/value_objects/artist_id.dart';
+import 'package:nexo/domain/value_objects/song_id.dart';
 
 import '../../domain/repositories/fakes/fake_library_folder_repository.dart';
 
 const _mapper = SongMapper();
 
-/// Every index `_createSortIndexes()` in `app_database.dart` creates. Kept
-/// as a single source of truth here so §5.1's baseline-restoration DROP
-/// statements can never silently drift out of sync with what `onCreate`
-/// actually adds.
 const _allSortIndexNames = [
   'idx_songs_title_lower',
   'idx_songs_artist_lower',
@@ -75,30 +62,15 @@ const _allSortIndexNames = [
   'idx_songs_date_added',
 ];
 
-/// Drops every sort index `onCreate` bakes into a fresh `AppDatabase`, so a
-/// benchmark group that wants a genuine "no index" baseline actually gets
-/// one. Without this, `AppDatabase(NativeDatabase.memory())` is born
-/// pre-indexed (schema v16), and a baseline test silently measures the
-/// indexed scenario instead.
 Future<void> _dropAllSortIndexes(AppDatabase db) async {
   for (final name in _allSortIndexNames) {
     await db.customStatement('DROP INDEX IF EXISTS $name;');
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Realistic title generator
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Produces a deterministic title distribution that resembles a real
-/// library: mostly ASCII letters, with a minority of digit-leading titles,
-/// accented titles, and symbol-leading titles. Exercises `LOWER()` (a
-/// no-op on ASCII but a real transform on accented letters) and section_key
-/// computation realistically.
 String _realisticTitle(int i) {
-  // 12,000 A-Z  /  1,500 digits  /  1,000 accented  /  500 symbol-led
   if (i < 12000) {
-    final letter = String.fromCharCode(0x41 + (i % 26)); // A-Z
+    final letter = String.fromCharCode(0x41 + (i % 26));
     return '$letter Track ${i.toString().padLeft(5, '0')}';
   }
   if (i < 13500) {
@@ -115,21 +87,22 @@ String _realisticTitle(int i) {
   return '${symbols[n % symbols.length]} ${n.toString().padLeft(4, '0')}';
 }
 
-/// Approximation of the production `_computeSectionKey`. The benchmark only
-/// needs `section_key` to be populated so the SQL index participates; the
-/// exact accent→ASCII mapping is irrelevant to what §5.1 measures.
 String _sectionKeyFor(String title) {
-  if (title.isEmpty) return '#';
+  if (title.isEmpty) {
+    return '#';
+  }
   final first = title[0].toUpperCase();
-  if (RegExp(r'[A-Z]').hasMatch(first)) return first;
+  if (RegExp(r'[A-Z]').hasMatch(first)) {
+    return first;
+  }
   return '#';
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Seeding + materialization helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-Future<void> _seedSongs(AppDatabase db, int count) async {
+Future<void> _seedSongs(
+  AppDatabase db,
+  int count, {
+  String dirPath = '/music',
+}) async {
   await db.transaction(() async {
     await db.batch((batch) {
       for (var i = 0; i < count; i++) {
@@ -142,7 +115,8 @@ Future<void> _seedSongs(AppDatabase db, int count) async {
             trackArtistId: 'Artist ${i % 200}',
             albumId: Value('Album ${i % 500}'),
             durationMs: 120000 + (i * 37) % 240000,
-            filePath: '/music/track_${i.toString().padLeft(6, '0')}.mp3',
+            filePath:
+                p.join(dirPath, 'track_${i.toString().padLeft(6, '0')}.mp3'),
             format: AudioFormat.mp3,
             fileSizeBytes: 1000000 + (i * 13) % 5000000,
             genreNames: const [],
@@ -168,10 +142,6 @@ List<Song> _materialize(AppDatabase db, List<QueryRow> rows) {
   return songs;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Stats
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _Stats {
   _Stats(this.samples);
   final List<double> samples;
@@ -179,7 +149,9 @@ class _Stats {
   double get median {
     final sorted = List<double>.of(samples)..sort();
     final mid = sorted.length ~/ 2;
-    if (sorted.length.isOdd) return sorted[mid];
+    if (sorted.length.isOdd) {
+      return sorted[mid];
+    }
     return (sorted[mid - 1] + sorted[mid]) / 2;
   }
 
@@ -205,7 +177,6 @@ Future<_Stats> _measureOffset({
   required int offset,
   int iterations = 100,
 }) async {
-  // Warm-up: prime SQLite's page cache and the prepared-statement cache.
   for (var i = 0; i < 5; i++) {
     await db.customSelect(
       'SELECT * FROM songs ORDER BY $orderColumn ASC LIMIT 50 OFFSET ?',
@@ -227,10 +198,6 @@ Future<_Stats> _measureOffset({
   }
   return _Stats(samples);
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Main
-// ─────────────────────────────────────────────────────────────────────────────
 
 void main() {
   setUpAll(() {
@@ -318,12 +285,8 @@ void main() {
       print('§5.2 — No-distinct re-emission cost (adverse scenario)');
       print('  3,500 songs, 4 subscriptions, 3,500 sequential UPDATEs');
       print('  Simulates fresh scan + background cover extraction + UI open.');
-      print('  NOTE: this group runs against the schema as shipped (sort');
-      print('  indexes present via onCreate) — that matches production and');
-      print('  is NOT affected by the §5.1/§5.3 baseline methodology issue.');
       print('══════════════════════════════════════════════════════════════');
 
-      // The 4 LRU pages of Sprint9_P0_T2.md §2.4, worst case.
       final offsets = [0, 50, 100, 150];
       final subs = <StreamSubscription<List<Song>>>[];
       final emissionsPerSub = <int>[0, 0, 0, 0];
@@ -404,19 +367,6 @@ void main() {
       print(
           '  Wall-clock for 3,500 UPDATEs: ${wallClock.elapsedMilliseconds} ms '
           '(${(wallClock.elapsedMilliseconds / 3500).toStringAsFixed(2)} ms/UPDATE)');
-
-      print('\nInterpretation guide for §11:');
-      print('  • Total re-emissions ≪ 14,000 → Drift is coalescing between');
-      print('    await points. The .distinct() removal costs less than the');
-      print('    theoretical upper bound suggests.');
-      print('  • Total re-emissions ≈ 14,000 → no coalescing; every UPDATE');
-      print('    fans out to every window. If CPU-in-map is still small in');
-      print('    absolute terms (ms total, not seconds), design §2.3 (A)');
-      print('    holds; if it climbs into seconds, T2.1 (batch the writes)');
-      print('    becomes justified.');
-      print('  • CPU-in-map is the marginal cost of NOT having .distinct().');
-      print('    Compare against wall-clock above — if it is a small');
-      print('    fraction, the design decision is confirmed empirically.');
       print('══════════════════════════════════════════════════════════════\n');
     }, timeout: const Timeout(Duration(minutes: 15)));
   });
@@ -451,10 +401,6 @@ void main() {
       print('\n══════════════════════════════════════════════════════════════');
       print('§5.3 — LIMIT/OFFSET pagination over $n songs (A.1: indexed)');
       print('  Indexes: idx_songs_title_lower, idx_songs_artist_lower');
-      print('  Duration sort omitted — it is a plain int column, no');
-      print('  LOWER() transform, so no functional index applies; the');
-      print('  baseline §5.1 number stands for it.');
-      print('  ANALYZE was run before measurement (production parity).');
       print('══════════════════════════════════════════════════════════════');
 
       for (final sortColumn in [
@@ -471,41 +417,42 @@ void main() {
           _printRow('OFFSET $offset', stats);
         }
       }
-
-      print('\n──────────────────────────────────────────────────────────────');
-      print('Compare against the §5.1 baseline from THIS run (real numbers,');
-      print('sort indexes genuinely dropped for that group) — not the');
-      print('previously-documented (fabricated) §5.1 figures.');
-      print('');
-      print('Decision rule extended (per user-approved §5.3 criterion):');
-      print('  §5.3 median OFFSET 10000 <  5ms  → route A + A.1');
-      print('    (≤ 25 ms on Helio G85 after ×3–5 extrapolation;');
-      print('     prefer A+A.1 over B for lower implementation complexity)');
-      print('  §5.3 median OFFSET 10000 ≥  5ms  → route B (keyset)');
-      print('──────────────────────────────────────────────────────────────\n');
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
-  group('§5.4 — T2.1 verified: post-batching re-emission cost (3,500 songs)',
+  group(
+      '§5.4 — T2.1 verified: batched single-pass re-emission cost (3,500 songs)',
       () {
+    late Directory tempDir;
     late AppDatabase db;
 
     setUp(() async {
+      final rawTempDir =
+          await Directory.systemTemp.createTemp('nexo_bench_54_');
+      tempDir = Directory(rawTempDir.resolveSymbolicLinksSync());
       db = AppDatabase(NativeDatabase.memory());
       await db.customSelect('SELECT 1').get();
-      await _seedSongs(db, 3500);
+      await _seedSongs(db, 3500, dirPath: tempDir.path);
+      for (var i = 0; i < 3500; i++) {
+        await File(
+          p.join(tempDir.path, 'track_${i.toString().padLeft(6, '0')}.mp3'),
+        ).create();
+      }
     });
 
     tearDown(() async {
       await db.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
     });
 
-    test('3,500 cover updates batched at 50/batch against 4 open windows',
+    test('3,500 single-pass upserts batched at 50/batch against 4 open windows',
         () async {
       print('\n══════════════════════════════════════════════════════════════');
-      print('§5.4 — T2.1: Batched re-emission cost (post-optimization)');
+      print('§5.4 — T2.1: Batched single-pass re-emission cost');
       print('  3,500 songs, 4 subscriptions, batch size = 50');
-      print('  Executes via SongRepositoryImpl with batching active.');
+      print('  Executes via SongRepositoryImpl single-pass batching.');
       print('══════════════════════════════════════════════════════════════');
 
       final offsets = [0, 50, 100, 150];
@@ -549,19 +496,28 @@ void main() {
         db,
         coverArtCacheDirectory: '/tmp/nexo_benchmark_covers',
         libraryFolderRepository: FakeLibraryFolderRepository(),
-        coverWorkerSpawner: (files, cacheDir, sendPort) async {
+        scanWorkerSpawner: (files, cacheDir, sendPort) async {
           for (final f in files) {
-            sendPort.send({
-              'filePath': f.$1,
-              'path': '/covers/${p.basename(f.$1)}.jpg',
-            });
+            final song = Song.create(
+              id: const SongId(0),
+              title: p.basenameWithoutExtension(f.path),
+              trackArtistId: const ArtistId('Artist'),
+              duration: const Duration(minutes: 3),
+              filePath: f.path,
+              format: f.format,
+              fileSizeBytes: 1000,
+              coverArtPath: '/covers/${p.basename(f.path)}.jpg',
+              dateAddedUtc: DateTime.utc(2026, 1, 1),
+            ).valueOrNull!;
+            sendPort.send(song);
           }
           sendPort.send('DONE');
         },
       );
 
       final wallClock = Stopwatch()..start();
-      await repo.startBackgroundCoverExtractionForTest();
+      final result = await repo.indexDirectories([tempDir.path]);
+      expect(result.isOk, isTrue);
       wallClock.stop();
 
       await Future<void>.delayed(const Duration(milliseconds: 500));

@@ -37,7 +37,6 @@ void main() {
       db,
       coverArtCacheDirectory: cacheDir,
       libraryFolderRepository: FakeLibraryFolderRepository(),
-      enableBackgroundCoverExtraction: false,
     );
   });
 
@@ -99,29 +98,38 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
-      'rescan resets hasNoCover to false when fileSizeBytes changes while '
-      'preserving lyricOffsetMs and dateAddedUtcMs', () async {
-    final sourceFixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
-    expect(
-      sourceFixture.existsSync(),
-      isTrue,
-      reason: 'Missing T9 fixture: ${sourceFixture.path}',
-    );
+      'rescan re-extracts cover art and updates cover state when fileSizeBytes '
+      'changes while preserving lyricOffsetMs and dateAddedUtcMs', () async {
+    final coverFixture = File('test/fixtures/t9_amr/10_with_cover.flac');
+    final coverlessFixture =
+        File('test/fixtures/t9_amr/01_flac_replaygain.flac');
+    expect(coverFixture.existsSync(), isTrue);
+    expect(coverlessFixture.existsSync(), isTrue);
 
-    final targetFile = File(p.join(tempDir.path, 'modified.flac'));
-    await sourceFixture.copy(targetFile.path);
-    final canonicalPath = p.normalize(targetFile.resolveSymbolicLinksSync());
-    final actualSize = targetFile.lengthSync();
+    final modifiedWithCover =
+        File(p.join(tempDir.path, 'modified_with_cover.flac'));
+    await coverFixture.copy(modifiedWithCover.path);
+    final withCoverPath =
+        p.normalize(modifiedWithCover.resolveSymbolicLinksSync());
+    final withCoverSize = modifiedWithCover.lengthSync();
+
+    final modifiedCoverless =
+        File(p.join(tempDir.path, 'modified_coverless.flac'));
+    await coverlessFixture.copy(modifiedCoverless.path);
+    final coverlessPath =
+        p.normalize(modifiedCoverless.resolveSymbolicLinksSync());
+    final coverlessSize = modifiedCoverless.lengthSync();
+
     const originalDateAddedMs = 1700000000000;
 
     await db.into(db.songs).insert(
           SongsCompanion.insert(
-            title: 'Old Title',
+            title: 'Old With Cover',
             trackArtistId: 'Old Artist',
             durationMs: 1000,
-            filePath: canonicalPath,
+            filePath: withCoverPath,
             format: AudioFormat.flac,
-            fileSizeBytes: actualSize - 100,
+            fileSizeBytes: withCoverSize - 100,
             genreNames: const [],
             coverArtPath: const Value(null),
             dateAddedUtcMs: originalDateAddedMs,
@@ -131,38 +139,109 @@ void main() {
           ),
         );
 
+    await db.into(db.songs).insert(
+          SongsCompanion.insert(
+            title: 'Old Coverless',
+            trackArtistId: 'Old Artist',
+            durationMs: 1000,
+            filePath: coverlessPath,
+            format: AudioFormat.flac,
+            fileSizeBytes: coverlessSize - 100,
+            genreNames: const [],
+            coverArtPath: const Value('/tmp/cached/stale.jpg'),
+            dateAddedUtcMs: originalDateAddedMs,
+            lyricOffsetMs: const Value(150),
+            hasNoCover: const Value(false),
+            sectionKey: const Value('O'),
+          ),
+        );
+
     final result = await repo.indexDirectories([tempDir.path]);
     expect(result.isOk, isTrue);
 
-    final row = await _rowFor(db, canonicalPath);
-    expect(row.fileSizeBytes, actualSize);
-    expect(row.hasNoCover, isFalse);
-    expect(row.lyricOffsetMs, 420);
-    expect(row.dateAddedUtcMs, originalDateAddedMs);
+    final rowWithCover = await _rowFor(db, withCoverPath);
+    expect(rowWithCover.fileSizeBytes, withCoverSize);
+    expect(rowWithCover.coverArtPath, isNotNull);
+    expect(File(rowWithCover.coverArtPath!).existsSync(), isTrue);
+    expect(rowWithCover.hasNoCover, isFalse);
+    expect(rowWithCover.lyricOffsetMs, 420);
+    expect(rowWithCover.dateAddedUtcMs, originalDateAddedMs);
+
+    final rowCoverless = await _rowFor(db, coverlessPath);
+    expect(rowCoverless.fileSizeBytes, coverlessSize);
+    expect(rowCoverless.coverArtPath, isNull);
+    expect(rowCoverless.hasNoCover, isTrue);
+    expect(rowCoverless.lyricOffsetMs, 150);
+    expect(rowCoverless.dateAddedUtcMs, originalDateAddedMs);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
-  test('scanning a new file inserts a complete row with initial defaults',
-      () async {
-    final sourceFixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
-    expect(
-      sourceFixture.existsSync(),
-      isTrue,
-      reason: 'Missing T9 fixture: ${sourceFixture.path}',
-    );
+  test(
+      'scanning new files inserts complete rows with cover state in a single '
+      'pass', () async {
+    final coverFixture = File('test/fixtures/t9_amr/10_with_cover.flac');
+    final coverlessFixture =
+        File('test/fixtures/t9_amr/01_flac_replaygain.flac');
+    expect(coverFixture.existsSync(), isTrue);
+    expect(coverlessFixture.existsSync(), isTrue);
 
-    final targetFile = File(p.join(tempDir.path, 'fresh.flac'));
-    await sourceFixture.copy(targetFile.path);
-    final canonicalPath = p.normalize(targetFile.resolveSymbolicLinksSync());
+    final freshWithCover = File(p.join(tempDir.path, 'fresh_with_cover.flac'));
+    await coverFixture.copy(freshWithCover.path);
+    final withCoverPath =
+        p.normalize(freshWithCover.resolveSymbolicLinksSync());
+
+    final freshCoverless = File(p.join(tempDir.path, 'fresh_coverless.flac'));
+    await coverlessFixture.copy(freshCoverless.path);
+    final coverlessPath =
+        p.normalize(freshCoverless.resolveSymbolicLinksSync());
 
     final result = await repo.indexDirectories([tempDir.path]);
     expect(result.isOk, isTrue);
 
-    final row = await _rowFor(db, canonicalPath);
-    expect(row.title, 'T9 Fixture');
-    expect(row.dateAddedUtcMs, greaterThan(0));
-    expect(row.coverArtPath, isNull);
-    expect(row.hasNoCover, isFalse);
-    expect(row.lyricOffsetMs, 0);
+    final rowWithCover = await _rowFor(db, withCoverPath);
+    expect(rowWithCover.title, 'T9 Fixture');
+    expect(rowWithCover.dateAddedUtcMs, greaterThan(0));
+    expect(rowWithCover.coverArtPath, isNotNull);
+    expect(File(rowWithCover.coverArtPath!).existsSync(), isTrue);
+    expect(rowWithCover.hasNoCover, isFalse);
+    expect(rowWithCover.lyricOffsetMs, 0);
+
+    final rowCoverless = await _rowFor(db, coverlessPath);
+    expect(rowCoverless.title, 'T9 Fixture');
+    expect(rowCoverless.coverArtPath, isNull);
+    expect(rowCoverless.hasNoCover, isTrue);
+    expect(rowCoverless.lyricOffsetMs, 0);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+      'clearCoverArtCache followed by rescan re-extracts covers while '
+      'preserving lyricOffsetMs and dateAddedUtcMs', () async {
+    final coverFixture = File('test/fixtures/t9_amr/10_with_cover.flac');
+    expect(coverFixture.existsSync(), isTrue);
+
+    final targetFile = File(p.join(tempDir.path, 'reextract.flac'));
+    await coverFixture.copy(targetFile.path);
+    final canonicalPath = p.normalize(targetFile.resolveSymbolicLinksSync());
+
+    await repo.indexDirectories([tempDir.path]);
+    final initialRow = await _rowFor(db, canonicalPath);
+    expect(initialRow.coverArtPath, isNotNull);
+
+    await (db.update(db.songs)..where((t) => t.id.equals(initialRow.id)))
+        .write(const SongsCompanion(lyricOffsetMs: Value(640)));
+
+    final clearResult = await repo.clearCoverArtCache();
+    expect(clearResult.isOk, isTrue);
+    expect(Directory(cacheDir).existsSync(), isFalse);
+
+    final rescanResult = await repo.indexDirectories([tempDir.path]);
+    expect(rescanResult.isOk, isTrue);
+
+    final restoredRow = await _rowFor(db, canonicalPath);
+    expect(restoredRow.coverArtPath, isNotNull);
+    expect(File(restoredRow.coverArtPath!).existsSync(), isTrue);
+    expect(restoredRow.hasNoCover, isFalse);
+    expect(restoredRow.lyricOffsetMs, 640);
+    expect(restoredRow.dateAddedUtcMs, initialRow.dateAddedUtcMs);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
@@ -263,7 +342,6 @@ void main() {
       localDb,
       coverArtCacheDirectory: isolatedCacheDir,
       libraryFolderRepository: FakeLibraryFolderRepository(),
-      enableBackgroundCoverExtraction: false,
     );
     await localDb.close();
 
