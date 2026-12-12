@@ -16,10 +16,9 @@ File _fixture(String name) => File('$_fixtureDir/$name');
 void main() {
   const datasource = MetadataDatasource();
 
-  // If any fixture is missing (fresh checkout before running
-  // tool/generate_t9_fixtures.sh), skip the whole file rather than fail
-  // on FileNotFoundException — a missing fixture is an environment
-  // problem, not a code regression.
+  // All fixtures are tracked in git and generated deterministically by
+  // tool/generate_t9_fixtures.sh. A missing fixture must fail loudly,
+  // never skip silently.
   setUpAll(() {
     final required = [
       '01_flac_replaygain.flac',
@@ -35,8 +34,7 @@ void main() {
     ];
     final missing = required.where((n) => !_fixture(n).existsSync()).toList();
     if (missing.isNotEmpty) {
-      markTestSkipped(
-          'T9 fixtures missing: $missing. Run tool/generate_t9_fixtures.sh.');
+      fail('T9 fixtures missing: $missing. Run tool/generate_t9_fixtures.sh.');
     }
   });
 

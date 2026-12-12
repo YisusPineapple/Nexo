@@ -82,7 +82,7 @@ String _sectionKeyFor(String title) {
   return '#';
 }
 
-const _t9FixtureMp3 = 'test/fixtures/t9_amr/sample_with_metadata.mp3';
+const _t9FixtureMp3 = 'test/fixtures/t9_amr/02_mp3_no_rg.mp3';
 
 Future<void> _waitFor(
   bool Function() predicate, {
@@ -824,20 +824,22 @@ void main() {
     test('re-reads metadata for a fallback row pointing at a real file',
         () async {
       final fixture = File(_t9FixtureMp3);
-      if (!await fixture.exists()) {
-        markTestSkipped('T9 fixture $_t9FixtureMp3 not present.');
-        return;
-      }
+      expect(
+        fixture.existsSync(),
+        isTrue,
+        reason: 'Missing T9 fixture $_t9FixtureMp3. '
+            'Run tool/generate_t9_fixtures.sh.',
+      );
 
       final tmpDir = await Directory.systemTemp.createTemp('nexo_t9_test_');
       try {
-        final target = File(p.join(tmpDir.path, '02_mp3_replaygain.mp3'));
+        final target = File(p.join(tmpDir.path, '02_mp3_no_rg.mp3'));
         await fixture.copy(target.path);
 
         await seedSong(
           artist: 'Unknown Artist',
           albumId: null,
-          title: '02_mp3_replaygain',
+          title: '02_mp3_no_rg',
           path: target.path,
         );
 
@@ -852,7 +854,7 @@ void main() {
         final after = await (db.select(db.songs)
               ..where((t) => t.filePath.equals(target.path)))
             .getSingle();
-        expect(after.trackArtistId, isNot('Unknown Artist'));
+        expect(after.trackArtistId, 'T9 Fixture Artist');
       } finally {
         if (await tmpDir.exists()) {
           await tmpDir.delete(recursive: true);
@@ -864,14 +866,16 @@ void main() {
         'concurrent call while a recovery pass is in flight returns '
         'ValidationFailure', () async {
       final fixture = File(_t9FixtureMp3);
-      if (!await fixture.exists()) {
-        markTestSkipped('T9 fixture $_t9FixtureMp3 not present.');
-        return;
-      }
+      expect(
+        fixture.existsSync(),
+        isTrue,
+        reason: 'Missing T9 fixture $_t9FixtureMp3. '
+            'Run tool/generate_t9_fixtures.sh.',
+      );
 
       final tmpDir = await Directory.systemTemp.createTemp('nexo_t9_conc_');
       try {
-        final target = File(p.join(tmpDir.path, '02_mp3_replaygain.mp3'));
+        final target = File(p.join(tmpDir.path, '02_mp3_no_rg.mp3'));
         await fixture.copy(target.path);
 
         await seedSong(
