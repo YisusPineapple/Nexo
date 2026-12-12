@@ -5,6 +5,7 @@ import 'package:nexo/presentation/providers/library_providers.dart';
 import 'package:nexo/presentation/providers/playlist_providers.dart';
 import 'package:nexo/presentation/providers/repository_providers.dart';
 import 'package:nexo/presentation/screens/library/library_hub_screen.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../../domain/repositories/fakes/fake_song_repository.dart';
 
@@ -60,7 +61,7 @@ void main() {
       expect(find.byTooltip('Dismiss'), findsOneWidget);
 
       final manageButton = tester.widget<IconButton>(
-        find.byTooltip('Manage folders'),
+        find.widgetWithIcon(IconButton, PhosphorIconsRegular.folderPlus),
       );
       expect(manageButton.onPressed, isNotNull);
     });
