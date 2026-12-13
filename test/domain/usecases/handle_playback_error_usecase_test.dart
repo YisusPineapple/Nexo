@@ -3,6 +3,7 @@ import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/playback_queue.dart';
 import 'package:nexo/domain/entities/queue_source.dart';
+import 'package:nexo/domain/entities/repeat_mode.dart';
 import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/usecases/handle_playback_error_usecase.dart';
 import 'package:nexo/domain/value_objects/artist_id.dart';
@@ -27,10 +28,15 @@ Song _song(int id) {
 
 void main() {
   group('HandlePlaybackErrorUseCase', () {
-    test('decodeError auto-skips to the next song and resumes', () async {
+    test(
+        'decodeError auto-skips to the next song, syncs the full queue via '
+        'updateQueue, and resumes', () async {
+      final s1 = _song(1);
+      final s2 = _song(2);
+      final s3 = _song(3);
       final queue = PlaybackQueue.create(
         id: const QueueId('q1'),
-        songs: [_song(1), _song(2)],
+        songs: [s1, s2, s3],
         source: const ManualQueueSource(),
       ).valueOrNull!;
       final playbackRepo = FakePlaybackRepository(initialQueues: [queue]);
@@ -46,11 +52,13 @@ void main() {
       ));
 
       expect(result.valueOrNull?.currentIndex, 1);
-      expect(audioRepo.loadedSong?.id.value, 2);
+      expect(audioRepo.loadedSong, isNull);
+      expect(audioRepo.syncedQueue, [s1, s2, s3]);
+      expect(audioRepo.syncedIndex, 1);
       expect(audioRepo.isResumed, isTrue);
     });
 
-    test('decodeError at the last song stops without loading anything',
+    test('decodeError at the last song stops cleanly without resuming',
         () async {
       final queue = PlaybackQueue.create(
         id: const QueueId('q1'),
@@ -70,7 +78,64 @@ void main() {
       ));
 
       expect(result.valueOrNull?.currentIndex, -1);
+      expect(audioRepo.isStopped, isTrue);
+      expect(audioRepo.isResumed, isFalse);
       expect(audioRepo.loadedSong, isNull);
+    });
+
+    test('decodeError with RepeatMode.one returns Err without looping',
+        () async {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2)],
+        repeatMode: RepeatMode.one,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+      final playbackRepo = FakePlaybackRepository(initialQueues: [queue]);
+      final audioRepo = FakeAudioPlayerRepository();
+      final useCase = HandlePlaybackErrorUseCase(playbackRepo, audioRepo);
+      const error = PlaybackFailure(
+        'bad repeated file',
+        reason: PlaybackFailureReason.decodeError,
+      );
+
+      final result = await useCase.call((
+        queueId: const QueueId('q1'),
+        error: error,
+      ));
+
+      expect(result.isErr, isTrue);
+      expect(result.when(ok: (_) => null, err: (e) => e), error);
+      expect(audioRepo.syncedQueue, isNull);
+      expect(audioRepo.isResumed, isFalse);
+
+      final unchanged = await playbackRepo.getQueue(const QueueId('q1'));
+      expect(unchanged.valueOrNull?.currentIndex, 0);
+    });
+
+    test('decodeError on already-finished queue is a no-op', () async {
+      final active = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1)],
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+      final finished = active.withAdvancedToNext().valueOrNull!;
+      final playbackRepo = FakePlaybackRepository(initialQueues: [finished]);
+      final audioRepo = FakeAudioPlayerRepository();
+      final useCase = HandlePlaybackErrorUseCase(playbackRepo, audioRepo);
+
+      final result = await useCase.call((
+        queueId: const QueueId('q1'),
+        error: const PlaybackFailure(
+          'stale error',
+          reason: PlaybackFailureReason.decodeError,
+        ),
+      ));
+
+      expect(result.isOk, isTrue);
+      expect(result.valueOrNull?.currentIndex, -1);
+      expect(audioRepo.isResumed, isFalse);
+      expect(audioRepo.syncedQueue, isNull);
     });
 
     test('engineError is returned as-is, without touching the queue', () async {
@@ -92,6 +157,7 @@ void main() {
 
       expect(result.when(ok: (_) => null, err: (e) => e), error);
       expect(audioRepo.loadedSong, isNull);
+      expect(audioRepo.syncedQueue, isNull);
 
       final unchanged = await playbackRepo.getQueue(const QueueId('q1'));
       expect(unchanged.valueOrNull?.currentIndex, 0);

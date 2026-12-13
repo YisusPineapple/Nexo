@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:just_audio/just_audio.dart' as ja;
 
@@ -25,7 +26,21 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
     try {
       await _handler.loadDirectly(song, startAt: startAt);
       return const Ok(null);
+    } on PlaybackFailure catch (e) {
+      return Err(e);
     } on ja.PlayerException catch (e) {
+      return Err(PlaybackFailure(
+        'Could not load "${song.filePath}": ${e.message}',
+        reason: PlaybackFailureReason.decodeError,
+        cause: e,
+      ));
+    } on FileSystemException catch (e) {
+      return Err(PlaybackFailure(
+        'Could not load "${song.filePath}": ${e.message}',
+        reason: PlaybackFailureReason.decodeError,
+        cause: e,
+      ));
+    } on FormatException catch (e) {
       return Err(PlaybackFailure(
         'Could not load "${song.filePath}": ${e.message}',
         reason: PlaybackFailureReason.decodeError,
@@ -146,8 +161,47 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
     try {
       await _handler.syncQueue(songs, currentIndex, repeatMode);
       return const Ok(null);
+    } on PlaybackFailure catch (e) {
+      return Err(e);
+    } on ja.PlayerException catch (e) {
+      final song = (currentIndex >= 0 && currentIndex < songs.length)
+          ? songs[currentIndex]
+          : null;
+      return Err(PlaybackFailure(
+        'Could not decode "${song?.filePath ?? 'queue track'}": ${e.message}',
+        reason: PlaybackFailureReason.decodeError,
+        cause: e,
+      ));
+    } on FileSystemException catch (e) {
+      final song = (currentIndex >= 0 && currentIndex < songs.length)
+          ? songs[currentIndex]
+          : null;
+      return Err(PlaybackFailure(
+        'Could not load "${song?.filePath ?? 'queue track'}": ${e.message}',
+        reason: PlaybackFailureReason.decodeError,
+        cause: e,
+      ));
+    } on FormatException catch (e) {
+      final song = (currentIndex >= 0 && currentIndex < songs.length)
+          ? songs[currentIndex]
+          : null;
+      return Err(PlaybackFailure(
+        'Could not decode "${song?.filePath ?? 'queue track'}": ${e.message}',
+        reason: PlaybackFailureReason.decodeError,
+        cause: e,
+      ));
+    } on ja.PlayerInterruptedException catch (e) {
+      return Err(PlaybackFailure(
+        'Syncing queue playback was interrupted.',
+        reason: PlaybackFailureReason.engineError,
+        cause: e,
+      ));
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to sync queue to OS.', cause: e));
+      return Err(PlaybackFailure(
+        'Failed to sync queue to OS.',
+        reason: PlaybackFailureReason.engineError,
+        cause: e,
+      ));
     }
   }
 
@@ -189,6 +243,8 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
   Stream<void> get completedStream => _handler.completedStream;
   @override
   Stream<Duration?> get sleepTimerStream => _handler.sleepTimerStream;
+  @override
+  Stream<PlaybackFailure> get errorStream => _handler.errorStream;
 
   Future<void> dispose() async {
     await _handler.stop();

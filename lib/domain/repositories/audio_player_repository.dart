@@ -35,4 +35,5 @@ abstract interface class AudioPlayerRepository {
   Stream<bool> get playingStream;
   Stream<void> get completedStream;
   Stream<Duration?> get sleepTimerStream;
+  Stream<PlaybackFailure> get errorStream;
 }

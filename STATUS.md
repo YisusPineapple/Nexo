@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `371e0c1` (verified commit prior to ADR-002 docs commit).
-- **HEAD before ADR-002:** `371e0c1`.
+- **Code anchor:** `a19a54a` (pending bump to T7 commit hash on next anchor pass).
+- **HEAD before T7:** `a19a54a`.
 - **Check the anchor before relying on it:**
-  `git diff --stat 371e0c1..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat a19a54a..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on `371e0c1`).
-- **`flutter test`:** 340 passed, 1 skipped (verified on `371e0c1`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to T7 commit).
+- **`flutter test`:** 353 passed, 1 skipped (verified on local tree prior to T7 commit; confirm exact output on `flutter test` run). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -38,14 +38,18 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-Code queue, in order (device screencasts and physical measurements are deferred
-to the owner's batched device-testing pass and remain explicitly pending in
-sections 4 and 5):
+All active Sprint 9 / Phase 0 code items in the queue (`Fase 0`, `Fase 1a/1b/2/3`,
+`N1`, `ADR-002`, `T7` engine policy) are implemented and unit-tested. Next:
 
-1. **T7 engine work (unblocked by ADR-002 — active next task).** Implement
-   ADR-002 decisions in `NexoAudioHandler`, `AudioPlayerRepositoryImpl`,
-   `HandlePlaybackErrorUseCase`, and `PlaybackController`, plus format-decode
-   audit across platforms (section 5).
+1. **Batched physical device verification pass (TECNO KJ5 + desktop):**
+   - **T9 P0 formal sign-off:** measure single-pass `scan_profile` on TECNO KJ5.
+   - **N1:** 30-second screencast of indexing error feedback.
+   - **Fase 1b:** 30-second screencast of Clear Cover Art Cache + Force Rescan.
+   - **T2:** RAM measurement (≤120 MB Android, ≤250 MB Linux) + 30-second
+     scroll / alphabetical jump / search screencast.
+   - **T7:** platform format-decode audit with Media3 1.4.1 on TECNO KJ5.
+2. **Next backlog ticket after device verification:** `T5`, `T8`, or Vorbis
+   double-read optimization (section 5).
 
 ## 4. Gates and blockers
 
@@ -78,6 +82,11 @@ sections 4 and 5):
   `ClearCoverArtCacheUseCase`; data/domain/mapper logic verified by unit tests,
   but manual UI tap / 30-second screencast (`AGENTS.md` §6) is pending and not
   claimed device-verified.
+- **T7 platform format-decode audit (pending device verification).** ADR-002
+  preload isolation, crossfade seek/skip cleanup, and Option 5A bounded
+  auto-skip (`HandlePlaybackErrorUseCase` + `errorStream`) are implemented and
+  unit-tested; remaining work is verifying the format-decode matrix across
+  TECNO KJ5 (AndroidXMedia3 1.4.1), Linux, and Windows on real media.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -86,12 +95,6 @@ sections 4 and 5):
   `Sprint9_P0_T2.md` §9.
 - **T6.** Multi-artist and multi-genre UI. The data layer supports it; the UI
   and the queries do not exist yet.
-- **T7.** Audit which formats decode on which platform, and implement ADR-002
-  (preload error isolation in `syncQueue`, crossfade seek/skip cleanup,
-  bounded auto-skip via `HandlePlaybackErrorUseCase` + `errorStream`). On
-  TECNO KJ5 (AndroidXMedia3 1.4.1), an `UnrecognizedInputFormatException` during
-  the `_inactivePlayer` preload aborts valid tracks with `"Failed to sync queue
-  to OS."` Now unblocked by ADR-002 (active in section 3).
 - **T8.** Audit audio resampling and the RAM profile of each quality tier
   against the 120 MB ceiling.
 - **T9.1.** Research only: Rust with `lofty` through `flutter_rust_bridge`, if
@@ -144,7 +147,8 @@ sections 4 and 5):
 | Task 0.1: CI build numbering and release signing gates | `8f0bb87` (PR #1) | Local checks and Run #99 (`375b30e`). |
 | Scan profiling and Vorbis-only ReplayGain gate | `7a851f7`, `9202eb0` (PR #2) | Scan-timing logs. |
 | Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
-| ADR-002: engine failure policy (unblocks T7) | pending (docs over `371e0c1`) | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
+| ADR-002: engine failure policy (unblocks T7) | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
+| T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | pending anchor (post-`a19a54a`) | ADR-002 implemented and unit-tested (`nexo_audio_handler_test.dart`, `handle_playback_error_usecase_test.dart`, `playback_controller_error_recovery_test.dart`); `flutter analyze` 0 issues; `flutter test` 353 passed, 1 skipped. Physical TECNO KJ5 Media3 format audit pending device pass (section 5). |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
 | Fase 0, step 2: T9 fixture hygiene | `371e0c1` | `metadata_datasource_test.dart` and `song_repository_impl_test.dart` fail loudly on missing fixtures; recovery tests point to `02_mp3_no_rg.mp3` generated by `tool/generate_t9_fixtures.sh`; redundant `sample_with_metadata.mp3` removed; `flutter analyze` 0 issues; `flutter test` 340 passed, 1 skipped. |

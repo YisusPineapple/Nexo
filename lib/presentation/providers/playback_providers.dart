@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/error/failures.dart';
+import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
+import '../../domain/usecases/handle_playback_error_usecase.dart';
 import '../../domain/usecases/multi_queue_usecases.dart';
 import '../../domain/usecases/play_queue_usecase.dart';
 import '../../domain/usecases/reorder_queue_usecase.dart';
@@ -37,17 +41,24 @@ final sleepTimerProvider = StreamProvider<Duration?>((ref) {
   return ref.watch(audioPlayerRepositoryProvider).sleepTimerStream;
 });
 
+/// Surfaces terminal/unrecoverable [PlaybackFailure]s (engine errors,
+/// RepeatMode.one decode errors, or tripped consecutive-decode circuit
+/// breakers) to Presentation. Cleared when healthy playback resumes or a new
+/// playback action starts.
+final playbackErrorProvider = StateProvider<PlaybackFailure?>((ref) => null);
+
 final playbackControllerProvider =
     AsyncNotifierProvider<PlaybackController, PlaybackQueue?>(
   PlaybackController.new,
 );
 
 class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
-  // Serializes BOTH onQueueAdvanced and onQueueEnded through one FIFO
-  // queue: rapid skips can no longer read stale state and overwrite
-  // each other, and an `advanced` event enqueued before `ended` can
-  // never commit after the finished state (F1).
+  static const int maxConsecutiveDecodeErrors = 5;
+
+  // Serializes onQueueAdvanced, onQueueEnded, and ADR-002 error recovery
+  // through one FIFO queue (ADR-001 §10.1, ADR-002 Decision 5).
   final _advanceQueue = SerializedTaskQueue();
+  int _consecutiveDecodeErrors = 0;
 
   @override
   Future<PlaybackQueue?> build() async {
@@ -59,9 +70,6 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     final queue = result.valueOrNull;
 
     final handler = ref.read(audioHandlerProvider);
-    // F1/§10.1: both engine callbacks share the serializer and carry
-    // the finished-queue guards. See PlaybackQueueCallbacks for the
-    // full contract and its regression tests.
     final queueCallbacks = PlaybackQueueCallbacks(
       readQueue: () => state.valueOrNull,
       writeQueue: (newQueue) {
@@ -75,6 +83,23 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     handler.onQueueAdvanced = queueCallbacks.onAdvanced;
     handler.onQueueEnded = queueCallbacks.onEnded;
 
+    final errorSub =
+        ref.read(audioPlayerRepositoryProvider).errorStream.listen((failure) {
+      unawaited(_handleEngineError(failure));
+    });
+    ref.onDispose(() => unawaited(errorSub.cancel()));
+
+    final playingSub = ref
+        .read(audioPlayerRepositoryProvider)
+        .playingStream
+        .listen((isPlaying) {
+      if (isPlaying) {
+        _consecutiveDecodeErrors = 0;
+        ref.read(playbackErrorProvider.notifier).state = null;
+      }
+    });
+    ref.onDispose(() => unawaited(playingSub.cancel()));
+
     ref.listen(
       StreamProvider(
           (ref) => ref.watch(audioPlayerRepositoryProvider).completedStream),
@@ -84,7 +109,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
           if (currentSong != null) {
             final logUseCase =
                 LogSongPlayUseCase(ref.read(userMetricsRepositoryProvider));
-            logUseCase.call(currentSong.id);
+            unawaited(logUseCase.call(currentSong.id));
             ref.invalidate(forYouControllerProvider);
           }
         }
@@ -128,6 +153,126 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     return queue;
   }
 
+  Future<void> _handleEngineError(PlaybackFailure failure) {
+    return _advanceQueue.enqueue(() async {
+      final currentQueue = state.valueOrNull;
+      if (currentQueue == null || currentQueue.currentIndex < 0) {
+        return;
+      }
+
+      if (failure.reason != PlaybackFailureReason.decodeError) {
+        _consecutiveDecodeErrors = 0;
+        await ref.read(audioPlayerRepositoryProvider).stop();
+        ref.read(playbackErrorProvider.notifier).state = failure;
+        CrashLogger.logEvent(
+          'playback.error',
+          'Terminal engineError; stopped playback',
+        );
+        return;
+      }
+
+      if (currentQueue.repeatMode == RepeatMode.one) {
+        _consecutiveDecodeErrors = 0;
+        await ref.read(audioPlayerRepositoryProvider).stop();
+        ref.read(playbackErrorProvider.notifier).state = failure;
+        CrashLogger.logEvent(
+          'playback.error',
+          'DecodeError under RepeatMode.one; stopped without looping',
+        );
+        return;
+      }
+
+      final budget = math.min(
+        maxConsecutiveDecodeErrors,
+        currentQueue.songs.length,
+      );
+      _consecutiveDecodeErrors++;
+      if (_consecutiveDecodeErrors > budget) {
+        _consecutiveDecodeErrors = 0;
+        await ref.read(audioPlayerRepositoryProvider).stop();
+        ref.read(playbackErrorProvider.notifier).state = failure;
+        CrashLogger.logEvent(
+          'playback.error',
+          'DecodeError circuit breaker tripped after $budget failures',
+        );
+        return;
+      }
+
+      final useCase = HandlePlaybackErrorUseCase(
+        ref.read(playbackRepositoryProvider),
+        ref.read(audioPlayerRepositoryProvider),
+      );
+
+      var activeQueue = currentQueue;
+      while (true) {
+        final result = await useCase.call((
+          queueId: activeQueue.id,
+          error: failure,
+        ));
+
+        final shouldStop = await result.when(
+          ok: (newQueue) async {
+            if (newQueue != null) {
+              state = AsyncData(newQueue);
+              if (newQueue.currentSong == null) {
+                _consecutiveDecodeErrors = 0;
+                ref.read(playbackErrorProvider.notifier).state = failure;
+              }
+            }
+            return true;
+          },
+          err: (err) async {
+            if (err is PlaybackFailure &&
+                err.reason == PlaybackFailureReason.decodeError) {
+              final persisted = await ref
+                  .read(playbackRepositoryProvider)
+                  .getQueue(activeQueue.id);
+              if (persisted.isOk && persisted.valueOrNull != null) {
+                activeQueue = persisted.valueOrNull!;
+                state = AsyncData(activeQueue);
+              }
+              _consecutiveDecodeErrors++;
+              if (_consecutiveDecodeErrors <= budget &&
+                  activeQueue.currentIndex >= 0 &&
+                  activeQueue.repeatMode != RepeatMode.one) {
+                return false;
+              }
+              _consecutiveDecodeErrors = 0;
+              await ref.read(audioPlayerRepositoryProvider).stop();
+              ref.read(playbackErrorProvider.notifier).state = err;
+              CrashLogger.logEvent(
+                'playback.error',
+                'DecodeError circuit breaker tripped during recovery '
+                    '(budget=$budget)',
+              );
+              return true;
+            }
+
+            _consecutiveDecodeErrors = 0;
+            await ref.read(audioPlayerRepositoryProvider).stop();
+            if (err is PlaybackFailure) {
+              ref.read(playbackErrorProvider.notifier).state = err;
+            }
+            CrashLogger.logEvent(
+              'playback.error',
+              'Playback error recovery failed (${err.runtimeType})',
+            );
+            return true;
+          },
+        );
+
+        if (shouldStop) {
+          break;
+        }
+      }
+    });
+  }
+
+  void _resetErrorTracking() {
+    _consecutiveDecodeErrors = 0;
+    ref.read(playbackErrorProvider.notifier).state = null;
+  }
+
   Future<void> _setQueueState(PlaybackQueue queue) async {
     state = AsyncData(queue);
     await ref.read(audioPlayerRepositoryProvider).updateQueue(
@@ -144,10 +289,16 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
     final result = await useCase.play(queueId);
     if (result.isOk) {
+      _resetErrorTracking();
       final queueResult =
           await ref.read(playbackRepositoryProvider).getQueue(queueId);
       if (queueResult.isOk) {
         await _setQueueState(queueResult.valueOrNull!);
+      }
+    } else {
+      final err = result.when(ok: (_) => null, err: (e) => e);
+      if (err is PlaybackFailure) {
+        ref.read(playbackErrorProvider.notifier).state = err;
       }
     }
   }
@@ -159,6 +310,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     required QueueSource source,
     bool openAsNewTab = false,
   }) async {
+    _resetErrorTracking();
     final queueId = QueueId(queueIdStr);
     final queueResult = PlaybackQueue.create(
       id: queueId,
@@ -182,7 +334,6 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       return result.when(ok: (_) => null, err: (e) => e.message);
     }
 
-    // FIX: Read effective queue ID from active session to handle overwrite properly
     final sessionResult =
         await ref.read(playbackRepositoryProvider).getLastSession();
     final effectiveQueueId =
@@ -200,6 +351,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
     final result = await useCase.call(id);
     if (result.isOk) {
+      _resetErrorTracking();
       state = AsyncData(result.valueOrNull!);
       ref.invalidate(queueManagerControllerProvider);
     }
@@ -218,6 +370,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     if (result.isOk) {
       final newActiveQueue = result.valueOrNull;
       if (currentQueue?.id == id) {
+        _resetErrorTracking();
         state = AsyncData(newActiveQueue);
       }
       ref.invalidate(queueManagerControllerProvider);
@@ -281,6 +434,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     if (currentQueue == null) {
       return;
     }
+    _resetErrorTracking();
     final updated = currentQueue.withCurrentIndex(index);
     if (updated.isOk) {
       await ref
@@ -348,6 +502,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   }
 
   Future<void> stop() async {
+    _resetErrorTracking();
     await ref.read(audioPlayerRepositoryProvider).stop();
     state = const AsyncData(null);
   }

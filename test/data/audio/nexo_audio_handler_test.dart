@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as ja;
+import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/data/audio/audio_player_repository_impl.dart';
 import 'package:nexo/data/audio/nexo_audio_handler.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
@@ -31,6 +32,9 @@ final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
   final Duration _bufferedPosition = Duration.zero;
   double _speed = 1.0;
   Duration? _duration;
+
+  final Set<String> failPaths = <String>{};
+  Object Function(String path)? failureFactory;
 
   final List<double> volumes = <double>[];
   int playCount = 0;
@@ -97,11 +101,25 @@ final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
     }
   }
 
+  void emitStreamError(Object error) {
+    if (!_playbackEventController.isClosed) {
+      _playbackEventController.addError(error);
+    }
+  }
+
   @override
   Future<Duration?> setFilePath(
     String filePath, {
     Duration? initialPosition,
   }) async {
+    if (failPaths.contains(filePath)) {
+      _processingState = ja.ProcessingState.idle;
+      throw failureFactory?.call(filePath) ??
+          PlaybackFailure(
+            'UnrecognizedInputFormatException for $filePath',
+            reason: PlaybackFailureReason.decodeError,
+          );
+    }
     loadedFilePath = filePath;
     _position = initialPosition ?? Duration.zero;
     _duration = const Duration(seconds: 20);
@@ -215,7 +233,6 @@ void main() {
       expect(playerB.playing, isFalse);
       expect(handler.mediaItem.value, isNull);
 
-      // §10.4 + §10.7: finished state remains latched; play/skip are no-ops.
       await handler.play();
       await handler.advanceToNext();
       await handler.advanceToPrevious();
@@ -296,17 +313,14 @@ void main() {
       await handler.syncQueue(songs, 1, RepeatMode.all);
       await handler.play();
 
-      // Trigger crossfade with 120 ms remaining on the 20 s track.
       playerA.emitPosition(const Duration(milliseconds: 19880));
       await pumpEventQueue();
       expect(playerB.playCount, 1, reason: 'Crossfade must have started.');
 
       playerA.stopCount = 0;
 
-      // User switches repeat mode to off while crossfade is in flight.
       await handler.syncQueue(songs, 1, RepeatMode.off);
 
-      // Allow the 120 ms crossfade duration to elapse if not aborted.
       await Future<void>.delayed(const Duration(milliseconds: 220));
 
       expect(endedCalls, 0);
@@ -380,13 +394,186 @@ void main() {
       await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
       await handler.play();
 
-      // playerA is active; completion from inactive playerB must be ignored.
       playerB.emitProcessingState(ja.ProcessingState.completed);
       await pumpEventQueue();
 
       expect(endedCalls, 0);
       expect(advancedIndices, isEmpty);
       expect(playerA.playing, isTrue);
+    });
+  });
+
+  group('NexoAudioHandler — ADR-002 / T7 failure isolation & crossfade rules',
+      () {
+    late _FakeAudioPlayerPort playerA;
+    late _FakeAudioPlayerPort playerB;
+    late NexoAudioHandler handler;
+
+    setUp(() {
+      playerA = _FakeAudioPlayerPort();
+      playerB = _FakeAudioPlayerPort();
+      handler = NexoAudioHandler.forTest(
+        playerA: playerA,
+        playerB: playerB,
+      );
+      handler.init();
+    });
+
+    tearDown(() async {
+      await handler.dispose();
+    });
+
+    test(
+        'Decision 1: syncQueue isolates failed preload on _inactivePlayer '
+        'without aborting valid active track or emitting errorStream',
+        () async {
+      playerB.failPaths.add('/music/2.mp3');
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [_song(1), _song(2)],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+      await pumpEventQueue();
+
+      expect(result.isOk, isTrue);
+      expect(playerA.loadedFilePath, '/music/1.mp3');
+      expect(playerA.processingState, ja.ProcessingState.ready);
+      expect(playerB.processingState, ja.ProcessingState.idle);
+      expect(errors, isEmpty);
+    });
+
+    test(
+        'Decision 1: updateQueue still fails with PlaybackFailure when '
+        'active track itself fails to decode', () async {
+      playerA.failPaths.add('/music/1.mp3');
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [_song(1), _song(2)],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+
+      expect(result.isErr, isTrue);
+      final failure = result.when(ok: (_) => null, err: (e) => e);
+      expect(failure, isA<PlaybackFailure>());
+      expect(
+        (failure as PlaybackFailure).reason,
+        PlaybackFailureReason.decodeError,
+      );
+    });
+
+    test(
+        'Decision 1 + Decision 5: advanceToNext into failed-preload idle slot '
+        'attempts on-demand load and emits decodeError on errorStream',
+        () async {
+      playerB.failPaths.add('/music/2.mp3');
+      final errors = <PlaybackFailure>[];
+      final advanced = <int>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+      handler.onQueueAdvanced = advanced.add;
+
+      await handler
+          .syncQueue([_song(1), _song(2), _song(3)], 0, RepeatMode.off);
+      await handler.play();
+
+      await handler.advanceToNext();
+      await pumpEventQueue();
+
+      expect(advanced, [1]);
+      expect(errors, hasLength(1));
+      expect(errors.single.reason, PlaybackFailureReason.decodeError);
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+    });
+
+    test(
+        'Decision 5: active player stream error emits onto errorStream while '
+        'active and is ignored when ended', () async {
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      await handler.syncQueue([_song(1)], 0, RepeatMode.off);
+      await handler.play();
+
+      playerA.emitStreamError(const FormatException('corrupt audio frame'));
+      await pumpEventQueue();
+
+      expect(errors, hasLength(1));
+      expect(errors.single.reason, PlaybackFailureReason.decodeError);
+
+      await handler.stop();
+      playerA.emitStreamError(const FormatException('late error after stop'));
+      await pumpEventQueue();
+
+      expect(errors, hasLength(1));
+    });
+
+    test(
+        'Decision 4: seek during active crossfade stops inactive player so it '
+        'never plays silently, seeks active, and re-preloads', () async {
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerB.playing, isTrue);
+
+      playerB.stopCount = 0;
+
+      await handler.seek(const Duration(seconds: 5));
+
+      expect(playerB.stopCount, greaterThanOrEqualTo(1));
+      expect(playerB.playing, isFalse);
+      expect(playerB.position, Duration.zero);
+      expect(playerB.volumes.last, 0.0);
+      expect(playerA.position, const Duration(seconds: 5));
+      expect(playerA.volumes.last, 1.0);
+    });
+
+    test(
+        'Decision 4: advanceToNext during active crossfade stops outgoing '
+        'player and starts target track from zero', () async {
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue(
+        [_song(1), _song(2), _song(3)],
+        0,
+        RepeatMode.off,
+      );
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerB.playing, isTrue);
+
+      await handler.advanceToNext();
+
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isTrue);
+      expect(playerB.position, Duration.zero);
+      expect(playerB.volumes.last, 1.0);
+      expect(playerA.loadedFilePath, '/music/3.mp3');
+      expect(playerA.volumes.last, 0.0);
     });
   });
 }
