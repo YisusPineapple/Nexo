@@ -1,5 +1,6 @@
 package io.github.yisus.nexo
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,6 +19,8 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val DIAGNOSTICS_CHANNEL =
             "io.github.yisus.nexo/notification_diagnostics"
+        private const val PERF_CHANNEL =
+            "io.github.yisus.nexo/performance_metrics"
         // Must match AudioServiceConfig.androidNotificationChannelId in lib/main.dart (v7)
         // so Notification Diagnostics inspects the active channel without orphaning user settings.
         private const val AUDIO_CHANNEL_ID =
@@ -59,6 +62,39 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PERF_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getPerformanceMetrics" -> result.success(collectPerformanceMetrics())
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun collectPerformanceMetrics(): Map<String, Any?> {
+        val debugMem = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(debugMem)
+
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val sysMem = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(sysMem)
+
+        val cpuMs: Long? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            android.os.Process.getElapsedCpuTime()
+        } else {
+            null
+        }
+
+        return mapOf(
+            "totalPssKb" to debugMem.totalPss,
+            "dalvikPssKb" to debugMem.dalvikPss,
+            "nativePssKb" to debugMem.nativePss,
+            "availMemBytes" to sysMem.availMem,
+            "totalMemBytes" to sysMem.totalMem,
+            "lowMemory" to sysMem.lowMemory,
+            "processCpuTimeMs" to cpuMs,
+        )
     }
 
     private fun openAutostartSettings(): Boolean {

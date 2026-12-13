@@ -6,7 +6,10 @@ class CrashLogger {
   const CrashLogger._();
 
   static late final File _logFile;
-  static const int _maxLogSize = 2 * 1024 * 1024; // 2 MB
+  static const int _defaultMaxLogSize = 2 * 1024 * 1024; // 2 MB
+
+  @visibleForTesting
+  static int maxLogSizeBytes = _defaultMaxLogSize;
 
   static void init(String supportDirPath) {
     _logFile = File(p.join(supportDirPath, 'nexo_crash.log'));
@@ -22,11 +25,15 @@ class CrashLogger {
     };
   }
 
+  static void _rotateIfOversized() {
+    if (_logFile.existsSync() && _logFile.lengthSync() > maxLogSizeBytes) {
+      _logFile.writeAsStringSync('--- LOG ROTATED ---\n');
+    }
+  }
+
   static void _logError(String type, Object error, StackTrace? stack) {
     try {
-      if (_logFile.existsSync() && _logFile.lengthSync() > _maxLogSize) {
-        _logFile.writeAsStringSync('--- LOG ROTATED ---\n');
-      }
+      _rotateIfOversized();
 
       final timestamp = DateTime.now().toUtc().toIso8601String();
       final logEntry = '[$timestamp] [$type]\n$error\n$stack\n\n';
@@ -37,31 +44,18 @@ class CrashLogger {
     }
   }
 
-  /// Writes an informational line to the crash log. Unlike [_logError],
-  /// this never throws: a failure to log must never abort the caller, and
-  /// one caller is the schema 15 migration — throwing there would abort
-  /// the transaction and brick the app on every subsequent launch.
-  ///
-  /// Note: [_logFile] is `static late final` and is only initialized by
-  /// [init]. In the current bootstrap order `init` always runs before any
-  /// migration, but that ordering is implicit and not guaranteed by
-  /// anything in the type system. The try below wraps the [_logFile] access
-  /// itself, not only the write, so a `LateInitializationError` is
-  /// swallowed like any other failure.
-  ///
-  /// No rotation is performed here — this method is for one-off
-  /// informational events (like a migration counting dropped rows), not
-  /// for high-frequency error logging. Rotation remains the responsibility
-  /// of [_logError].
+  /// Writes an informational line to the crash log. Never throws: a failure
+  /// to log must never abort the caller (including database migrations).
   static void logEvent(String category, String message) {
     try {
+      _rotateIfOversized();
       final timestamp = DateTime.now().toUtc().toIso8601String();
       _logFile.writeAsStringSync(
         '[$timestamp] [$category] $message\n',
         mode: FileMode.append,
       );
     } catch (_) {
-      // Intentionally swallowed. See docstring.
+      // Intentionally swallowed.
     }
   }
 

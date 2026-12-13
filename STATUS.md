@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `a19a54a` (pending bump to T7 commit hash on next anchor pass).
-- **HEAD before T7:** `a19a54a`.
+- **Code anchor:** `d095e45` (pending bump to Paso A telemetry commit on next anchor pass).
+- **HEAD before Paso A:** `d095e45`.
 - **Check the anchor before relying on it:**
-  `git diff --stat a19a54a..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat d095e45..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on local tree prior to T7 test fix commit).
-- **`flutter test`:** 354 passed, 1 skipped (verified on local tree prior to T7 test fix commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to Paso A commit).
+- **`flutter test`:** 361 passed, 1 skipped (verified on local tree prior to Paso A commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -38,29 +38,23 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-All active Sprint 9 / Phase 0 code items in the queue (`Fase 0`, `Fase 1a/1b/2/3`,
-`N1`, `ADR-002`, `T7` engine policy) are implemented and unit-tested. Next:
+Active queue, in order:
 
-1. **Batched physical device verification pass (TECNO KJ5 + desktop):**
-   - **T9 P0 formal sign-off:** measure single-pass `scan_profile` on TECNO KJ5.
-   - **N1:** 30-second screencast of indexing error feedback.
-   - **Fase 1b:** 30-second screencast of Clear Cover Art Cache + Force Rescan.
-   - **T2:** RAM measurement (≤120 MB Android, ≤250 MB Linux) + 30-second
-     scroll / alphabetical jump / search screencast.
-   - **T7:** platform format-decode audit with Media3 1.4.1 on TECNO KJ5.
-2. **Next backlog ticket after device verification:** `T5`, `T8`, or Vorbis
-   double-read optimization (section 5).
+1. **Paso B (T7 codec capability gate on Android — next task).** Query
+   Android `MediaCodecList` in `MainActivity.kt` so formats without a device
+   decoder (e.g. `EAC3` / `AC4`, which advance the timeline silently on TECNO
+   KJ5) classify as `PlaybackFailureReason.decodeError` and auto-skip under
+   ADR-002 instead of playing silence.
+2. **Paso C (Incremental scan — Option C2, `schemaVersion = 18`).** Add
+   `file_modified_utc_ms` to `songs` so unchanged files skip `amr` re-parsing
+   on rescan while still detecting tag edits that preserve file size; plus
+   audit `audio_metadata_reader` 1.8.0 coverage for extended tags.
+3. **Batched physical device verification pass (TECNO KJ5 + desktop):**
+   N1 30 s screencast, Fase 1b 30 s screencast, T2 RAM (`perf_sample` PSS/RSS)
+   + 30 s scroll screencast, and T7 format matrix verification.
 
 ## 4. Gates and blockers
 
-- **T9 P0 formal sign-off: open.** Code optimization completed in Fase 2
-  (`ec2eceb`, verified on TECNO KJ5: `pasada=covers` logged
-  `amr.readAllMetadata llamadas=0`, `489.6 s` `readMetadata` for 1,489 covers,
-  `wall_ms=366763`; `pasada=scan` logged `wall_ms=1251926`/`1311437` on 3,571
-  tracks) and followed by single-pass scan unification (`bcb31af`, eliminating
-  the second `pasada=covers` file-open pass). Formal sign-off and
-  post-single-pass `scan_profile` measurement on TECNO KJ5 pending next device
-  run.
 - **Release publication (`v*`): not verified.** CI artifacts are not a hosted
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7) and verify the published release.
@@ -75,18 +69,21 @@ All active Sprint 9 / Phase 0 code items in the queue (`Fase 0`, `Fase 1a/1b/2/3
   screencast (`AGENTS.md` §6, §10) is recorded.
 - **T2 device verification.** Carried over from T2. Measure RAM during
   continuous scroll: at most 120 MB on Android, at most 250 MB on a Linux
-  release build. Record a 30-second screencast of scroll, alphabetical jump
+  release build (`PerformanceMonitor` now logs `pss_mb` / `rss_mb` into
+  `nexo_crash.log`). Record a 30-second screencast of scroll, alphabetical jump
   and search. Pending since T2 (`docs/sprints/Sprint9_P0_T2.md` §8).
 - **Clear Cover Art Cache UI verification (Fase 1b).** Wired
   `settings_screen.dart` through `SettingsController.clearCoverArtCache()` and
   `ClearCoverArtCacheUseCase`; data/domain/mapper logic verified by unit tests,
   but manual UI tap / 30-second screencast (`AGENTS.md` §6) is pending and not
   claimed device-verified.
-- **T7 platform format-decode audit (pending device verification).** ADR-002
-  preload isolation, crossfade seek/skip cleanup, and Option 5A bounded
-  auto-skip (`HandlePlaybackErrorUseCase` + `errorStream`) are implemented and
-  unit-tested; remaining work is verifying the format-decode matrix across
-  TECNO KJ5 (AndroidXMedia3 1.4.1), Linux, and Windows on real media.
+- **T7 platform format-decode audit (in progress).** TECNO KJ5 (`d095e45`)
+  verified `[audio.preload]` isolation and auto-skip on `format=aiff`
+  (`PlayerException`), and uncovered silent timeline playback on `EAC3` (no
+  software Dolby decoder in AndroidXMedia3 without FFmpeg extension). Paso B
+  adds Android `MediaCodecList` checking so unsupported Dolby codecs trigger
+  `decodeError` auto-skip; full format matrix across Android/Linux/Windows
+  remains pending final verification.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -95,17 +92,21 @@ All active Sprint 9 / Phase 0 code items in the queue (`Fase 0`, `Fase 1a/1b/2/3
   `Sprint9_P0_T2.md` §9.
 - **T6.** Multi-artist and multi-genre UI. The data layer supports it; the UI
   and the queries do not exist yet.
+- **Extended audio tags & lyrics formats.** Expand `MetadataDatasource` /
+  `Songs` / `LyricsRepositoryImpl` beyond basic tags (`albumArtist`,
+  `trackTotal`, `discTotal`, `ISRC`, `label`, `copyright`, `composer`,
+  `explicit`, `UPC`, `comment`, embedded tag lyrics, `.elrc`/`.srlc`) after
+  auditing `audio_metadata_reader` 1.8.0 support.
 - **T8.** Audit audio resampling and the RAM profile of each quality tier
   against the 120 MB ceiling.
 - **T9.1.** Research only: Rust with `lofty` through `flutter_rust_bridge`, if
   a measured benefit justifies the ABI, maintenance and distribution costs. Not
   a decision.
 - **Double Vorbis/FLAC metadata read in `pasada=scan` (measured finding).**
-  TECNO KJ5 `scan_profile` on `ec2eceb` showed `amr.readAllMetadata`
-  consuming 1,607–1,721 s (~47% of `amr` worker CPU time) across 2,475
-  Vorbis/FLAC files due to opening each file twice (`readMetadata` +
-  `readAllMetadata`). Single-pass (`bcb31af`) removes the separate
-  `pasada=covers` pass; halving the remaining Vorbis/FLAC scan time is a
+  TECNO KJ5 `scan_profile` on `d095e45` showed `amr.readAllMetadata`
+  consuming `1,449.7 s` (`2,468` Vorbis/FLAC files) alongside `amr.readMetadata`
+  (`1,746.2 s`). Paso C (incremental scan) eliminates re-parsing unchanged
+  files on rescans; halving initial cold Vorbis/FLAC scan time remains a
   separate follow-up.
 - **Audio engine refactor (`NexoAudioHandler`).** Crossfade state is spread over
   `_isPlayerAActive`, `_isTransitioning`, `_isSkipping` and the pseudo-state
@@ -148,20 +149,21 @@ All active Sprint 9 / Phase 0 code items in the queue (`Fase 0`, `Fase 1a/1b/2/3
 | Scan profiling and Vorbis-only ReplayGain gate | `7a851f7`, `9202eb0` (PR #2) | Scan-timing logs. |
 | Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
 | ADR-002: engine failure policy (unblocks T7) | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
-| T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | pending anchor (post-`a19a54a`) | ADR-002 implemented and unit-tested (`nexo_audio_handler_test.dart`, `handle_playback_error_usecase_test.dart`, `playback_controller_error_recovery_test.dart`); `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped. Physical TECNO KJ5 Media3 format audit pending device pass (section 5). |
+| T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). Format audit continues in section 5. |
+| Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | pending anchor (post-`d095e45`) | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling paused in background), 2 MB rotation in `CrashLogger.logEvent`; `flutter analyze` 0 issues; `flutter test` 361 passed, 1 skipped. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
 | Fase 0, step 2: T9 fixture hygiene | `371e0c1` | `metadata_datasource_test.dart` and `song_repository_impl_test.dart` fail loudly on missing fixtures; recovery tests point to `02_mp3_no_rg.mp3` generated by `tool/generate_t9_fixtures.sh`; redundant `sample_with_metadata.mp3` removed; `flutter analyze` 0 issues; `flutter test` 340 passed, 1 skipped. |
 | Fase 1a: keep failed cover writes retryable and write cover cache atomically | `94e5405` | Red before fix (`song_repository_cover_retry_test.dart`, `metadata_datasource_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 314 passed, 1 skipped. |
 | Fase 1b: selective scanner upsert and `ClearCoverArtCacheUseCase` | `132daa2` | Red before fix (`song_repository_selective_upsert_test.dart`). After fix: `flutter analyze` 0 issues; `flutter test` 324 passed, 1 skipped. Settings UI tap/screencast pending (section 5). |
 | Fase 2: decouple readReplayGain from cover extraction pass | `ec2eceb` | `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped; CI Run #133. TECNO KJ5 confirmed `amr.readAllMetadata llamadas=0` in `pasada=covers` (`489.6 s` `readMetadata` for 1,489 covers, `wall_ms=366763`; `pasada=scan` `wall_ms=1251926`/`1311437` on 3,571 songs). |
-| Fase 3: unify metadata and cover extraction into single-pass scan | `bcb31af` | `flutter analyze` 0 issues; `flutter test` 331 passed, 1 skipped. Single-pass tests (`song_repository_selective_upsert_test.dart`, `song_repository_cover_retry_test.dart`, `song_repository_cover_replaygain_skip_test.dart`, `song_repository_impl_test.dart`, `song_mapper_test.dart`). TECNO KJ5 `scan_profile` single-pass run pending device measurement (section 4). |
+| Fase 3 + T9 P0 sign-off: single-pass scan | `bcb31af`, verified on TECNO KJ5 (`d095e45`) | TECNO KJ5 (`3,563` songs, `3,548` covers): `wall_ms=1,260,263` (~21.00 min, 4 workers), `cacheCoverArt=32.3 s`, `flushBatch=12.7 s` (`72` batches), zero `pasada=covers`. Closes T9 P0 formal sign-off gate. |
 | CI Windows `unzip` setup fix | `74739f7`, verified at `c2fa4ae` | GitHub Actions green across Quality gate, Android APK, Linux, and Windows EXE. |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
 | T2.1: batched cover writes | `2744227` | T2.1 benchmark, section 5.4 (recorded in `docs/sprints/Sprint9_P0_T2.md` §11): re-emisiones 14,000 to 280; wall clock 21.97 s to 1.65 s. |
 | T3: SHA-256 cover cache key | version `+89`, 2026-09-17 | Linux dev box: 1,408 unique covers, zero duplicates across a restart. |
-| T9: Android metadata reader fix (fix shipped) | `201bc3e` to `2809360` | TECNO KJ5 cover pass: 3,517 of 3,533. Formal sign-off open (section 4). |
+| T9: Android metadata reader fix (fix shipped) | `201bc3e` to `2809360` | TECNO KJ5 cover pass: 3,517 of 3,533; superseded by single-pass sign-off above. |
 | MiniPlayer repaint | none | Resolved by the `RepaintBoundary` in `home_shell.dart`. |
 
 ## 7. Sprint 9 closure criteria

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'core/utils/crash_logger.dart';
+import 'core/utils/performance_monitor.dart';
 import 'data/audio/nexo_audio_handler.dart';
 import 'data/local/app_database.dart';
 import 'data/repositories/app_preferences_repository_impl.dart';
@@ -57,30 +58,13 @@ Future<void> main() async {
     final initialPrefs = prefsResult.valueOrNull ?? AppPreferences.defaults;
 
     // T3 Phase B: purge the legacy cover art cache after the schema 16 → 17
-    // migration has landed. This is filesystem work deliberately kept OUT of
-    // the Drift migration (SQL transactions don't cover the filesystem — see
-    // the `if (from < 17)` block in `app_database.dart`). One-shot via a
-    // marker file: running it on every boot would delete covers that a scan
-    // has legitimately regenerated, leaving the DB pointing at missing
-    // files. Best-effort: never aborts the app.
+    // migration has landed.
     await _purgeLegacyCoverCacheOnce(
       coverArtDir: coverArtDir,
       supportDir: supportDir.path,
     );
 
-    // T9: one-shot recovery of fallback metadata rows (see
-    // ARCHITECTURE.md §2.6). Deliberately NOT awaited: a full pass
-    // re-spawns the same isolate workers as a normal scan and can take
-    // minutes on a large library. Awaiting here would delay `runApp`
-    // past the platform ANR budget (AGENTS.md §1).
-    //
-    // The instances built here are DISTINCT from the ones Riverpod will
-    // build later via `songRepositoryProvider`. That means `_isScanning`
-    // is not shared between the two — see ARCHITECTURE.md §2.6 for the
-    // documented (benign) consequence: a concurrent Settings → "Force
-    // Library Rescan" during the recovery window can spawn redundant
-    // isolates. SQLite WAL serializes the writes; worst case is wasted
-    // work, not corruption.
+    // T9: one-shot recovery of fallback metadata rows (ARCHITECTURE.md §2.6).
     final libraryFolderRepo = LibraryFolderRepositoryImpl(database);
     final songRepo = SongRepositoryImpl(
       database,
@@ -97,6 +81,8 @@ Future<void> main() async {
     } else {
       PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
     }
+
+    PerformanceMonitor.start();
 
     final NexoAudioHandler audioHandler;
     if (Platform.isAndroid || Platform.isIOS) {
@@ -152,21 +138,6 @@ Future<void> main() async {
   }
 }
 
-/// One-shot wrapper around [SongRepository.refreshFallbackMetadata].
-///
-/// T9: a metadata read that failed on a previous version left song rows
-/// with placeholder values (artist `'Unknown Artist'`, null album). The
-/// marker file ensures we run this pass exactly once per install — the
-/// normal scan path will eventually pick up any residual cases, and
-/// re-running on every boot would cost a full isolate round-trip for
-/// zero new data on libraries that are already clean.
-///
-/// The marker is written ONLY when the pass returns `Ok`. If the pass
-/// returns `Err` — in practice the only realistic cause is a concurrent
-/// scan holding `_isScanning` — nothing is written, so the next launch
-/// retries. This is the same contract as [_purgeLegacyCoverCacheOnce],
-/// deliberately: a one-shot filesystem side effect whose correctness
-/// depends on it actually having run.
 Future<void> _recoverT9MetadataOnce({
   required SongRepository songRepository,
   required String supportDir,
@@ -174,7 +145,9 @@ Future<void> _recoverT9MetadataOnce({
   final marker = File(p.join(supportDir, 'metadata_recovery.t9.done'));
 
   try {
-    if (await marker.exists()) return;
+    if (await marker.exists()) {
+      return;
+    }
   } catch (e) {
     CrashLogger.logEvent(
       'metadata_recovery.marker_stat_failed',
@@ -205,19 +178,6 @@ Future<void> _recoverT9MetadataOnce({
   }
 }
 
-/// One-shot wrapper around [_purgeCoverArtCache].
-///
-/// The schema 16 → 17 migration nulls every `cover_art_path` in the DB, so
-/// only the FIRST boot after that migration actually needs the on-disk
-/// cache wiped — subsequent boots must NOT re-purge, because by then a
-/// scan may have legitimately regenerated SHA-256-keyed covers whose
-/// paths the DB is now pointing at.
-///
-/// The marker file lives beside the database, in the app support
-/// directory. It is intentionally a plain file, not a row in the DB: the
-/// purge is a filesystem concern, and adding state to [AppDatabase] would
-/// couple the persistence layer to filesystem paths (see AGENTS.md §2 on
-/// the isolation this project enforces).
 Future<void> _purgeLegacyCoverCacheOnce({
   required String coverArtDir,
   required String supportDir,
@@ -229,8 +189,6 @@ Future<void> _purgeLegacyCoverCacheOnce({
       return;
     }
   } catch (e) {
-    // If we cannot even stat the marker, fall through and attempt the
-    // purge anyway — worst case we purge a second time on next boot.
     CrashLogger.logEvent(
       'cover_cache.purge_marker_stat_failed',
       'Could not stat purge marker at ${marker.path}: $e',
@@ -251,12 +209,6 @@ Future<void> _purgeLegacyCoverCacheOnce({
   }
 }
 
-/// Best-effort delete of the cover art cache directory.
-///
-/// NEVER throws: a failure to purge the cache must never abort the app.
-/// Idempotent on a missing directory (returns without logging an error).
-/// Also mirrors what Settings → "Clear Cover Art Cache" does — same
-/// behavior, same fail-safe posture.
 Future<void> _purgeCoverArtCache(String directoryPath) async {
   try {
     final dir = Directory(directoryPath);
@@ -292,7 +244,6 @@ class NexoApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Nexo',
       debugShowCheckedModeBanner: false,
-      // FIX: Apply useSystemFont dynamically based on user preferences
       theme: AppTheme.lightTheme(useSystemFont: prefs.useSystemFont),
       darkTheme: AppTheme.darkTheme(useSystemFont: prefs.useSystemFont),
       themeMode: themeMode,
