@@ -567,6 +567,7 @@ void main() {
       expect(playerB.playing, isTrue);
 
       await handler.advanceToNext();
+      await pumpEventQueue();
 
       expect(playerA.playing, isFalse);
       expect(playerB.playing, isTrue);
