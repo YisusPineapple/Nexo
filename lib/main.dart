@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -17,6 +18,7 @@ import 'data/repositories/app_preferences_repository_impl.dart';
 import 'data/repositories/library_folder_repository_impl.dart';
 import 'data/repositories/song_repository_impl.dart';
 import 'domain/entities/app_preferences.dart';
+import 'domain/entities/audio_format.dart';
 import 'domain/repositories/song_repository.dart';
 import 'presentation/providers/app_preferences_provider.dart';
 import 'presentation/providers/repository_providers.dart';
@@ -50,21 +52,15 @@ Future<void> main() async {
 
     final database = AppDatabase(openConnection(dbFile));
 
-    // Reading prefs here forces Drift to lazily open the database and run
-    // its migration on first query. Any post-migration filesystem side
-    // effect MUST come after this point — see the T3 Phase B call below.
     final prefsRepo = AppPreferencesRepositoryImpl(database);
     final prefsResult = await prefsRepo.getPreferences();
     final initialPrefs = prefsResult.valueOrNull ?? AppPreferences.defaults;
 
-    // T3 Phase B: purge the legacy cover art cache after the schema 16 → 17
-    // migration has landed.
     await _purgeLegacyCoverCacheOnce(
       coverArtDir: coverArtDir,
       supportDir: supportDir.path,
     );
 
-    // T9: one-shot recovery of fallback metadata rows (ARCHITECTURE.md §2.6).
     final libraryFolderRepo = LibraryFolderRepositoryImpl(database);
     final songRepo = SongRepositoryImpl(
       database,
@@ -97,6 +93,9 @@ Future<void> main() async {
       );
 
       audioHandler.init();
+      if (Platform.isAndroid) {
+        await _configureAndroidAudioCapabilities(audioHandler);
+      }
     } else {
       audioHandler = NexoAudioHandler();
       audioHandler.init();
@@ -134,6 +133,40 @@ Future<void> main() async {
           ),
         ),
       ),
+    );
+  }
+}
+
+Future<void> _configureAndroidAudioCapabilities(
+  NexoAudioHandler audioHandler,
+) async {
+  const channel = MethodChannel('io.github.yisus.nexo/audio_capabilities');
+  try {
+    final raw = await channel.invokeMethod<List<Object?>>(
+      'getUnsupportedAudioFormats',
+    );
+    if (raw == null) {
+      return;
+    }
+    final unsupported = <AudioFormat>{};
+    for (final item in raw) {
+      if (item is String) {
+        for (final format in AudioFormat.values) {
+          if (format.name == item) {
+            unsupported.add(format);
+          }
+        }
+      }
+    }
+    audioHandler.setUnsupportedFormats(unsupported);
+    CrashLogger.logEvent(
+      'audio.capabilities',
+      'unsupported=${unsupported.map((f) => f.name).toList()}',
+    );
+  } catch (e) {
+    CrashLogger.logEvent(
+      'audio.capabilities_failed',
+      'Failed to query Android MediaCodecList: $e',
     );
   }
 }

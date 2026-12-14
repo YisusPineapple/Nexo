@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/app_preferences.dart';
+import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
@@ -158,6 +159,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   double _currentPitch = 1.0;
   CrossfadeConfig _config = CrossfadeConfig.disabled;
   PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
+  Set<AudioFormat> _unsupportedFormats = const {};
 
   Timer? _crossfadeTimer;
   bool _isTransitioning = false;
@@ -209,6 +211,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Stream<void> get completedStream => _completedController.stream;
   Stream<Duration?> get sleepTimerStream => _sleepTimerController.stream;
   Stream<PlaybackFailure> get errorStream => _errorController.stream;
+
+  void setUnsupportedFormats(Set<AudioFormat> formats) {
+    _unsupportedFormats = Set<AudioFormat>.unmodifiable(formats);
+  }
 
   void _fire(Future<dynamic> f) {
     f.catchError((Object e) {
@@ -419,6 +425,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       {Duration startAt = Duration.zero}) async {
     try {
       await _stopPlayerIfNeeded(p);
+
+      if (_unsupportedFormats.contains(song.format)) {
+        throw PlaybackFailure(
+          'Codec for "${song.format.name}" is not supported by this device.',
+          reason: PlaybackFailureReason.decodeError,
+        );
+      }
 
       final startTrim =
           Duration(milliseconds: song.silenceTrim.leadingSilenceMs);

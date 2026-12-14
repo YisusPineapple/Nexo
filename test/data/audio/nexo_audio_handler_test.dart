@@ -12,14 +12,18 @@ import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/value_objects/artist_id.dart';
 import 'package:nexo/domain/value_objects/song_id.dart';
 
-Song _song(int id, {Duration duration = const Duration(seconds: 20)}) {
+Song _song(
+  int id, {
+  Duration duration = const Duration(seconds: 20),
+  AudioFormat format = AudioFormat.mp3,
+}) {
   return Song.create(
     id: SongId(id),
     title: 'Title $id',
     trackArtistId: const ArtistId('artist-1'),
     duration: duration,
-    filePath: '/music/$id.mp3',
-    format: AudioFormat.mp3,
+    filePath: '/music/$id.${format.name}',
+    format: format,
     fileSizeBytes: 1000,
     dateAddedUtc: DateTime.utc(2026, 1, 1),
   ).valueOrNull!;
@@ -575,6 +579,83 @@ void main() {
       expect(playerB.volumes.last, 1.0);
       expect(playerA.loadedFilePath, '/music/3.mp3');
       expect(playerA.volumes.last, 0.0);
+    });
+
+    test(
+        'Paso B: unsupported format (eac3) on _inactivePlayer isolates '
+        'preload without aborting valid active track', () async {
+      handler.setUnsupportedFormats(const {AudioFormat.eac3});
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [
+          _song(1, format: AudioFormat.mp3),
+          _song(2, format: AudioFormat.eac3),
+        ],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+      await pumpEventQueue();
+
+      expect(result.isOk, isTrue);
+      expect(playerA.loadedFilePath, '/music/1.mp3');
+      expect(playerB.loadedFilePath, isNull);
+      expect(playerB.processingState, ja.ProcessingState.idle);
+      expect(errors, isEmpty);
+    });
+
+    test(
+        'Paso B: advancing into unsupported eac3 track emits decodeError on '
+        'errorStream instead of playing silence', () async {
+      handler.setUnsupportedFormats(const {AudioFormat.eac3});
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      await handler.syncQueue(
+        [
+          _song(1, format: AudioFormat.mp3),
+          _song(2, format: AudioFormat.eac3),
+          _song(3, format: AudioFormat.flac),
+        ],
+        0,
+        RepeatMode.off,
+      );
+      await handler.play();
+
+      await handler.advanceToNext();
+      await pumpEventQueue();
+
+      expect(errors, hasLength(1));
+      expect(errors.single.reason, PlaybackFailureReason.decodeError);
+      expect(playerB.playCount, 0);
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+    });
+
+    test(
+        'Paso B: updateQueue returns PlaybackFailure(decodeError) when active '
+        'track has unsupported format (ac4)', () async {
+      handler.setUnsupportedFormats(const {AudioFormat.ac4});
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [_song(1, format: AudioFormat.ac4)],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+
+      expect(result.isErr, isTrue);
+      final failure = result.when(ok: (_) => null, err: (e) => e);
+      expect(failure, isA<PlaybackFailure>());
+      expect(
+        (failure as PlaybackFailure).reason,
+        PlaybackFailureReason.decodeError,
+      );
+      expect(playerA.loadedFilePath, isNull);
     });
   });
 }

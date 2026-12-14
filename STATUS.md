@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `d095e45` (pending bump to Paso A telemetry commit on next anchor pass).
-- **HEAD before Paso A:** `d095e45`.
+- **Code anchor:** `22e62ab` (pending bump to Paso B commit on next anchor pass).
+- **HEAD before Paso B:** `22e62ab`.
 - **Check the anchor before relying on it:**
-  `git diff --stat d095e45..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 22e62ab..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on local tree prior to Paso A commit).
-- **`flutter test`:** 361 passed, 1 skipped (verified on local tree prior to Paso A commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to Paso B commit).
+- **`flutter test`:** 364 passed, 1 skipped (verified on local tree prior to Paso B commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -40,18 +40,14 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **Paso B (T7 codec capability gate on Android — next task).** Query
-   Android `MediaCodecList` in `MainActivity.kt` so formats without a device
-   decoder (e.g. `EAC3` / `AC4`, which advance the timeline silently on TECNO
-   KJ5) classify as `PlaybackFailureReason.decodeError` and auto-skip under
-   ADR-002 instead of playing silence.
-2. **Paso C (Incremental scan — Option C2, `schemaVersion = 18`).** Add
-   `file_modified_utc_ms` to `songs` so unchanged files skip `amr` re-parsing
-   on rescan while still detecting tag edits that preserve file size; plus
-   audit `audio_metadata_reader` 1.8.0 coverage for extended tags.
-3. **Batched physical device verification pass (TECNO KJ5 + desktop):**
+1. **Paso C (Incremental scan — Option C2, `schemaVersion = 18` — next task).**
+   Add `file_modified_utc_ms` to `songs` so unchanged files skip `amr`
+   re-parsing on rescan while still detecting tag edits that preserve file size;
+   plus audit `audio_metadata_reader` 1.8.0 support for extended tags.
+2. **Batched physical device verification pass (TECNO KJ5 + desktop):**
    N1 30 s screencast, Fase 1b 30 s screencast, T2 RAM (`perf_sample` PSS/RSS)
-   + 30 s scroll screencast, and T7 format matrix verification.
+   + 30 s scroll screencast, and Paso B `audio.capabilities` / `EAC3` smoke
+   check on TECNO KJ5.
 
 ## 4. Gates and blockers
 
@@ -77,13 +73,13 @@ Active queue, in order:
   `ClearCoverArtCacheUseCase`; data/domain/mapper logic verified by unit tests,
   but manual UI tap / 30-second screencast (`AGENTS.md` §6) is pending and not
   claimed device-verified.
-- **T7 platform format-decode audit (in progress).** TECNO KJ5 (`d095e45`)
-  verified `[audio.preload]` isolation and auto-skip on `format=aiff`
-  (`PlayerException`), and uncovered silent timeline playback on `EAC3` (no
-  software Dolby decoder in AndroidXMedia3 without FFmpeg extension). Paso B
-  adds Android `MediaCodecList` checking so unsupported Dolby codecs trigger
-  `decodeError` auto-skip; full format matrix across Android/Linux/Windows
-  remains pending final verification.
+- **T7 platform format-decode audit (pending final device confirmation).**
+  TECNO KJ5 (`d095e45`) verified `[audio.preload]` isolation and auto-skip on
+  `format=aiff` (`PlayerException`), and uncovered silent timeline playback on
+  `EAC3`. Paso B implemented Android `MediaCodecList` checking (`eac3`/`ac4`)
+  so missing device decoders emit `decodeError` and auto-skip via ADR-002;
+  physical confirmation of `audio.capabilities` + `EAC3` skip on TECNO KJ5 and
+  full platform matrix remain pending device pass.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -149,8 +145,9 @@ Active queue, in order:
 | Scan profiling and Vorbis-only ReplayGain gate | `7a851f7`, `9202eb0` (PR #2) | Scan-timing logs. |
 | Slice B: queue-end contract (ADR-001) | `9a1f503` (PR #3) | 283 passed, 1 skipped at merge. TECNO KJ5 verified; screencast waived by the owner. |
 | ADR-002: engine failure policy (unblocks T7) | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
-| T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). Format audit continues in section 5. |
-| Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | pending anchor (post-`d095e45`) | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling paused in background), 2 MB rotation in `CrashLogger.logEvent`; `flutter analyze` 0 issues; `flutter test` 361 passed, 1 skipped. |
+| T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). |
+| T7 (Paso B): Android `MediaCodecList` capability gate for EAC3/AC4 | pending anchor (post-`22e62ab`) | `MainActivity.kt` (`getUnsupportedAudioFormats`), `NexoAudioHandler.setUnsupportedFormats`, `main.dart` startup check; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 364 passed, 1 skipped. Physical TECNO KJ5 confirmation pending device pass (section 5). |
+| Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | `22e62ab` | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling paused in background), 2 MB rotation in `CrashLogger.logEvent`; `flutter analyze` 0 issues; `flutter test` 361 passed, 1 skipped; CI Run #141 all green. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
 | Fase 0, step 2: T9 fixture hygiene | `371e0c1` | `metadata_datasource_test.dart` and `song_repository_impl_test.dart` fail loudly on missing fixtures; recovery tests point to `02_mp3_no_rg.mp3` generated by `tool/generate_t9_fixtures.sh`; redundant `sample_with_metadata.mp3` removed; `flutter analyze` 0 issues; `flutter test` 340 passed, 1 skipped. |
