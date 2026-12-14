@@ -25,37 +25,62 @@ class LyricsParser {
   static List<LyricLine> parse(String content) {
     final lines = <LyricLine>[];
     bool hasTimestamps = false;
+    final rawLines = content.split(RegExp(r'\r?\n'));
 
-    for (final rawLine in content.split('\n')) {
+    for (final rawLine in rawLines) {
       final trimmed = rawLine.trim();
-      if (trimmed.isEmpty) continue;
-      if (_metadataRegex.hasMatch(trimmed)) continue;
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      if (_metadataRegex.hasMatch(trimmed)) {
+        continue;
+      }
 
       final matches = _timestampRegex.allMatches(trimmed).toList();
       if (matches.isNotEmpty) {
         hasTimestamps = true;
-        final lineTimestamp = _durationFromMatch(matches.first);
-        final segments = <LyricSegment>[];
 
-        if (matches.length == 1) {
-          final rawText = trimmed.substring(matches.first.end);
+        // Collect all consecutive leading timestamps on the line (supports
+        // compressed LRC chorus lines such as `[00:10.00][01:05.50]Chorus`).
+        final leadingTimestamps = <Duration>[_durationFromMatch(matches.first)];
+        int firstTextMatchIndex = 0;
+
+        for (var i = 1; i < matches.length; i++) {
+          final between =
+              trimmed.substring(matches[i - 1].end, matches[i].start).trim();
+          if (between.isEmpty) {
+            leadingTimestamps.add(_durationFromMatch(matches[i]));
+            firstTextMatchIndex = i;
+          } else {
+            break;
+          }
+        }
+
+        final trailingMatches = matches.sublist(firstTextMatchIndex + 1);
+        final firstAfterLeading = matches[firstTextMatchIndex];
+
+        if (trailingMatches.isEmpty) {
+          final rawText = trimmed.substring(firstAfterLeading.end);
           final text = _cleanText(rawText);
           if (text.isNotEmpty) {
-            segments.add(LyricSegment(timestamp: lineTimestamp, text: text));
-            lines.add(LyricLine(
-              lineTimestamp: lineTimestamp,
-              segments: segments,
-              text: text,
-            ));
+            for (final ts in leadingTimestamps) {
+              lines.add(LyricLine(
+                lineTimestamp: ts,
+                segments: [LyricSegment(timestamp: ts, text: text)],
+                text: text,
+              ));
+            }
           }
           continue;
         }
 
-        var cursor = matches.first.end;
-        var currentSegmentTimestamp = lineTimestamp;
+        // Enhanced LRC word/syllable segments after the leading timestamp.
+        final baseTimestamp = leadingTimestamps.first;
+        final segments = <LyricSegment>[];
+        var cursor = firstAfterLeading.end;
+        var currentSegmentTimestamp = baseTimestamp;
 
-        for (var i = 1; i < matches.length; i++) {
-          final match = matches[i];
+        for (final match in trailingMatches) {
           final rawTextBefore = trimmed.substring(cursor, match.start);
           final textBefore = _cleanText(rawTextBefore);
           if (textBefore.isNotEmpty) {
@@ -79,22 +104,27 @@ class LyricsParser {
 
         if (segments.isNotEmpty) {
           lines.add(LyricLine(
-            lineTimestamp: lineTimestamp,
+            lineTimestamp: baseTimestamp,
             segments: segments,
           ));
         }
       }
     }
 
-    // FIX: If no timestamps were found, treat it as plain text lyrics
     if (!hasTimestamps) {
-      for (final rawLine in content.split('\n')) {
+      for (final rawLine in rawLines) {
         final trimmed = rawLine.trim();
-        if (trimmed.isEmpty || _metadataRegex.hasMatch(trimmed)) continue;
+        if (trimmed.isEmpty || _metadataRegex.hasMatch(trimmed)) {
+          continue;
+        }
+        final cleaned = _cleanText(trimmed);
+        if (cleaned.isEmpty) {
+          continue;
+        }
         lines.add(LyricLine(
           lineTimestamp: Duration.zero,
-          segments: [LyricSegment(timestamp: Duration.zero, text: trimmed)],
-          text: trimmed,
+          segments: [LyricSegment(timestamp: Duration.zero, text: cleaned)],
+          text: cleaned,
         ));
       }
       return lines;

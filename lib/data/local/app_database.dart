@@ -38,11 +38,6 @@ QueryExecutor openConnection(File file) {
     setup: (db) {
       db.execute('PRAGMA journal_mode=WAL;');
       db.execute('PRAGMA synchronous=NORMAL;');
-      // Note: PRAGMA foreign_keys is intentionally NOT set here. SQLite
-      // defaults to OFF per-connection, which means the `references(...)`
-      // clauses on the join tables are declarative only today. Enabling
-      // enforcement is tracked as a separate ticket because it changes
-      // the semantics of parent deletes elsewhere in the app.
     },
   );
 }
@@ -67,7 +62,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -166,48 +161,39 @@ class AppDatabase extends _$AppDatabase {
           if (from < 17) {
             await _invalidateLegacyCoverCache();
           }
+          if (from < 18) {
+            await _addExtendedSongColumns(m);
+          }
         },
       );
 
+  /// Schema 18 migration: adds file modification timestamp (`fileModifiedUtcMs`)
+  /// for incremental scanning plus extended metadata columns. Idempotent so
+  /// upgrades jumping through `from < 15` (where `m.createTable(songs)` already
+  /// creates the v18 table) or repeated migration passes never collide.
+  Future<void> _addExtendedSongColumns(Migrator m) async {
+    final rows = await customSelect('PRAGMA table_info(songs)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    Future<void> addIfMissing(String colName, GeneratedColumn col) async {
+      if (!existingCols.contains(colName)) {
+        await m.addColumn(songs, col);
+      }
+    }
+
+    await addIfMissing('file_modified_utc_ms', songs.fileModifiedUtcMs);
+    await addIfMissing('track_total', songs.trackTotal);
+    await addIfMissing('disc_total', songs.discTotal);
+    await addIfMissing('composer', songs.composer);
+    await addIfMissing('publisher', songs.publisher);
+    await addIfMissing('copyright', songs.copyright);
+    await addIfMissing('isrc', songs.isrc);
+    await addIfMissing('upc', songs.upc);
+    await addIfMissing('comment', songs.comment);
+    await addIfMissing('is_explicit', songs.isExplicit);
+  }
+
   /// Schema 17 migration: invalidates every cached cover art path.
-  ///
-  /// The pre-17 cover cache used `String.hashCode` as the filename key
-  /// (see `song_repository_impl.dart`'s `_buildSong`). Dart's
-  /// `String.hashCode` is NOT stable across isolates or across process
-  /// restarts — the seed is per-isolate and per-process — so every
-  /// cached path in the DB is untrustworthy: some point at files that
-  /// were never written on this boot, others point at duplicates that
-  /// were written by parallel extraction isolates, and every restart
-  /// produced a fresh round of names. Full diagnosis in
-  /// ARCHITECTURE.md §2.5.
-  ///
-  /// The fix (`computeCoverId` = SHA-256 over the raw cover bytes) makes
-  /// new writes stable, but does nothing for the rows already in the DB.
-  /// This migration resets them so the background extractor re-populates
-  /// the table with SHA-256-keyed paths on the next cycle.
-  ///
-  /// WHERE cover_art_path IS NOT NULL is deliberate:
-  ///   * A row with `has_no_cover = 1` already has `cover_art_path = NULL`
-  ///     by invariant (the extractor writes both together). It will not
-  ///     match the WHERE, so it is not re-queued for extraction — that
-  ///     would waste I/O on songs we already know have no cover.
-  ///   * A row with `cover_art_path = NULL` and `has_no_cover = 0` is
-  ///     already scheduled by the extractor's normal cycle and needs no
-  ///     help from this migration.
-  ///   * A row with both `has_no_cover = 1` AND `cover_art_path IS NOT
-  ///     NULL` is a pre-existing inconsistency (should not happen, but
-  ///     has no invariant enforcing it). Clearing its cover path and
-  ///     resetting `has_no_cover = 0` is the correct behavior: retry
-  ///     extraction, because the mere existence of a path implies the
-  ///     extractor once succeeded.
-  ///
-  /// Filesystem work is deliberately NOT part of this block. `onUpgrade`
-  /// runs inside a SQL transaction and the filesystem is not party to
-  /// it — if a later statement in the same transaction fails, the SQL
-  /// rolls back but any file deletion would already have happened,
-  /// leaving the DB pointing at covers that no longer exist. The cache
-  /// purge is therefore a separate, post-commit, best-effort step in
-  /// `main.dart` (Phase B), gated by a one-shot marker file.
   Future<void> _invalidateLegacyCoverCache() async {
     await customStatement(
       'UPDATE songs SET cover_art_path = NULL, has_no_cover = 0 '
@@ -215,22 +201,6 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Schema 15 migration: replaces the previous `SongId = file path` scheme
-  /// with a stable `INTEGER PRIMARY KEY` assigned by SQLite.
-  ///
-  /// The strategy is drop-and-recreate rather than `ALTER TABLE`, because
-  /// SQLite cannot change a column's type or add a UNIQUE constraint to an
-  /// existing column without rebuilding the table. All dependent tables
-  /// that carry a `song_id` reference are backed up to TEMP tables, dropped,
-  /// recreated via Drift (so the DDL matches exactly what the regenerated
-  /// schema expects), then re-populated against the new integer ids.
-  ///
-  /// Hard invariant: every step that is part of the migration itself (the
-  /// reinserts in steps 5–7) is NOT wrapped in try-catch. If those fail,
-  /// the transaction aborts and the migration is retried on the next
-  /// launch — which is the correct behavior. Only the diagnostic helper
-  /// ([_reportOrphansIfAny]) is fail-safe, because a diagnostic must never
-  /// be able to abort the operation it is observing.
   Future<void> _migrateToStableSongId(Migrator m) async {
     await customStatement('PRAGMA defer_foreign_keys = ON;');
 
@@ -337,15 +307,6 @@ class AppDatabase extends _$AppDatabase {
     await customStatement('DROP TABLE playback_history_backup;');
   }
 
-  /// Compares row counts of `<table>_backup` against `<table>` and writes an
-  /// informational line to the crash log if any row was dropped because its
-  /// old TEXT song id no longer matched a song in the new schema.
-  ///
-  /// Fail-safe on purpose: this helper is invoked from inside the schema 15
-  /// migration's transaction, and a diagnostic must NEVER be able to abort
-  /// the operation it is observing. Any exception (SQL syntax error, type
-  /// mismatch on the COUNT result, or a `LateInitializationError` from
-  /// [CrashLogger] if `init()` was never called) is swallowed.
   Future<void> _reportOrphansIfAny(String table) async {
     try {
       final row = await customSelect(
@@ -363,9 +324,7 @@ class AppDatabase extends _$AppDatabase {
               'was the file path).',
         );
       }
-    } catch (_) {
-      // Diagnostics must never abort the migration they are observing.
-    }
+    } catch (_) {}
   }
 
   Future<void> _createSearchSchema() async {
@@ -418,29 +377,6 @@ SELECT rowid, title, track_artist_id, album_id FROM songs;
 ''');
   }
 
-  /// Schema 16 migration: adds functional and plain indexes for every column
-  /// used by [SongRepository.watchSongsWindow]'s ORDER BY.
-  ///
-  /// `LOWER(title)`, `LOWER(track_artist_id)`, `LOWER(album_id)` are
-  /// functional indexes (SQLite ≥ 3.9.0) — the LOWER transform means the
-  /// existing plain-column indexes on `album_id` and `track_artist_id` do
-  /// NOT cover `ORDER BY LOWER(col)` queries. Without these, LIMIT/OFFSET
-  /// pagination over 15k rows costs 24–38 ms per page on the dev box; with
-  /// them, 1.1 ms. Measured in Sprint9_P0_T2.md §5.1 and §5.3.
-  ///
-  /// `year`, `duration_ms`, `date_added_utc_ms` are plain int columns with
-  /// no LOWER() transform — the indexes are standard B-trees. They are
-  /// included because the same OFFSET-over-sort cost applies to those sorts.
-  ///
-  /// `ANALYZE` updates the query planner's statistics so SQLite actually
-  /// picks these indexes on the next query. Without it, a fresh migration on
-  /// a DB that has never been analyzed can leave the planner with no stats
-  /// for these columns and it may fall back to a full scan.
-  ///
-  /// Idempotent: all `CREATE INDEX` statements use `IF NOT EXISTS`, so
-  /// calling this from both `onCreate` (fresh install at v16) and
-  /// `onUpgrade(from < 16)` is safe — a fresh install reaches the same end
-  /// state as an upgraded install.
   Future<void> _createSortIndexes() async {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_songs_title_lower '

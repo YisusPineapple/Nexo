@@ -60,8 +60,8 @@ void main() {
   });
 
   test(
-      'single-pass scan extracts embedded cover art and ReplayGain without '
-      'spawning a separate covers pass', () async {
+      'single-pass single-read scan extracts embedded cover art and '
+      'ReplayGain in one readAllMetadata call', () async {
     final musicDir = Directory(p.join(tempDir.path, 'music'));
     await musicDir.create(recursive: true);
     final source = File('test/fixtures/t9_amr/10_with_cover.flac');
@@ -75,23 +75,12 @@ void main() {
     expect(result.isOk, isTrue);
 
     final logLines = (await CrashLogger.readLog()).split('\n');
-    final coversLines =
-        logLines.where((line) => line.contains('pasada=covers')).toList();
-    expect(
-      coversLines,
-      isEmpty,
-      reason: 'Single-pass scan must not run a separate pasada=covers.',
-    );
+    expect(logLines.where((l) => l.contains('pasada=covers')), isEmpty);
 
-    final readMetaLine = logLines.singleWhere(
-      (line) => line.contains('pasada=scan fase=amr.readMetadata'),
-    );
-    expect(readMetaLine, contains('llamadas=1'));
-
-    final rgLine = logLines.singleWhere(
+    final readLine = logLines.singleWhere(
       (line) => line.contains('pasada=scan fase=amr.readAllMetadata'),
     );
-    expect(rgLine, contains('llamadas=1'));
+    expect(readLine, contains('llamadas=1'));
 
     final cacheLine = logLines.singleWhere(
       (line) => line.contains('pasada=scan fase=cacheCoverArt'),
@@ -109,8 +98,8 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
-      'rescan of already-resolved song skips cover extraction while keeping '
-      'ReplayGain and cached cover', () async {
+      'incremental rescan of unchanged file skips both amr.readAllMetadata '
+      'and cacheCoverArt', () async {
     final musicDir = Directory(p.join(tempDir.path, 'music_rescan'));
     await musicDir.create(recursive: true);
     final source = File('test/fixtures/t9_amr/10_with_cover.flac');
@@ -133,11 +122,15 @@ void main() {
     expect(secondResult.isOk, isTrue);
 
     final logLines = (await CrashLogger.readLog()).split('\n');
+    final readLine = logLines.singleWhere(
+      (line) => line.contains('pasada=scan fase=amr.readAllMetadata'),
+    );
+    expect(readLine, contains('llamadas=0'));
+
     final cacheLine = logLines.singleWhere(
       (line) => line.contains('pasada=scan fase=cacheCoverArt'),
     );
     expect(cacheLine, contains('llamadas=0'));
-    expect(logLines.where((l) => l.contains('pasada=covers')), isEmpty);
 
     final afterRow = await (db.select(db.songs)
           ..where((t) => t.filePath.equals(canonicalPath)))
@@ -147,8 +140,8 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
-      'scan skips amr.readAllMetadata for MP3 while reading ReplayGain for '
-      'FLAC', () async {
+      'scan runs one readAllMetadata pass per file while keeping ReplayGain '
+      'Vorbis-only', () async {
     final musicDir = Directory(p.join(tempDir.path, 'music_mixed'));
     await musicDir.create(recursive: true);
 
@@ -181,12 +174,8 @@ void main() {
     expect(mp3Row.replayGainAlbumDb, isNull);
 
     final logContent = await CrashLogger.readLog();
-    final scanMetaLine = logContent.split('\n').singleWhere(
-        (line) => line.contains('pasada=scan fase=amr.readMetadata'));
-    expect(scanMetaLine, contains('llamadas=2'));
-
-    final scanRgLine = logContent.split('\n').singleWhere(
+    final scanReadLine = logContent.split('\n').singleWhere(
         (line) => line.contains('pasada=scan fase=amr.readAllMetadata'));
-    expect(scanRgLine, contains('llamadas=1'));
+    expect(scanReadLine, contains('llamadas=2'));
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

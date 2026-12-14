@@ -7,17 +7,6 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'package:nexo/data/local/app_database.dart';
 
-// --- v14 DDL: the schema BEFORE the T1 migration ---
-//
-// Hand-written because Drift no longer generates it — the table
-// definitions in songs_table.dart etc. now describe the v15 shape.
-// This is a valid v14-equivalent schema, which is all the migration
-// needs in order to read from it. The exact DDL Drift used to emit is
-// irrelevant here; what matters is that:
-//   - songs.id is TEXT (no INTEGER PRIMARY KEY),
-//   - songs.file_path has no UNIQUE constraint,
-//   - the FK tables carry TEXT song_id columns,
-//   - songs_fts exists with the same shape and triggers.
 const _v14Ddl = '''
 CREATE TABLE songs (
   id TEXT NOT NULL,
@@ -117,14 +106,6 @@ CREATE TRIGGER songs_fts_after_update AFTER UPDATE ON songs BEGIN
 END;
 ''';
 
-/// Seeds a v14 database at [path] with a realistic, populated dataset:
-/// 3 songs, 1 playlist containing all 3, 1 queue containing 3 (with a
-/// duplicate), 2 history entries, 2 song interactions, 1 album
-/// interaction, AND 1 already-orphaned playlist entry (song_id pointing
-/// at a path that no longer exists — simulating the pre-T1 bug).
-///
-/// Setting `PRAGMA user_version = 14` is what tells Drift to run
-/// `onUpgrade` the next time the database is opened.
 void _seedV14Database(String path) {
   final raw = sqlite.sqlite3.open(path);
   try {
@@ -148,7 +129,6 @@ void _seedV14Database(String path) {
       VALUES ('p1', 'Playlist 1', 0);
     ''');
 
-    // 3 legit entries + 1 orphan (points at a path with no song row).
     raw.execute('''
       INSERT INTO playlist_songs (playlist_id, position, song_id)
       VALUES
@@ -208,30 +188,14 @@ void main() {
     test(
         'migrates a populated v14 database without crashing and remaps '
         'every FK column to the new integer ids', () async {
-      // Uses openConnection — the production factory. It sets WAL and
-      // synchronous=NORMAL but does NOT enable foreign_keys, matching
-      // the actual runtime the migration will run in.
       final db = AppDatabase(openConnection(dbFile));
       try {
-        // Lazy-open: the migration runs on the first query.
         await db.customSelect('SELECT 1').get();
 
-        // --- PRAGMA user_version bumped to current ---
-        //
-        // This test verifies the T1 migration (SongId TEXT -> INTEGER,
-        // FK remap, FTS rebuild). That migration is the `if (from < 15)`
-        // block in app_database.dart, and it still runs unchanged. Sprint 9
-        // / T2 added `if (from < 16)` (sort indexes) and T3 added
-        // `if (from < 17)` (cover cache invalidation), so a v14 database
-        // opened today lands at user_version = 17, not 15. The assertion
-        // below reflects the current schemaVersion; if a future schema
-        // bumps to 18, update this number — do NOT touch the v14 -> v15
-        // migration block itself (CONVENTIONS.md).
         final version =
             await db.customSelect('PRAGMA user_version').getSingle();
-        expect(version.data['user_version'], 17);
+        expect(version.data['user_version'], 18);
 
-        // --- Songs: 3 rows, stable integer ids assigned ---
         final songs = await db.select(db.songs).get();
         expect(songs.length, 3);
         expect(songs.map((s) => s.id).toSet(), {1, 2, 3});
@@ -241,11 +205,6 @@ void main() {
           '/music/c.mp3',
         });
 
-        // --- §7.1: verify rowid alias semantically ---
-        // Using `_rowid_` (SQLite's reserved alias for the actual rowid,
-        // unaffected by user-defined column names) with an explicit
-        // result alias, so this check does not depend on how SQLite
-        // names the rowid column in a bare `SELECT rowid` projection.
         final rowidCheck = await db
             .customSelect(
               'SELECT _rowid_ AS real_rowid, id AS user_id FROM songs ORDER BY id',
@@ -261,7 +220,6 @@ void main() {
           );
         }
 
-        // --- playlist_songs: 3 rows (the orphan was dropped silently) ---
         final playlistRows = await db
             .customSelect(
               'SELECT playlist_id, position, song_id FROM playlist_songs '
@@ -273,7 +231,6 @@ void main() {
             playlistRows.map((r) => r.data['song_id'] as int).toList();
         expect(playlistSongIds.toSet().length, 3);
 
-        // --- queue_songs: duplicates preserved at distinct positions ---
         final queueRows = await db
             .customSelect(
               'SELECT song_id FROM queue_songs ORDER BY position',
@@ -285,7 +242,6 @@ void main() {
         expect(queueSongIds[0], queueSongIds[2],
             reason: 'duplicate at positions 0 and 2 must survive');
 
-        // --- playback_history: 2 rows, all remapped to ints ---
         final historyRows = await db
             .customSelect(
               'SELECT song_id FROM playback_history',
@@ -296,7 +252,6 @@ void main() {
           expect(row.data['song_id'], isA<int>());
         }
 
-        // --- item_interactions: song rows remapped; album row untouched ---
         final albumInteraction = await db
             .customSelect(
               "SELECT item_id FROM item_interactions WHERE item_type = 'album'",
@@ -312,12 +267,10 @@ void main() {
         expect(songInteractions.length, 2);
         for (final row in songInteractions) {
           final parsed = int.tryParse(row.data['item_id'] as String);
-          expect(parsed, isNotNull,
-              reason: 'song item_id must be an int serialized as TEXT');
+          expect(parsed, isNotNull);
           expect({1, 2}.contains(parsed), isTrue);
         }
 
-        // --- FTS rebuilt against the new rowids ---
         final ftsCount = await db
             .customSelect(
               'SELECT COUNT(*) AS n FROM songs_fts',
@@ -325,7 +278,6 @@ void main() {
             .getSingle();
         expect(ftsCount.data['n'], 3);
 
-        // --- FTS trigger wired to the NEW rowids: an insert propagates ---
         await db.customStatement('''
           INSERT INTO songs (
             title, track_artist_id, album_id, duration_ms, file_path,
@@ -346,11 +298,6 @@ void main() {
       }
     });
 
-    // §7.6 — implicit: this test never calls CrashLogger.init(), so
-    // `_logFile` is still uninitialized when _reportOrphansIfAny fires
-    // (the seed has exactly 1 orphan in playlist_songs). The migration
-    // reaching this point proves the logEvent try-catch swallowed the
-    // LateInitializationError instead of aborting the transaction.
     test(
         'migration completes with an orphan present AND CrashLogger '
         'never initialized (late _logFile swallowed)', () async {
@@ -358,11 +305,9 @@ void main() {
       try {
         await db.customSelect('SELECT 1').get();
 
-        // The migration reached the post-commit state — no exception.
         final songs = await db.select(db.songs).get();
         expect(songs.length, 3);
 
-        // The orphan was dropped from playlist_songs (4 -> 3).
         final refs = await db
             .customSelect(
               'SELECT COUNT(*) AS n FROM playlist_songs',
@@ -378,11 +323,6 @@ void main() {
   group('Schema 15 migration (v14 -> v15, foreign_keys ON)', () {
     test('migration also succeeds when foreign key enforcement is enabled',
         () async {
-      // Stricter than current production: enables FK enforcement at the
-      // connection level. This is NOT what the app does today (see
-      // openConnection), but is the shape the migration would face if
-      // enforcement is ever turned on. Result is documented in the PR,
-      // not assumed.
       final db = AppDatabase(
         NativeDatabase(
           dbFile,

@@ -20,11 +20,14 @@ Song _fullSong({
     albumArtistId: const ArtistId('album-artist-1'),
     albumId: const AlbumId('album-1'),
     trackNumber: 3,
+    trackTotal: 12,
     discNumber: 1,
+    discTotal: 2,
     duration: const Duration(minutes: 4, seconds: 12),
     filePath: '/music/test.flac',
     format: AudioFormat.flac,
     fileSizeBytes: 25000000,
+    fileModifiedUtc: DateTime.utc(2026, 2, 1, 12, 0),
     genreNames: const ['Ambient', 'Electronic'],
     year: 2020,
     coverArtPath: coverArtPath,
@@ -39,6 +42,13 @@ Song _fullSong({
     lyricOffsetMs: 500,
     hasNoCover: hasNoCover,
     sectionKey: 'T',
+    composer: 'Composer Name',
+    publisher: 'Warp Records',
+    copyright: '2020 Label',
+    isrc: 'USRC17607839',
+    upc: '123456789012',
+    comment: 'Remastered',
+    isExplicit: true,
   ).valueOrNull!;
 }
 
@@ -50,11 +60,14 @@ SongRow _rowFrom(SongsCompanion companion) {
     albumArtistId: companion.albumArtistId.value,
     albumId: companion.albumId.value,
     trackNumber: companion.trackNumber.value,
+    trackTotal: companion.trackTotal.value,
     discNumber: companion.discNumber.value,
+    discTotal: companion.discTotal.value,
     durationMs: companion.durationMs.value,
     filePath: companion.filePath.value,
     format: companion.format.value,
     fileSizeBytes: companion.fileSizeBytes.value,
+    fileModifiedUtcMs: companion.fileModifiedUtcMs.value,
     genreNames: companion.genreNames.value,
     year: companion.year.value,
     coverArtPath: companion.coverArtPath.value,
@@ -67,6 +80,13 @@ SongRow _rowFrom(SongsCompanion companion) {
     lyricOffsetMs: companion.lyricOffsetMs.value,
     hasNoCover: companion.hasNoCover.value,
     sectionKey: companion.sectionKey.value,
+    composer: companion.composer.value,
+    publisher: companion.publisher.value,
+    copyright: companion.copyright.value,
+    isrc: companion.isrc.value,
+    upc: companion.upc.value,
+    comment: companion.comment.value,
+    isExplicit: companion.isExplicit.value,
   );
 }
 
@@ -84,9 +104,12 @@ void main() {
     expect(roundTripped.albumArtistId, original.albumArtistId);
     expect(roundTripped.albumId, original.albumId);
     expect(roundTripped.trackNumber, original.trackNumber);
+    expect(roundTripped.trackTotal, original.trackTotal);
     expect(roundTripped.discNumber, original.discNumber);
+    expect(roundTripped.discTotal, original.discTotal);
     expect(roundTripped.duration, original.duration);
     expect(roundTripped.format, original.format);
+    expect(roundTripped.fileModifiedUtc, original.fileModifiedUtc);
     expect(roundTripped.genreNames, original.genreNames);
     expect(roundTripped.year, original.year);
     expect(roundTripped.coverArtPath, original.coverArtPath);
@@ -97,6 +120,13 @@ void main() {
     expect(roundTripped.lyricOffsetMs, original.lyricOffsetMs);
     expect(roundTripped.hasNoCover, original.hasNoCover);
     expect(roundTripped.sectionKey, original.sectionKey);
+    expect(roundTripped.composer, original.composer);
+    expect(roundTripped.publisher, original.publisher);
+    expect(roundTripped.copyright, original.copyright);
+    expect(roundTripped.isrc, original.isrc);
+    expect(roundTripped.upc, original.upc);
+    expect(roundTripped.comment, original.comment);
+    expect(roundTripped.isExplicit, original.isExplicit);
   });
 
   test('handles a song with no optional fields set', () {
@@ -117,20 +147,33 @@ void main() {
 
     final roundTripped = mapper.toEntity(_rowFrom(companion)).valueOrNull!;
     expect(roundTripped.albumArtistId, isNull);
+    expect(roundTripped.trackTotal, isNull);
+    expect(roundTripped.discTotal, isNull);
+    expect(roundTripped.fileModifiedUtc, isNull);
     expect(roundTripped.genreNames, isEmpty);
     expect(roundTripped.lyricOffsetMs, 0);
     expect(roundTripped.hasNoCover, isFalse);
     expect(roundTripped.sectionKey, '#');
+    expect(roundTripped.composer, isNull);
+    expect(roundTripped.publisher, isNull);
+    expect(roundTripped.copyright, isNull);
+    expect(roundTripped.isrc, isNull);
+    expect(roundTripped.upc, isNull);
+    expect(roundTripped.comment, isNull);
+    expect(roundTripped.isExplicit, isNull);
   });
 
   test(
       'toScannerUpdateCompanion omits user, post-scan, and cover columns '
-      'by default', () {
+      'by default while including extended metadata and fileModifiedUtcMs', () {
     final song = _fullSong();
     final companion = mapper.toScannerUpdateCompanion(song);
 
     expect(companion.title.present, isTrue);
     expect(companion.fileSizeBytes.present, isTrue);
+    expect(companion.fileModifiedUtcMs.present, isTrue);
+    expect(companion.composer.present, isTrue);
+    expect(companion.isrc.present, isTrue);
     expect(companion.sectionKey.present, isTrue);
 
     expect(companion.id.present, isFalse);

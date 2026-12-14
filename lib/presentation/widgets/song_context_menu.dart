@@ -55,7 +55,44 @@ class SongContextMenu extends ConsumerWidget {
               const SizedBox(height: 24),
               _InfoRow(label: 'Title', value: song.title),
               _InfoRow(label: 'Artist', value: song.trackArtistId.value),
+              if (song.albumArtistId != null)
+                _InfoRow(
+                    label: 'Album Artist', value: song.albumArtistId!.value),
               _InfoRow(label: 'Album', value: song.albumId?.value ?? 'Unknown'),
+              if (song.trackNumber != null)
+                _InfoRow(
+                  label: 'Track',
+                  value: song.trackTotal != null
+                      ? '${song.trackNumber} / ${song.trackTotal}'
+                      : '${song.trackNumber}',
+                ),
+              if (song.discNumber != null)
+                _InfoRow(
+                  label: 'Disc',
+                  value: song.discTotal != null
+                      ? '${song.discNumber} / ${song.discTotal}'
+                      : '${song.discNumber}',
+                ),
+              if (song.year != null)
+                _InfoRow(label: 'Year', value: '${song.year}'),
+              if (song.genreNames.isNotEmpty)
+                _InfoRow(label: 'Genres', value: song.genreNames.join(', ')),
+              if (song.composer != null)
+                _InfoRow(label: 'Composer', value: song.composer!),
+              if (song.publisher != null)
+                _InfoRow(label: 'Label / Publisher', value: song.publisher!),
+              if (song.copyright != null)
+                _InfoRow(label: 'Copyright', value: song.copyright!),
+              if (song.isrc != null) _InfoRow(label: 'ISRC', value: song.isrc!),
+              if (song.upc != null)
+                _InfoRow(label: 'UPC / Barcode', value: song.upc!),
+              if (song.isExplicit != null)
+                _InfoRow(
+                  label: 'Advisory',
+                  value: song.isExplicit! ? 'Explicit' : 'Clean',
+                ),
+              if (song.comment != null)
+                _InfoRow(label: 'Comment', value: song.comment!),
               _InfoRow(label: 'Format', value: song.format.name.toUpperCase()),
               _InfoRow(
                 label: 'Size',
@@ -191,7 +228,9 @@ class SongContextMenu extends ConsumerWidget {
                             InteractionType.dislike,
                           ));
                       await Future.delayed(const Duration(milliseconds: 400));
-                      if (context.mounted) Navigator.pop(context);
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                      }
                     },
                   ),
                   IconButton(
@@ -212,7 +251,9 @@ class SongContextMenu extends ConsumerWidget {
                             InteractionType.like,
                           ));
                       await Future.delayed(const Duration(milliseconds: 400));
-                      if (context.mounted) Navigator.pop(context);
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                      }
                     },
                   ),
                 ],

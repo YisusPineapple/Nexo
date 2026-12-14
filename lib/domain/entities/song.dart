@@ -14,11 +14,14 @@ final class Song {
     required this.albumArtistId,
     required this.albumId,
     required this.trackNumber,
+    required this.trackTotal,
     required this.discNumber,
+    required this.discTotal,
     required this.duration,
     required this.filePath,
     required this.format,
     required this.fileSizeBytes,
+    required this.fileModifiedUtc,
     required this.genreNames,
     required this.year,
     required this.coverArtPath,
@@ -30,6 +33,13 @@ final class Song {
     required this.lyricOffsetMs,
     required this.hasNoCover,
     required this.sectionKey,
+    required this.composer,
+    required this.publisher,
+    required this.copyright,
+    required this.isrc,
+    required this.upc,
+    required this.comment,
+    required this.isExplicit,
   });
 
   final SongId id;
@@ -38,11 +48,14 @@ final class Song {
   final ArtistId? albumArtistId;
   final AlbumId? albumId;
   final int? trackNumber;
+  final int? trackTotal;
   final int? discNumber;
+  final int? discTotal;
   final Duration duration;
   final String filePath;
   final AudioFormat format;
   final int fileSizeBytes;
+  final DateTime? fileModifiedUtc;
   final List<String> genreNames;
   final int? year;
   final String? coverArtPath;
@@ -54,6 +67,13 @@ final class Song {
   final int lyricOffsetMs;
   final bool hasNoCover;
   final String sectionKey;
+  final String? composer;
+  final String? publisher;
+  final String? copyright;
+  final String? isrc;
+  final String? upc;
+  final String? comment;
+  final bool? isExplicit;
 
   static Result<Song, Failure> create({
     required SongId id,
@@ -62,11 +82,14 @@ final class Song {
     ArtistId? albumArtistId,
     AlbumId? albumId,
     int? trackNumber,
+    int? trackTotal,
     int? discNumber,
+    int? discTotal,
     required Duration duration,
     required String filePath,
     required AudioFormat format,
     required int fileSizeBytes,
+    DateTime? fileModifiedUtc,
     List<String> genreNames = const [],
     int? year,
     String? coverArtPath,
@@ -78,6 +101,13 @@ final class Song {
     int lyricOffsetMs = 0,
     bool hasNoCover = false,
     String? sectionKey,
+    String? composer,
+    String? publisher,
+    String? copyright,
+    String? isrc,
+    String? upc,
+    String? comment,
+    bool? isExplicit,
   }) {
     if (duration.isNegative) {
       return Err(ValidationFailure(
@@ -100,11 +130,14 @@ final class Song {
       albumArtistId: albumArtistId,
       albumId: albumId,
       trackNumber: trackNumber,
+      trackTotal: trackTotal,
       discNumber: discNumber,
+      discTotal: discTotal,
       duration: duration,
       filePath: filePath,
       format: format,
       fileSizeBytes: fileSizeBytes,
+      fileModifiedUtc: fileModifiedUtc,
       genreNames: genreNames,
       year: year,
       coverArtPath: coverArtPath,
@@ -116,6 +149,13 @@ final class Song {
       lyricOffsetMs: lyricOffsetMs,
       hasNoCover: hasNoCover,
       sectionKey: sectionKey ?? '#',
+      composer: composer,
+      publisher: publisher,
+      copyright: copyright,
+      isrc: isrc,
+      upc: upc,
+      comment: comment,
+      isExplicit: isExplicit,
     ));
   }
 
@@ -134,11 +174,14 @@ final class Song {
       albumArtistId: albumArtistId,
       albumId: albumId,
       trackNumber: trackNumber,
+      trackTotal: trackTotal,
       discNumber: discNumber,
+      discTotal: discTotal,
       duration: duration,
       filePath: filePath,
       format: format,
       fileSizeBytes: fileSizeBytes,
+      fileModifiedUtc: fileModifiedUtc,
       genreNames: genreNames,
       year: year,
       coverArtPath: coverArtPath ?? this.coverArtPath,
@@ -150,6 +193,13 @@ final class Song {
       lyricOffsetMs: lyricOffsetMs ?? this.lyricOffsetMs,
       hasNoCover: hasNoCover ?? this.hasNoCover,
       sectionKey: sectionKey,
+      composer: composer,
+      publisher: publisher,
+      copyright: copyright,
+      isrc: isrc,
+      upc: upc,
+      comment: comment,
+      isExplicit: isExplicit,
     );
   }
 

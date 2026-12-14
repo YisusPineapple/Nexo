@@ -7,15 +7,8 @@ import 'package:path/path.dart' as p;
 import '../../domain/entities/audio_format.dart';
 
 /// Metadata extracted from a single audio file, normalized into the shape
-/// `_buildSong` in `song_repository_impl.dart` consumes.
-///
-/// Produced by [MetadataDatasource.read], which — since T9 — uses
-/// `audio_metadata_reader` (pure Dart) as its sole backend. The previous
-/// implementation used `flutter_taglib` (C++ FFI), whose release AAR
-/// shipped a 32-bit ARM binary under `lib/arm64-v8a/`; every arm64
-/// Android device rejected it at `System.loadLibrary` and silently
-/// degraded scanned songs to "Unknown Artist" with no cover.
-/// See ARCHITECTURE.md §2.6.
+/// `_buildSong` in `song_repository_impl.dart` and `LyricsRepositoryImpl`
+/// consume.
 class ExtractedMetadata {
   const ExtractedMetadata({
     required this.title,
@@ -23,37 +16,47 @@ class ExtractedMetadata {
     required this.albumArtist,
     required this.album,
     required this.trackNumber,
+    required this.trackTotal,
     required this.discNumber,
+    required this.discTotal,
     required this.duration,
     required this.genres,
     required this.year,
     required this.coverArtBytes,
     required this.replayGainTrackDb,
     required this.replayGainAlbumDb,
+    required this.composer,
+    required this.publisher,
+    required this.copyright,
+    required this.isrc,
+    required this.upc,
+    required this.comment,
+    required this.isExplicit,
+    required this.lyrics,
   });
 
   final String? title;
   final String? artist;
-
-  /// Always `null` since T9. `audio_metadata_reader`'s public
-  /// `AudioMetadata` surface does not expose `ALBUMARTIST` under any name
-  /// (verified against 1.8.0 in the T9 spike). The field is kept on this
-  /// class so `_buildSong`'s signature and its call site do not change;
-  /// note that `_buildSong` never read this field even before T9 — it was
-  /// dead code in the TagLib path too. A future ticket that surfaces
-  /// album artist from the tag should populate it here rather than
-  /// reintroduce a second metadata reader.
   final String? albumArtist;
-
   final String? album;
   final int? trackNumber;
+  final int? trackTotal;
   final int? discNumber;
+  final int? discTotal;
   final Duration duration;
   final List<String> genres;
   final int? year;
   final Uint8List? coverArtBytes;
   final double? replayGainTrackDb;
   final double? replayGainAlbumDb;
+  final String? composer;
+  final String? publisher;
+  final String? copyright;
+  final String? isrc;
+  final String? upc;
+  final String? comment;
+  final bool? isExplicit;
+  final String? lyrics;
 
   factory ExtractedMetadata.empty() {
     return const ExtractedMetadata(
@@ -62,13 +65,23 @@ class ExtractedMetadata {
       albumArtist: null,
       album: null,
       trackNumber: null,
+      trackTotal: null,
       discNumber: null,
+      discTotal: null,
       duration: Duration.zero,
       genres: [],
       year: null,
       coverArtBytes: null,
       replayGainTrackDb: null,
       replayGainAlbumDb: null,
+      composer: null,
+      publisher: null,
+      copyright: null,
+      isrc: null,
+      upc: null,
+      comment: null,
+      isExplicit: null,
+      lyrics: null,
     );
   }
 }
@@ -81,19 +94,10 @@ typedef MetadataTimingCallback = void Function(
 
 /// Single source of truth for audio-file metadata on every platform.
 ///
-/// Uses `audio_metadata_reader` (pure Dart, no native code) as its only
-/// backend. This is deliberate and load-bearing: the previous primary
-/// reader (`flutter_taglib`, C++ FFI via a git fork with no version tag)
-/// shipped a 32-bit `libflutter_taglib_native.so` under `arm64-v8a/` in
-/// its release AAR, which `System.loadLibrary` rejects on every arm64
-/// Android device. See ARCHITECTURE.md §2.6 for the full diagnosis and
-/// the T9 ticket.
-///
-/// Methods return `Future` even though `amr`'s public API is synchronous,
-/// for two reasons: (1) to preserve the surface `_buildSong` already
-/// `await`s, and (2) so a future backend swap (e.g. Rust + `lofty`,
-/// ticket T9.1) can move to a genuinely async implementation without
-/// touching call sites.
+/// Uses `audio_metadata_reader`'s `readAllMetadata` in one single file read so
+/// standard tags, extended tags (album artist, track/disc totals, composer,
+/// publisher, copyright, ISRC, UPC, comment, explicit, embedded lyrics),
+/// ReplayGain, and cover art are all parsed without opening the file twice.
 class MetadataDatasource {
   const MetadataDatasource({this.onTiming});
 
@@ -107,103 +111,223 @@ class MetadataDatasource {
     AudioFormat? format,
   }) async {
     try {
-      // Primary pass. `getImage: extractCover` is passed straight through:
-      // when extractCover is false (the scanner path during indexing), amr
-      // skips reading APIC/Vorbis METADATA_BLOCK_PICTURE bytes entirely —
-      // that is what keeps the initial scan cheap.
       final timingCallback = onTiming;
-      final readMetadataWatch =
-          timingCallback == null ? null : (Stopwatch()..start());
-      final meta = (() {
-        try {
-          return amr.readMetadata(file, getImage: extractCover);
-        } finally {
-          if (readMetadataWatch != null) {
-            readMetadataWatch.stop();
-            timingCallback?.call(
-              'amr.readMetadata',
-              readMetadataWatch.elapsedMicroseconds,
-            );
-          }
-        }
-      })();
-
-      // ReplayGain extraction from Vorbis comments. Decoupled from
-      // extractCover so the background cover pass does not re-read tags.
-      double? replayGainTrackDb;
-      double? replayGainAlbumDb;
-      if (readReplayGain && (format == null || _needsReplayGainPass(format))) {
-        final readAllMetadataWatch =
-            timingCallback == null ? null : (Stopwatch()..start());
-        try {
-          final allTag = amr.readAllMetadata(file, getImage: false);
-          if (allTag is amr.VorbisMetadata) {
-            if (allTag.replayGainTrackGain.isNotEmpty) {
-              replayGainTrackDb =
-                  _parseDbValue(allTag.replayGainTrackGain.first);
-            }
-            if (allTag.replayGainAlbumGain.isNotEmpty) {
-              replayGainAlbumDb =
-                  _parseDbValue(allTag.replayGainAlbumGain.first);
-            }
-          }
-        } catch (_) {
-          // Best-effort. A malformed or absent ReplayGain tag must never
-          // fail the whole read — the rest of the metadata is still valid.
-        } finally {
-          if (readAllMetadataWatch != null) {
-            readAllMetadataWatch.stop();
-            timingCallback?.call(
-              'amr.readAllMetadata',
-              readAllMetadataWatch.elapsedMicroseconds,
-            );
-          }
+      final readWatch = timingCallback == null ? null : (Stopwatch()..start());
+      final Object tag;
+      try {
+        tag = amr.readAllMetadata(file, getImage: extractCover);
+      } finally {
+        if (readWatch != null) {
+          readWatch.stop();
+          timingCallback?.call(
+            'amr.readAllMetadata',
+            readWatch.elapsedMicroseconds,
+          );
         }
       }
 
-      // Cover: prefer the explicitly-typed front cover; fall back to
-      // `pictures.first` only when no picture declares itself as
-      // `PictureType.coverFront`. APIC / picture frames with type 3 are
-      // the conventional "album art" slot; picking the first picture
-      // blindly can grab a back cover or an artist photo instead.
-      Uint8List? coverBytes;
-      if (extractCover && meta.pictures.isNotEmpty) {
-        amr.Picture? front;
-        for (final picture in meta.pictures) {
-          if (picture.pictureType == amr.PictureType.coverFront) {
-            front = picture;
-            break;
+      final bool allowReplayGain =
+          readReplayGain && (format == null || _needsReplayGainPass(format));
+
+      if (tag is amr.VorbisMetadata) {
+        double? rgTrack;
+        double? rgAlbum;
+        if (allowReplayGain) {
+          if (tag.replayGainTrackGain.isNotEmpty) {
+            rgTrack = _parseDbValue(tag.replayGainTrackGain.first);
+          }
+          if (tag.replayGainAlbumGain.isNotEmpty) {
+            rgAlbum = _parseDbValue(tag.replayGainAlbumGain.first);
           }
         }
-        coverBytes = (front ?? meta.pictures.first).bytes;
+        return ExtractedMetadata(
+          title: _nonEmpty(tag.title.firstOrNull),
+          artist: _joinArtists(tag.artist),
+          albumArtist: _nonEmpty(
+            _lookupCi(tag.unknowns, const ['ALBUMARTIST', 'ALBUM ARTIST']),
+          ),
+          album: _nonEmpty(tag.album.firstOrNull),
+          trackNumber: tag.trackNumber.firstOrNull,
+          trackTotal: tag.trackTotal,
+          discNumber: tag.discNumber,
+          discTotal: tag.discTotal,
+          duration: tag.duration ?? Duration.zero,
+          genres: _cleanList(tag.genres),
+          year: tag.date.firstOrNull?.year,
+          coverArtBytes: extractCover ? _extractCoverBytes(tag.pictures) : null,
+          replayGainTrackDb: rgTrack,
+          replayGainAlbumDb: rgAlbum,
+          composer: _joinTextList(tag.composer),
+          publisher: _nonEmpty(
+            tag.organization.firstOrNull ??
+                _lookupCi(tag.unknowns, const ['LABEL', 'PUBLISHER']),
+          ),
+          copyright: _nonEmpty(tag.copyright.firstOrNull),
+          isrc: _nonEmpty(tag.isrc.firstOrNull),
+          upc: _nonEmpty(_lookupCi(tag.unknowns, const ['UPC', 'BARCODE'])),
+          comment: _nonEmpty(
+            tag.comment.firstOrNull ?? tag.description.firstOrNull,
+          ),
+          isExplicit: _parseExplicit(
+            _lookupCi(tag.unknowns, const ['ITUNESADVISORY', 'EXPLICIT']),
+          ),
+          lyrics: _nonEmpty(tag.lyric),
+        );
       }
 
-      return ExtractedMetadata(
-        title: _nonEmpty(meta.title),
-        artist: _nonEmpty(meta.artist),
-        albumArtist: null,
-        album: _nonEmpty(meta.album),
-        trackNumber: meta.trackNumber,
-        discNumber: meta.discNumber,
-        duration: meta.duration ?? Duration.zero,
-        genres: meta.genres.where((g) => g.trim().isNotEmpty).toList(),
-        year: meta.year?.year,
-        coverArtBytes: coverBytes,
-        replayGainTrackDb: replayGainTrackDb,
-        replayGainAlbumDb: replayGainAlbumDb,
-      );
+      if (tag is amr.Mp3Metadata) {
+        final int? year = (tag.year != null && tag.year! > 0)
+            ? tag.year
+            : ((tag.originalReleaseYear != null && tag.originalReleaseYear! > 0)
+                ? tag.originalReleaseYear
+                : null);
+        return ExtractedMetadata(
+          title: _nonEmpty(tag.songName),
+          artist: _nonEmpty(tag.leadPerformer) ??
+              _nonEmpty(tag.bandOrOrchestra) ??
+              _nonEmpty(tag.originalArtist),
+          albumArtist: _nonEmpty(tag.bandOrOrchestra),
+          album: _nonEmpty(tag.album),
+          trackNumber: tag.trackNumber,
+          trackTotal: tag.trackTotal,
+          discNumber:
+              tag.discNumber ?? _parsePartOfSet(tag.partOfSet, index: 0),
+          discTotal: tag.totalDics ?? _parsePartOfSet(tag.partOfSet, index: 1),
+          duration: tag.duration ?? Duration.zero,
+          genres: _cleanList(tag.genres),
+          year: year,
+          coverArtBytes: extractCover ? _extractCoverBytes(tag.pictures) : null,
+          replayGainTrackDb: null,
+          replayGainAlbumDb: null,
+          composer: _nonEmpty(tag.composer),
+          publisher: _nonEmpty(tag.publisher),
+          copyright: _nonEmpty(tag.copyrightMessage),
+          isrc: _nonEmpty(tag.isrc),
+          upc: _nonEmpty(
+            _lookupCi(tag.customMetadata, const ['UPC', 'BARCODE']),
+          ),
+          comment: _nonEmpty(
+            tag.comments
+                .map((c) => c.text)
+                .where((t) => t.trim().isNotEmpty)
+                .firstOrNull,
+          ),
+          isExplicit: _parseExplicit(
+            _lookupCi(tag.customMetadata, const ['ITUNESADVISORY', 'EXPLICIT']),
+          ),
+          lyrics: _nonEmpty(tag.lyric),
+        );
+      }
+
+      if (tag is amr.Mp4Metadata) {
+        final cover = tag.picture;
+        return ExtractedMetadata(
+          title: _nonEmpty(tag.title),
+          artist: _nonEmpty(tag.artist),
+          albumArtist: null,
+          album: _nonEmpty(tag.album),
+          trackNumber: tag.trackNumber,
+          trackTotal: tag.totalTracks,
+          discNumber: tag.discNumber,
+          discTotal: tag.totalDiscs,
+          duration: tag.duration ?? Duration.zero,
+          genres: _singleToList(tag.genre),
+          year: tag.year?.year,
+          coverArtBytes: extractCover && cover != null ? cover.bytes : null,
+          replayGainTrackDb: null,
+          replayGainAlbumDb: null,
+          composer: null,
+          publisher: null,
+          copyright: null,
+          isrc: null,
+          upc: null,
+          comment: null,
+          isExplicit: null,
+          lyrics: _nonEmpty(tag.lyrics),
+        );
+      }
+
+      if (tag is amr.RiffMetadata) {
+        return ExtractedMetadata(
+          title: _nonEmpty(tag.title),
+          artist: _nonEmpty(tag.artist),
+          albumArtist: null,
+          album: _nonEmpty(tag.album),
+          trackNumber: tag.trackNumber,
+          trackTotal: null,
+          discNumber: null,
+          discTotal: null,
+          duration: tag.duration ?? Duration.zero,
+          genres: _singleToList(tag.genre),
+          year: tag.year?.year,
+          coverArtBytes: extractCover ? _extractCoverBytes(tag.pictures) : null,
+          replayGainTrackDb: null,
+          replayGainAlbumDb: null,
+          composer: null,
+          publisher: _nonEmpty(tag.publisher),
+          copyright: _nonEmpty(tag.copyright),
+          isrc: null,
+          upc: null,
+          comment: _nonEmpty(tag.comment),
+          isExplicit: null,
+          lyrics: null,
+        );
+      }
+
+      if (tag is amr.ApeMetadata) {
+        return ExtractedMetadata(
+          title: _nonEmpty(tag.title),
+          artist: _nonEmpty(tag.artist),
+          albumArtist: _nonEmpty(tag.albumArtist),
+          album: _nonEmpty(tag.album),
+          trackNumber: tag.trackNumber,
+          trackTotal: tag.trackTotal,
+          discNumber: tag.discNumber,
+          discTotal: tag.discTotal,
+          duration: tag.duration ?? Duration.zero,
+          genres: _cleanList(tag.genres),
+          year: tag.date?.year,
+          coverArtBytes: extractCover ? _extractCoverBytes(tag.pictures) : null,
+          replayGainTrackDb: null,
+          replayGainAlbumDb: null,
+          composer: _nonEmpty(tag.composer),
+          publisher: _nonEmpty(
+            _lookupCi(tag.unknowns, const ['LABEL', 'PUBLISHER']),
+          ),
+          copyright: _nonEmpty(tag.copyright),
+          isrc: _nonEmpty(_lookupCi(tag.unknowns, const ['ISRC'])),
+          upc: _nonEmpty(_lookupCi(tag.unknowns, const ['UPC', 'BARCODE'])),
+          comment: _nonEmpty(tag.comment),
+          isExplicit: _parseExplicit(
+            _lookupCi(tag.unknowns, const ['ITUNESADVISORY', 'EXPLICIT']),
+          ),
+          lyrics: _nonEmpty(tag.lyric),
+        );
+      }
+
+      return ExtractedMetadata.empty();
     } catch (e) {
       debugPrint('audio_metadata_reader read failed for ${file.path}: $e');
       return ExtractedMetadata.empty();
     }
   }
 
+  /// Reads only embedded lyrics on demand without extracting cover bytes or
+  /// persisting lyrics into SQLite.
+  Future<String?> readEmbeddedLyrics(File file) async {
+    final meta = await read(
+      file,
+      extractCover: false,
+      readReplayGain: false,
+    );
+    return meta.lyrics;
+  }
+
   static final Random _random = Random();
 
   /// Writes [coverBytes] to the cache as `<coverId>.jpg` and returns its path,
-  /// or null when the cover cannot be persisted. The bytes go to a unique
-  /// temporary file that is renamed into place, so no reader ever sees a
-  /// partially written cover under its final name.
+  /// or null when the cover cannot be persisted. Writes go to a temporary file
+  /// renamed atomically into place.
   Future<String?> cacheCoverArt({
     required Uint8List coverBytes,
     required String cacheDirectory,
@@ -216,8 +340,6 @@ class MetadataDatasource {
       final outPath = p.join(cacheDirectory, '$coverId.jpg');
       final file = File(outPath);
 
-      // Reuse only a complete file. A truncated leftover, for example from an
-      // interrupted write, has the wrong length and is rewritten.
       if (await file.exists() && await file.length() == coverBytes.length) {
         return outPath;
       }
@@ -253,32 +375,116 @@ class MetadataDatasource {
       if (await file.exists()) {
         await file.delete();
       }
-    } catch (_) {
-      // Best effort. A leftover .part file is never returned as a cover.
-    }
+    } catch (_) {}
   }
 
-  /// Trims [raw] and returns `null` for empty or whitespace-only strings,
-  /// so a tag that exists but carries only whitespace is treated the same
-  /// as a missing tag by `_buildSong`'s `??` fallback chain. Matches the
-  /// behavior of the pre-T9 TagLib path's `_first` helper.
-  String? _nonEmpty(String? raw) {
-    if (raw == null) return null;
+  static Uint8List? _extractCoverBytes(List<amr.Picture> pictures) {
+    if (pictures.isEmpty) {
+      return null;
+    }
+    amr.Picture? front;
+    for (final picture in pictures) {
+      if (picture.pictureType == amr.PictureType.coverFront) {
+        front = picture;
+        break;
+      }
+    }
+    return (front ?? pictures.first).bytes;
+  }
+
+  static String? _nonEmpty(String? raw) {
+    if (raw == null) {
+      return null;
+    }
     final trimmed = raw.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  /// Strips the trailing `" dB"` suffix that Vorbis comment ReplayGain
-  /// tags conventionally carry (e.g. `"-6.50 dB"`) and parses the
-  /// remainder as a `double`. Returns `null` on any parse failure rather
-  /// than throwing — a malformed ReplayGain tag is not a reason to fail
-  /// the whole read, same posture as the surrounding best-effort block.
-  double? _parseDbValue(String raw) {
+  static List<String> _cleanList(List<String> raw) {
+    return raw.map((g) => g.trim()).where((g) => g.isNotEmpty).toList();
+  }
+
+  static List<String> _singleToList(String? raw) {
+    final clean = _nonEmpty(raw);
+    return clean == null ? const [] : [clean];
+  }
+
+  static String? _joinArtists(List<String> raw) {
+    final cleaned = _cleanList(raw);
+    if (cleaned.isEmpty) {
+      return null;
+    }
+    if (cleaned.length == 1) {
+      return cleaned.first;
+    }
+    return cleaned.join(' & ');
+  }
+
+  static String? _joinTextList(List<String> raw) {
+    final cleaned = _cleanList(raw);
+    if (cleaned.isEmpty) {
+      return null;
+    }
+    return cleaned.join(', ');
+  }
+
+  static String? _lookupCi(
+    Map<String, String> map,
+    List<String> candidateKeys,
+  ) {
+    if (map.isEmpty) {
+      return null;
+    }
+    for (final key in candidateKeys) {
+      final exact = map[key];
+      if (exact != null && exact.trim().isNotEmpty) {
+        return exact;
+      }
+    }
+    final lowerCandidates = candidateKeys.map((k) => k.toLowerCase()).toSet();
+    for (final entry in map.entries) {
+      if (lowerCandidates.contains(entry.key.toLowerCase()) &&
+          entry.value.trim().isNotEmpty) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  static int? _parsePartOfSet(String? raw, {required int index}) {
+    if (raw == null) {
+      return null;
+    }
+    final parts = raw.split('/');
+    if (index < 0 || index >= parts.length) {
+      return null;
+    }
+    return int.tryParse(parts[index].trim());
+  }
+
+  static bool? _parseExplicit(String? raw) {
+    if (raw == null) {
+      return null;
+    }
+    final v = raw.trim().toLowerCase();
+    if (v.isEmpty) {
+      return null;
+    }
+    if (v == '1' || v == '4' || v == 'true' || v == 'yes' || v == 'explicit') {
+      return true;
+    }
+    if (v == '0' || v == '2' || v == 'false' || v == 'no' || v == 'clean') {
+      return false;
+    }
+    return null;
+  }
+
+  static double? _parseDbValue(String raw) {
     final cleaned = raw.replaceAll(' dB', '').trim();
     return double.tryParse(cleaned);
   }
 
-  bool _needsReplayGainPass(AudioFormat format) {
+  static bool _needsReplayGainPass(AudioFormat format) {
     return format == AudioFormat.flac ||
         format == AudioFormat.opus ||
         format == AudioFormat.vorbis;

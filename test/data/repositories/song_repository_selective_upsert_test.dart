@@ -51,11 +51,7 @@ void main() {
       'rescan preserves lyricOffsetMs, dateAddedUtcMs, coverArtPath, '
       'hasNoCover, and silence trim when fileSizeBytes is unchanged', () async {
     final sourceFixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
-    expect(
-      sourceFixture.existsSync(),
-      isTrue,
-      reason: 'Missing T9 fixture: ${sourceFixture.path}',
-    );
+    expect(sourceFixture.existsSync(), isTrue);
 
     final targetFile = File(p.join(tempDir.path, 'track.flac'));
     await sourceFixture.copy(targetFile.path);
@@ -95,6 +91,76 @@ void main() {
     expect(row.hasNoCover, isTrue);
     expect(row.leadingSilenceMs, 120);
     expect(row.trailingSilenceMs, 340);
+    expect(row.fileModifiedUtcMs, greaterThan(0));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+      'incremental rescan skips unchanged songs and only parses newly added '
+      'files', () async {
+    final firstFixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
+    final secondFixture = File('test/fixtures/t9_amr/10_with_cover.flac');
+    expect(firstFixture.existsSync(), isTrue);
+    expect(secondFixture.existsSync(), isTrue);
+
+    final existingFile = File(p.join(tempDir.path, 'existing.flac'));
+    await firstFixture.copy(existingFile.path);
+    final existingPath = p.normalize(existingFile.resolveSymbolicLinksSync());
+
+    final initialResult = await repo.indexDirectories([tempDir.path]);
+    expect(initialResult.isOk, isTrue);
+
+    // Stamp a sentinel title in DB without touching the file on disk.
+    await (db.update(db.songs)..where((t) => t.filePath.equals(existingPath)))
+        .write(const SongsCompanion(title: Value('Sentinel Unchanged')));
+
+    final newFile = File(p.join(tempDir.path, 'added.flac'));
+    await secondFixture.copy(newFile.path);
+    final newPath = p.normalize(newFile.resolveSymbolicLinksSync());
+
+    final incrementalResult = await repo.indexDirectories([tempDir.path]);
+    expect(incrementalResult.isOk, isTrue);
+
+    final existingRow = await _rowFor(db, existingPath);
+    expect(
+      existingRow.title,
+      'Sentinel Unchanged',
+      reason: 'Unchanged file must be skipped during incremental scan.',
+    );
+
+    final addedRow = await _rowFor(db, newPath);
+    expect(addedRow.title, 'T9 Fixture');
+    expect(addedRow.coverArtPath, isNotNull);
+    expect(addedRow.fileModifiedUtcMs, greaterThan(0));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+      'incremental rescan re-parses tags when fileModifiedUtcMs changes even '
+      'when fileSizeBytes is unchanged', () async {
+    final sourceFixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
+    expect(sourceFixture.existsSync(), isTrue);
+
+    final targetFile = File(p.join(tempDir.path, 'edited_mtime.flac'));
+    await sourceFixture.copy(targetFile.path);
+    final canonicalPath = p.normalize(targetFile.resolveSymbolicLinksSync());
+
+    await repo.indexDirectories([tempDir.path]);
+    final initialRow = await _rowFor(db, canonicalPath);
+
+    await (db.update(db.songs)..where((t) => t.id.equals(initialRow.id)))
+        .write(const SongsCompanion(title: Value('Outdated Title')));
+
+    final updatedMtime = DateTime.fromMillisecondsSinceEpoch(
+      initialRow.fileModifiedUtcMs + 10000,
+      isUtc: true,
+    );
+    await targetFile.setLastModified(updatedMtime);
+
+    final rescanResult = await repo.indexDirectories([tempDir.path]);
+    expect(rescanResult.isOk, isTrue);
+
+    final refreshedRow = await _rowFor(db, canonicalPath);
+    expect(refreshedRow.title, 'T9 Fixture');
+    expect(refreshedRow.fileModifiedUtcMs, isNot(initialRow.fileModifiedUtcMs));
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
@@ -200,6 +266,7 @@ void main() {
     final rowWithCover = await _rowFor(db, withCoverPath);
     expect(rowWithCover.title, 'T9 Fixture');
     expect(rowWithCover.dateAddedUtcMs, greaterThan(0));
+    expect(rowWithCover.fileModifiedUtcMs, greaterThan(0));
     expect(rowWithCover.coverArtPath, isNotNull);
     expect(File(rowWithCover.coverArtPath!).existsSync(), isTrue);
     expect(rowWithCover.hasNoCover, isFalse);

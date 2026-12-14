@@ -7,8 +7,7 @@ import 'package:nexo/data/sources/metadata_datasource.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:path/path.dart' as p;
 
-/// Path to the synthetic T9 fixtures. Kept as a directory constant so
-/// every test names its file the same way the generator script does.
+/// Path to the synthetic T9 fixtures.
 const _fixtureDir = 'test/fixtures/t9_amr';
 
 File _fixture(String name) => File('$_fixtureDir/$name');
@@ -38,11 +37,6 @@ void main() {
     }
   });
 
-  // ---------------------------------------------------------------------
-  // Tag read-back — the baseline every format must satisfy. If these
-  // fail, T9's whole premise (audio_metadata_reader as sole backend) is
-  // broken before we even get to the ReplayGain assertions below.
-  // ---------------------------------------------------------------------
   group('tag read-back (all formats)', () {
     test('FLAC', () async {
       final meta = await datasource.read(_fixture('01_flac_replaygain.flac'));
@@ -92,21 +86,15 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // ReplayGain — the load-bearing T9 assertion.
-  //
-  // Vorbis comment carriers (FLAC, Opus) DO expose ReplayGain through
-  // audio_metadata_reader's VorbisMetadata. Everything else does NOT,
-  // regardless of whether the tags are present in the file. That last
-  // point is what 03 proves: it has ID3v2 TXXX ReplayGain frames and
-  // still comes back null. That is the P1 — MP3/M4A ReplayGain on
-  // desktop regressed vs. the pre-T9 TagLib path, and the fixture
-  // codifies it as intentional current behavior so any future reader
-  // swap has to explicitly flip these assertions.
-  // ---------------------------------------------------------------------
-  group('ReplayGain (T9: Vorbis-only)', () {
-    test('FLAC exposes track + album ReplayGain as double', () async {
-      final meta = await datasource.read(_fixture('01_flac_replaygain.flac'));
+  group('ReplayGain & single-read optimization (T9 / Paso C)', () {
+    test('FLAC exposes track + album ReplayGain in one readAllMetadata call',
+        () async {
+      final phases = <String>[];
+      final instrumented = MetadataDatasource(
+        onTiming: (phase, _) => phases.add(phase),
+      );
+      final meta = await instrumented.read(_fixture('01_flac_replaygain.flac'));
+      expect(phases, ['amr.readAllMetadata']);
       expect(meta.replayGainTrackDb, closeTo(-3.50, 0.001));
       expect(meta.replayGainAlbumDb, closeTo(-2.10, 0.001));
     });
@@ -127,13 +115,7 @@ void main() {
         'MP3 WITH ID3v2 ReplayGain tags STILL returns null (P1: '
         'Mp3Metadata does not expose them)', () async {
       final meta = await datasource.read(_fixture('03_mp3_with_rg_tags.mp3'));
-      expect(meta.replayGainTrackDb, isNull,
-          reason: 'This is the P1 contract: the tags exist in the file '
-              '(id3v2 TXXX frames) but audio_metadata_reader does not '
-              'surface them for MP3. If this ever starts returning a '
-              'value, MP3 ReplayGain has been fixed and the ticket that '
-              'tracks it as a regression can close — but flip this '
-              'assertion deliberately, do not let it change silently.');
+      expect(meta.replayGainTrackDb, isNull);
       expect(meta.replayGainAlbumDb, isNull);
     });
 
@@ -152,15 +134,14 @@ void main() {
       expect(meta.replayGainTrackDb, isNull);
     });
 
-    test('OGG without RG tags returns null (Vorbis path, empty list)',
-        () async {
+    test('OGG without RG tags returns null', () async {
       final meta = await datasource.read(_fixture('08_sample.ogg'));
       expect(meta.replayGainTrackDb, isNull);
     });
 
     test(
-        'readReplayGain: false skips amr.readAllMetadata while still '
-        'extracting embedded cover when extractCover is true', () async {
+        'readReplayGain: false omits ReplayGain values while extracting '
+        'embedded cover in a single readAllMetadata pass', () async {
       final phases = <String>[];
       final instrumented = MetadataDatasource(
         onTiming: (phase, _) => phases.add(phase),
@@ -173,8 +154,7 @@ void main() {
         format: AudioFormat.flac,
       );
 
-      expect(phases, contains('amr.readMetadata'));
-      expect(phases, isNot(contains('amr.readAllMetadata')));
+      expect(phases, ['amr.readAllMetadata']);
       expect(meta.replayGainTrackDb, isNull);
       expect(meta.replayGainAlbumDb, isNull);
       expect(meta.coverArtBytes, isNotNull);
@@ -182,7 +162,7 @@ void main() {
 
     test(
         'readReplayGain: true with extractCover: false reads ReplayGain '
-        'without extracting cover bytes', () async {
+        'without extracting cover bytes in a single pass', () async {
       final phases = <String>[];
       final instrumented = MetadataDatasource(
         onTiming: (phase, _) => phases.add(phase),
@@ -195,23 +175,17 @@ void main() {
         format: AudioFormat.flac,
       );
 
-      expect(phases, containsAll(['amr.readMetadata', 'amr.readAllMetadata']));
+      expect(phases, ['amr.readAllMetadata']);
       expect(meta.replayGainTrackDb, closeTo(-3.50, 0.001));
       expect(meta.replayGainAlbumDb, closeTo(-2.10, 0.001));
       expect(meta.coverArtBytes, isNull);
     });
   });
 
-  // ---------------------------------------------------------------------
-  // Cover art extraction.
-  // ---------------------------------------------------------------------
   group('cover art', () {
     test('extractCover: true returns the embedded JPEG bytes', () async {
       final meta = await datasource.read(_fixture('10_with_cover.flac'));
       expect(meta.coverArtBytes, isNotNull);
-      // JPEG magic — SOI (0xFFD8) followed by APP0 (0xFFE0). The
-      // generator embeds a 16x16 MJPEG, so any other header means the
-      // picture block was misparsed or the wrong stream was extracted.
       final bytes = meta.coverArtBytes!;
       expect(bytes.length, greaterThan(4));
       expect(bytes[0], 0xFF);
@@ -224,10 +198,7 @@ void main() {
         _fixture('10_with_cover.flac'),
         extractCover: false,
       );
-      expect(meta.coverArtBytes, isNull,
-          reason: 'The scanner path calls read(extractCover: false) '
-              'specifically to skip picture decoding. If this ever '
-              'returns non-null, the cheap-scan optimization is broken.');
+      expect(meta.coverArtBytes, isNull);
     });
 
     test('file without cover returns null', () async {
@@ -236,24 +207,15 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // Error handling — the reader must NEVER throw. T9's contract is that
-  // any parse failure collapses to ExtractedMetadata.empty(), which
-  // _buildSong then turns into a fallback row (the exact rows the
-  // recovery pass in commit 3 rewrites later).
-  // ---------------------------------------------------------------------
   group('error handling', () {
     test('corrupt MP3 does not throw; returns empty metadata (title null)',
         () async {
       final meta = await datasource.read(_fixture('07_corrupt.mp3'));
-      expect(meta.title, isNull,
-          reason: 'A truncated MP3 must come back as empty metadata, '
-              'not as a partially-populated ExtractedMetadata. This is '
-              'what lets _buildSong assign the fallback artist and lets '
-              'the T9 recovery pass find the row later.');
+      expect(meta.title, isNull);
       expect(meta.artist, isNull);
       expect(meta.coverArtBytes, isNull);
     });
+
     test('format mp3 skips ReplayGain pass', () async {
       final meta = await datasource.read(
         _fixture('03_mp3_with_rg_tags.mp3'),
@@ -271,9 +233,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // Phase 1a: cover cache writes are atomic and never reuse a partial file.
-  // ---------------------------------------------------------------------
   group('cacheCoverArt (atomic cache writes)', () {
     test(
         'a truncated leftover of an interrupted write is rewritten, not '
@@ -282,7 +241,6 @@ void main() {
           await Directory.systemTemp.createTemp('nexo_cache_cover_');
       addTearDown(() => cacheDir.delete(recursive: true));
       final coverBytes = Uint8List.fromList(List.generate(12, (i) => i));
-      // An interrupted write left 2 of the 12 bytes under the final name.
       final leftover = File(p.join(cacheDir.path, 'cover-under-test.jpg'))
         ..writeAsBytesSync([0, 1]);
 
@@ -293,15 +251,13 @@ void main() {
       );
 
       expect(path, leftover.path);
-      expect(await File(path!).readAsBytes(), coverBytes,
-          reason: 'A truncated file must never be reused as a valid cover.');
+      expect(await File(path!).readAsBytes(), coverBytes);
     });
 
     test('a failed write leaves no temporary file behind', () async {
       final cacheDir =
           await Directory.systemTemp.createTemp('nexo_cache_cover_');
       addTearDown(() => cacheDir.delete(recursive: true));
-      // A directory under the final name makes the final rename fail.
       Directory(p.join(cacheDir.path, 'blocked.jpg')).createSync();
 
       final path = await const MetadataDatasource().cacheCoverArt(
@@ -314,7 +270,6 @@ void main() {
       expect(
         cacheDir.listSync().map((e) => p.basename(e.path)).toList(),
         ['blocked.jpg'],
-        reason: 'Only the blocking directory may remain: no .part file.',
       );
     });
   });

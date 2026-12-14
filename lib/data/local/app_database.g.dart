@@ -42,11 +42,23 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
   late final GeneratedColumn<int> trackNumber = GeneratedColumn<int>(
       'track_number', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _trackTotalMeta =
+      const VerificationMeta('trackTotal');
+  @override
+  late final GeneratedColumn<int> trackTotal = GeneratedColumn<int>(
+      'track_total', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _discNumberMeta =
       const VerificationMeta('discNumber');
   @override
   late final GeneratedColumn<int> discNumber = GeneratedColumn<int>(
       'disc_number', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _discTotalMeta =
+      const VerificationMeta('discTotal');
+  @override
+  late final GeneratedColumn<int> discTotal = GeneratedColumn<int>(
+      'disc_total', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _durationMsMeta =
       const VerificationMeta('durationMs');
@@ -73,6 +85,14 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
   late final GeneratedColumn<int> fileSizeBytes = GeneratedColumn<int>(
       'file_size_bytes', aliasedName, false,
       type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _fileModifiedUtcMsMeta =
+      const VerificationMeta('fileModifiedUtcMs');
+  @override
+  late final GeneratedColumn<int> fileModifiedUtcMs = GeneratedColumn<int>(
+      'file_modified_utc_ms', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   @override
   late final GeneratedColumnWithTypeConverter<List<String>, String> genreNames =
       GeneratedColumn<String>('genre_names', aliasedName, false,
@@ -159,6 +179,49 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
       type: DriftSqlType.string,
       requiredDuringInsert: false,
       defaultValue: const Constant('#'));
+  static const VerificationMeta _composerMeta =
+      const VerificationMeta('composer');
+  @override
+  late final GeneratedColumn<String> composer = GeneratedColumn<String>(
+      'composer', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _publisherMeta =
+      const VerificationMeta('publisher');
+  @override
+  late final GeneratedColumn<String> publisher = GeneratedColumn<String>(
+      'publisher', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _copyrightMeta =
+      const VerificationMeta('copyright');
+  @override
+  late final GeneratedColumn<String> copyright = GeneratedColumn<String>(
+      'copyright', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isrcMeta = const VerificationMeta('isrc');
+  @override
+  late final GeneratedColumn<String> isrc = GeneratedColumn<String>(
+      'isrc', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _upcMeta = const VerificationMeta('upc');
+  @override
+  late final GeneratedColumn<String> upc = GeneratedColumn<String>(
+      'upc', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _commentMeta =
+      const VerificationMeta('comment');
+  @override
+  late final GeneratedColumn<String> comment = GeneratedColumn<String>(
+      'comment', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isExplicitMeta =
+      const VerificationMeta('isExplicit');
+  @override
+  late final GeneratedColumn<bool> isExplicit = GeneratedColumn<bool>(
+      'is_explicit', aliasedName, true,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("is_explicit" IN (0, 1))'));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -167,11 +230,14 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         albumArtistId,
         albumId,
         trackNumber,
+        trackTotal,
         discNumber,
+        discTotal,
         durationMs,
         filePath,
         format,
         fileSizeBytes,
+        fileModifiedUtcMs,
         genreNames,
         year,
         coverArtPath,
@@ -183,7 +249,14 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         isMissing,
         lyricOffsetMs,
         hasNoCover,
-        sectionKey
+        sectionKey,
+        composer,
+        publisher,
+        copyright,
+        isrc,
+        upc,
+        comment,
+        isExplicit
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -228,11 +301,21 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
           trackNumber.isAcceptableOrUnknown(
               data['track_number']!, _trackNumberMeta));
     }
+    if (data.containsKey('track_total')) {
+      context.handle(
+          _trackTotalMeta,
+          trackTotal.isAcceptableOrUnknown(
+              data['track_total']!, _trackTotalMeta));
+    }
     if (data.containsKey('disc_number')) {
       context.handle(
           _discNumberMeta,
           discNumber.isAcceptableOrUnknown(
               data['disc_number']!, _discNumberMeta));
+    }
+    if (data.containsKey('disc_total')) {
+      context.handle(_discTotalMeta,
+          discTotal.isAcceptableOrUnknown(data['disc_total']!, _discTotalMeta));
     }
     if (data.containsKey('duration_ms')) {
       context.handle(
@@ -255,6 +338,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
               data['file_size_bytes']!, _fileSizeBytesMeta));
     } else if (isInserting) {
       context.missing(_fileSizeBytesMeta);
+    }
+    if (data.containsKey('file_modified_utc_ms')) {
+      context.handle(
+          _fileModifiedUtcMsMeta,
+          fileModifiedUtcMs.isAcceptableOrUnknown(
+              data['file_modified_utc_ms']!, _fileModifiedUtcMsMeta));
     }
     if (data.containsKey('year')) {
       context.handle(
@@ -320,6 +409,36 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
           sectionKey.isAcceptableOrUnknown(
               data['section_key']!, _sectionKeyMeta));
     }
+    if (data.containsKey('composer')) {
+      context.handle(_composerMeta,
+          composer.isAcceptableOrUnknown(data['composer']!, _composerMeta));
+    }
+    if (data.containsKey('publisher')) {
+      context.handle(_publisherMeta,
+          publisher.isAcceptableOrUnknown(data['publisher']!, _publisherMeta));
+    }
+    if (data.containsKey('copyright')) {
+      context.handle(_copyrightMeta,
+          copyright.isAcceptableOrUnknown(data['copyright']!, _copyrightMeta));
+    }
+    if (data.containsKey('isrc')) {
+      context.handle(
+          _isrcMeta, isrc.isAcceptableOrUnknown(data['isrc']!, _isrcMeta));
+    }
+    if (data.containsKey('upc')) {
+      context.handle(
+          _upcMeta, upc.isAcceptableOrUnknown(data['upc']!, _upcMeta));
+    }
+    if (data.containsKey('comment')) {
+      context.handle(_commentMeta,
+          comment.isAcceptableOrUnknown(data['comment']!, _commentMeta));
+    }
+    if (data.containsKey('is_explicit')) {
+      context.handle(
+          _isExplicitMeta,
+          isExplicit.isAcceptableOrUnknown(
+              data['is_explicit']!, _isExplicitMeta));
+    }
     return context;
   }
 
@@ -341,8 +460,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
           .read(DriftSqlType.string, data['${effectivePrefix}album_id']),
       trackNumber: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}track_number']),
+      trackTotal: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}track_total']),
       discNumber: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}disc_number']),
+      discTotal: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}disc_total']),
       durationMs: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}duration_ms'])!,
       filePath: attachedDatabase.typeMapping
@@ -351,6 +474,8 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
           .read(DriftSqlType.string, data['${effectivePrefix}format'])!),
       fileSizeBytes: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}file_size_bytes'])!,
+      fileModifiedUtcMs: attachedDatabase.typeMapping.read(
+          DriftSqlType.int, data['${effectivePrefix}file_modified_utc_ms'])!,
       genreNames: $SongsTable.$convertergenreNames.fromSql(attachedDatabase
           .typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}genre_names'])!),
@@ -376,6 +501,20 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
           .read(DriftSqlType.bool, data['${effectivePrefix}has_no_cover'])!,
       sectionKey: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}section_key'])!,
+      composer: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}composer']),
+      publisher: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}publisher']),
+      copyright: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}copyright']),
+      isrc: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}isrc']),
+      upc: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}upc']),
+      comment: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}comment']),
+      isExplicit: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_explicit']),
     );
   }
 
@@ -392,42 +531,23 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
 
 class SongRow extends DataClass implements Insertable<SongRow> {
   /// Stable, opaque identity for this song, assigned by SQLite as the
-  /// table's rowid alias. This is an INTEGER PRIMARY KEY without the
-  /// AUTOINCREMENT keyword on purpose: SQLite may recycle rowids after a
-  /// hard DELETE, and the entire app is designed around never hard-deleting
-  /// songs from this table — missing files are flagged via [isMissing]
-  /// instead, so no rowid is ever freed.
-  ///
-  /// Do not hard-delete rows from this table. If a hard-delete feature is
-  /// ever added, revisit AUTOINCREMENT first.
-  ///
-  /// Additionally, foreign key enforcement is currently OFF at the
-  /// connection level (see `openConnection` in `app_database.dart`: only
-  /// `journal_mode` and `synchronous` are configured). The `references(...)`
-  /// clauses on `playlist_songs.song_id`, `queue_songs.song_id` and
-  /// `playback_history.song_id` therefore generate DDL but are not validated
-  /// by SQLite at runtime today. If `PRAGMA foreign_keys = ON` is ever
-  /// enabled (separate ticket), the no-hard-delete premise becomes even
-  /// more important, because SQLite would then reject deletes of referenced
-  /// rows outright.
+  /// table's rowid alias. Do not hard-delete rows from this table.
   final int id;
   final String title;
   final String trackArtistId;
   final String? albumArtistId;
   final String? albumId;
   final int? trackNumber;
+  final int? trackTotal;
   final int? discNumber;
+  final int? discTotal;
   final int durationMs;
 
   /// UNIQUE on purpose: the file path is the upsert key for the scanner.
-  /// A rescan of an existing folder matches on this column (via
-  /// `DoUpdate(target: [songs.filePath])`) and updates the existing row
-  /// in place, preserving its stable [id]. Without this constraint SQLite
-  /// cannot resolve the upsert target and every rescan would insert a new
-  /// row per file instead of updating the existing one.
   final String filePath;
   final AudioFormat format;
   final int fileSizeBytes;
+  final int fileModifiedUtcMs;
   final List<String> genreNames;
   final int? year;
   final String? coverArtPath;
@@ -440,6 +560,13 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   final int lyricOffsetMs;
   final bool hasNoCover;
   final String sectionKey;
+  final String? composer;
+  final String? publisher;
+  final String? copyright;
+  final String? isrc;
+  final String? upc;
+  final String? comment;
+  final bool? isExplicit;
   const SongRow(
       {required this.id,
       required this.title,
@@ -447,11 +574,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       this.albumArtistId,
       this.albumId,
       this.trackNumber,
+      this.trackTotal,
       this.discNumber,
+      this.discTotal,
       required this.durationMs,
       required this.filePath,
       required this.format,
       required this.fileSizeBytes,
+      required this.fileModifiedUtcMs,
       required this.genreNames,
       this.year,
       this.coverArtPath,
@@ -463,7 +593,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       required this.isMissing,
       required this.lyricOffsetMs,
       required this.hasNoCover,
-      required this.sectionKey});
+      required this.sectionKey,
+      this.composer,
+      this.publisher,
+      this.copyright,
+      this.isrc,
+      this.upc,
+      this.comment,
+      this.isExplicit});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -479,8 +616,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     if (!nullToAbsent || trackNumber != null) {
       map['track_number'] = Variable<int>(trackNumber);
     }
+    if (!nullToAbsent || trackTotal != null) {
+      map['track_total'] = Variable<int>(trackTotal);
+    }
     if (!nullToAbsent || discNumber != null) {
       map['disc_number'] = Variable<int>(discNumber);
+    }
+    if (!nullToAbsent || discTotal != null) {
+      map['disc_total'] = Variable<int>(discTotal);
     }
     map['duration_ms'] = Variable<int>(durationMs);
     map['file_path'] = Variable<String>(filePath);
@@ -489,6 +632,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           Variable<String>($SongsTable.$converterformat.toSql(format));
     }
     map['file_size_bytes'] = Variable<int>(fileSizeBytes);
+    map['file_modified_utc_ms'] = Variable<int>(fileModifiedUtcMs);
     {
       map['genre_names'] =
           Variable<String>($SongsTable.$convertergenreNames.toSql(genreNames));
@@ -512,6 +656,27 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     map['lyric_offset_ms'] = Variable<int>(lyricOffsetMs);
     map['has_no_cover'] = Variable<bool>(hasNoCover);
     map['section_key'] = Variable<String>(sectionKey);
+    if (!nullToAbsent || composer != null) {
+      map['composer'] = Variable<String>(composer);
+    }
+    if (!nullToAbsent || publisher != null) {
+      map['publisher'] = Variable<String>(publisher);
+    }
+    if (!nullToAbsent || copyright != null) {
+      map['copyright'] = Variable<String>(copyright);
+    }
+    if (!nullToAbsent || isrc != null) {
+      map['isrc'] = Variable<String>(isrc);
+    }
+    if (!nullToAbsent || upc != null) {
+      map['upc'] = Variable<String>(upc);
+    }
+    if (!nullToAbsent || comment != null) {
+      map['comment'] = Variable<String>(comment);
+    }
+    if (!nullToAbsent || isExplicit != null) {
+      map['is_explicit'] = Variable<bool>(isExplicit);
+    }
     return map;
   }
 
@@ -529,13 +694,20 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       trackNumber: trackNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(trackNumber),
+      trackTotal: trackTotal == null && nullToAbsent
+          ? const Value.absent()
+          : Value(trackTotal),
       discNumber: discNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(discNumber),
+      discTotal: discTotal == null && nullToAbsent
+          ? const Value.absent()
+          : Value(discTotal),
       durationMs: Value(durationMs),
       filePath: Value(filePath),
       format: Value(format),
       fileSizeBytes: Value(fileSizeBytes),
+      fileModifiedUtcMs: Value(fileModifiedUtcMs),
       genreNames: Value(genreNames),
       year: year == null && nullToAbsent ? const Value.absent() : Value(year),
       coverArtPath: coverArtPath == null && nullToAbsent
@@ -554,6 +726,23 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       lyricOffsetMs: Value(lyricOffsetMs),
       hasNoCover: Value(hasNoCover),
       sectionKey: Value(sectionKey),
+      composer: composer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(composer),
+      publisher: publisher == null && nullToAbsent
+          ? const Value.absent()
+          : Value(publisher),
+      copyright: copyright == null && nullToAbsent
+          ? const Value.absent()
+          : Value(copyright),
+      isrc: isrc == null && nullToAbsent ? const Value.absent() : Value(isrc),
+      upc: upc == null && nullToAbsent ? const Value.absent() : Value(upc),
+      comment: comment == null && nullToAbsent
+          ? const Value.absent()
+          : Value(comment),
+      isExplicit: isExplicit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(isExplicit),
     );
   }
 
@@ -567,11 +756,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       albumArtistId: serializer.fromJson<String?>(json['albumArtistId']),
       albumId: serializer.fromJson<String?>(json['albumId']),
       trackNumber: serializer.fromJson<int?>(json['trackNumber']),
+      trackTotal: serializer.fromJson<int?>(json['trackTotal']),
       discNumber: serializer.fromJson<int?>(json['discNumber']),
+      discTotal: serializer.fromJson<int?>(json['discTotal']),
       durationMs: serializer.fromJson<int>(json['durationMs']),
       filePath: serializer.fromJson<String>(json['filePath']),
       format: serializer.fromJson<AudioFormat>(json['format']),
       fileSizeBytes: serializer.fromJson<int>(json['fileSizeBytes']),
+      fileModifiedUtcMs: serializer.fromJson<int>(json['fileModifiedUtcMs']),
       genreNames: serializer.fromJson<List<String>>(json['genreNames']),
       year: serializer.fromJson<int?>(json['year']),
       coverArtPath: serializer.fromJson<String?>(json['coverArtPath']),
@@ -586,6 +778,13 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       lyricOffsetMs: serializer.fromJson<int>(json['lyricOffsetMs']),
       hasNoCover: serializer.fromJson<bool>(json['hasNoCover']),
       sectionKey: serializer.fromJson<String>(json['sectionKey']),
+      composer: serializer.fromJson<String?>(json['composer']),
+      publisher: serializer.fromJson<String?>(json['publisher']),
+      copyright: serializer.fromJson<String?>(json['copyright']),
+      isrc: serializer.fromJson<String?>(json['isrc']),
+      upc: serializer.fromJson<String?>(json['upc']),
+      comment: serializer.fromJson<String?>(json['comment']),
+      isExplicit: serializer.fromJson<bool?>(json['isExplicit']),
     );
   }
   @override
@@ -598,11 +797,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       'albumArtistId': serializer.toJson<String?>(albumArtistId),
       'albumId': serializer.toJson<String?>(albumId),
       'trackNumber': serializer.toJson<int?>(trackNumber),
+      'trackTotal': serializer.toJson<int?>(trackTotal),
       'discNumber': serializer.toJson<int?>(discNumber),
+      'discTotal': serializer.toJson<int?>(discTotal),
       'durationMs': serializer.toJson<int>(durationMs),
       'filePath': serializer.toJson<String>(filePath),
       'format': serializer.toJson<AudioFormat>(format),
       'fileSizeBytes': serializer.toJson<int>(fileSizeBytes),
+      'fileModifiedUtcMs': serializer.toJson<int>(fileModifiedUtcMs),
       'genreNames': serializer.toJson<List<String>>(genreNames),
       'year': serializer.toJson<int?>(year),
       'coverArtPath': serializer.toJson<String?>(coverArtPath),
@@ -615,6 +817,13 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       'lyricOffsetMs': serializer.toJson<int>(lyricOffsetMs),
       'hasNoCover': serializer.toJson<bool>(hasNoCover),
       'sectionKey': serializer.toJson<String>(sectionKey),
+      'composer': serializer.toJson<String?>(composer),
+      'publisher': serializer.toJson<String?>(publisher),
+      'copyright': serializer.toJson<String?>(copyright),
+      'isrc': serializer.toJson<String?>(isrc),
+      'upc': serializer.toJson<String?>(upc),
+      'comment': serializer.toJson<String?>(comment),
+      'isExplicit': serializer.toJson<bool?>(isExplicit),
     };
   }
 
@@ -625,11 +834,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           Value<String?> albumArtistId = const Value.absent(),
           Value<String?> albumId = const Value.absent(),
           Value<int?> trackNumber = const Value.absent(),
+          Value<int?> trackTotal = const Value.absent(),
           Value<int?> discNumber = const Value.absent(),
+          Value<int?> discTotal = const Value.absent(),
           int? durationMs,
           String? filePath,
           AudioFormat? format,
           int? fileSizeBytes,
+          int? fileModifiedUtcMs,
           List<String>? genreNames,
           Value<int?> year = const Value.absent(),
           Value<String?> coverArtPath = const Value.absent(),
@@ -641,7 +853,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           bool? isMissing,
           int? lyricOffsetMs,
           bool? hasNoCover,
-          String? sectionKey}) =>
+          String? sectionKey,
+          Value<String?> composer = const Value.absent(),
+          Value<String?> publisher = const Value.absent(),
+          Value<String?> copyright = const Value.absent(),
+          Value<String?> isrc = const Value.absent(),
+          Value<String?> upc = const Value.absent(),
+          Value<String?> comment = const Value.absent(),
+          Value<bool?> isExplicit = const Value.absent()}) =>
       SongRow(
         id: id ?? this.id,
         title: title ?? this.title,
@@ -650,11 +869,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
             albumArtistId.present ? albumArtistId.value : this.albumArtistId,
         albumId: albumId.present ? albumId.value : this.albumId,
         trackNumber: trackNumber.present ? trackNumber.value : this.trackNumber,
+        trackTotal: trackTotal.present ? trackTotal.value : this.trackTotal,
         discNumber: discNumber.present ? discNumber.value : this.discNumber,
+        discTotal: discTotal.present ? discTotal.value : this.discTotal,
         durationMs: durationMs ?? this.durationMs,
         filePath: filePath ?? this.filePath,
         format: format ?? this.format,
         fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+        fileModifiedUtcMs: fileModifiedUtcMs ?? this.fileModifiedUtcMs,
         genreNames: genreNames ?? this.genreNames,
         year: year.present ? year.value : this.year,
         coverArtPath:
@@ -672,6 +894,13 @@ class SongRow extends DataClass implements Insertable<SongRow> {
         lyricOffsetMs: lyricOffsetMs ?? this.lyricOffsetMs,
         hasNoCover: hasNoCover ?? this.hasNoCover,
         sectionKey: sectionKey ?? this.sectionKey,
+        composer: composer.present ? composer.value : this.composer,
+        publisher: publisher.present ? publisher.value : this.publisher,
+        copyright: copyright.present ? copyright.value : this.copyright,
+        isrc: isrc.present ? isrc.value : this.isrc,
+        upc: upc.present ? upc.value : this.upc,
+        comment: comment.present ? comment.value : this.comment,
+        isExplicit: isExplicit.present ? isExplicit.value : this.isExplicit,
       );
   SongRow copyWithCompanion(SongsCompanion data) {
     return SongRow(
@@ -686,8 +915,11 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       albumId: data.albumId.present ? data.albumId.value : this.albumId,
       trackNumber:
           data.trackNumber.present ? data.trackNumber.value : this.trackNumber,
+      trackTotal:
+          data.trackTotal.present ? data.trackTotal.value : this.trackTotal,
       discNumber:
           data.discNumber.present ? data.discNumber.value : this.discNumber,
+      discTotal: data.discTotal.present ? data.discTotal.value : this.discTotal,
       durationMs:
           data.durationMs.present ? data.durationMs.value : this.durationMs,
       filePath: data.filePath.present ? data.filePath.value : this.filePath,
@@ -695,6 +927,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       fileSizeBytes: data.fileSizeBytes.present
           ? data.fileSizeBytes.value
           : this.fileSizeBytes,
+      fileModifiedUtcMs: data.fileModifiedUtcMs.present
+          ? data.fileModifiedUtcMs.value
+          : this.fileModifiedUtcMs,
       genreNames:
           data.genreNames.present ? data.genreNames.value : this.genreNames,
       year: data.year.present ? data.year.value : this.year,
@@ -724,6 +959,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           data.hasNoCover.present ? data.hasNoCover.value : this.hasNoCover,
       sectionKey:
           data.sectionKey.present ? data.sectionKey.value : this.sectionKey,
+      composer: data.composer.present ? data.composer.value : this.composer,
+      publisher: data.publisher.present ? data.publisher.value : this.publisher,
+      copyright: data.copyright.present ? data.copyright.value : this.copyright,
+      isrc: data.isrc.present ? data.isrc.value : this.isrc,
+      upc: data.upc.present ? data.upc.value : this.upc,
+      comment: data.comment.present ? data.comment.value : this.comment,
+      isExplicit:
+          data.isExplicit.present ? data.isExplicit.value : this.isExplicit,
     );
   }
 
@@ -736,11 +979,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ..write('albumArtistId: $albumArtistId, ')
           ..write('albumId: $albumId, ')
           ..write('trackNumber: $trackNumber, ')
+          ..write('trackTotal: $trackTotal, ')
           ..write('discNumber: $discNumber, ')
+          ..write('discTotal: $discTotal, ')
           ..write('durationMs: $durationMs, ')
           ..write('filePath: $filePath, ')
           ..write('format: $format, ')
           ..write('fileSizeBytes: $fileSizeBytes, ')
+          ..write('fileModifiedUtcMs: $fileModifiedUtcMs, ')
           ..write('genreNames: $genreNames, ')
           ..write('year: $year, ')
           ..write('coverArtPath: $coverArtPath, ')
@@ -752,7 +998,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ..write('isMissing: $isMissing, ')
           ..write('lyricOffsetMs: $lyricOffsetMs, ')
           ..write('hasNoCover: $hasNoCover, ')
-          ..write('sectionKey: $sectionKey')
+          ..write('sectionKey: $sectionKey, ')
+          ..write('composer: $composer, ')
+          ..write('publisher: $publisher, ')
+          ..write('copyright: $copyright, ')
+          ..write('isrc: $isrc, ')
+          ..write('upc: $upc, ')
+          ..write('comment: $comment, ')
+          ..write('isExplicit: $isExplicit')
           ..write(')'))
         .toString();
   }
@@ -765,11 +1018,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
         albumArtistId,
         albumId,
         trackNumber,
+        trackTotal,
         discNumber,
+        discTotal,
         durationMs,
         filePath,
         format,
         fileSizeBytes,
+        fileModifiedUtcMs,
         genreNames,
         year,
         coverArtPath,
@@ -781,7 +1037,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
         isMissing,
         lyricOffsetMs,
         hasNoCover,
-        sectionKey
+        sectionKey,
+        composer,
+        publisher,
+        copyright,
+        isrc,
+        upc,
+        comment,
+        isExplicit
       ]);
   @override
   bool operator ==(Object other) =>
@@ -793,11 +1056,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           other.albumArtistId == this.albumArtistId &&
           other.albumId == this.albumId &&
           other.trackNumber == this.trackNumber &&
+          other.trackTotal == this.trackTotal &&
           other.discNumber == this.discNumber &&
+          other.discTotal == this.discTotal &&
           other.durationMs == this.durationMs &&
           other.filePath == this.filePath &&
           other.format == this.format &&
           other.fileSizeBytes == this.fileSizeBytes &&
+          other.fileModifiedUtcMs == this.fileModifiedUtcMs &&
           other.genreNames == this.genreNames &&
           other.year == this.year &&
           other.coverArtPath == this.coverArtPath &&
@@ -809,7 +1075,14 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           other.isMissing == this.isMissing &&
           other.lyricOffsetMs == this.lyricOffsetMs &&
           other.hasNoCover == this.hasNoCover &&
-          other.sectionKey == this.sectionKey);
+          other.sectionKey == this.sectionKey &&
+          other.composer == this.composer &&
+          other.publisher == this.publisher &&
+          other.copyright == this.copyright &&
+          other.isrc == this.isrc &&
+          other.upc == this.upc &&
+          other.comment == this.comment &&
+          other.isExplicit == this.isExplicit);
 }
 
 class SongsCompanion extends UpdateCompanion<SongRow> {
@@ -819,11 +1092,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<String?> albumArtistId;
   final Value<String?> albumId;
   final Value<int?> trackNumber;
+  final Value<int?> trackTotal;
   final Value<int?> discNumber;
+  final Value<int?> discTotal;
   final Value<int> durationMs;
   final Value<String> filePath;
   final Value<AudioFormat> format;
   final Value<int> fileSizeBytes;
+  final Value<int> fileModifiedUtcMs;
   final Value<List<String>> genreNames;
   final Value<int?> year;
   final Value<String?> coverArtPath;
@@ -836,6 +1112,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<int> lyricOffsetMs;
   final Value<bool> hasNoCover;
   final Value<String> sectionKey;
+  final Value<String?> composer;
+  final Value<String?> publisher;
+  final Value<String?> copyright;
+  final Value<String?> isrc;
+  final Value<String?> upc;
+  final Value<String?> comment;
+  final Value<bool?> isExplicit;
   const SongsCompanion({
     this.id = const Value.absent(),
     this.title = const Value.absent(),
@@ -843,11 +1126,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.albumArtistId = const Value.absent(),
     this.albumId = const Value.absent(),
     this.trackNumber = const Value.absent(),
+    this.trackTotal = const Value.absent(),
     this.discNumber = const Value.absent(),
+    this.discTotal = const Value.absent(),
     this.durationMs = const Value.absent(),
     this.filePath = const Value.absent(),
     this.format = const Value.absent(),
     this.fileSizeBytes = const Value.absent(),
+    this.fileModifiedUtcMs = const Value.absent(),
     this.genreNames = const Value.absent(),
     this.year = const Value.absent(),
     this.coverArtPath = const Value.absent(),
@@ -860,6 +1146,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.lyricOffsetMs = const Value.absent(),
     this.hasNoCover = const Value.absent(),
     this.sectionKey = const Value.absent(),
+    this.composer = const Value.absent(),
+    this.publisher = const Value.absent(),
+    this.copyright = const Value.absent(),
+    this.isrc = const Value.absent(),
+    this.upc = const Value.absent(),
+    this.comment = const Value.absent(),
+    this.isExplicit = const Value.absent(),
   });
   SongsCompanion.insert({
     this.id = const Value.absent(),
@@ -868,11 +1161,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.albumArtistId = const Value.absent(),
     this.albumId = const Value.absent(),
     this.trackNumber = const Value.absent(),
+    this.trackTotal = const Value.absent(),
     this.discNumber = const Value.absent(),
+    this.discTotal = const Value.absent(),
     required int durationMs,
     required String filePath,
     required AudioFormat format,
     required int fileSizeBytes,
+    this.fileModifiedUtcMs = const Value.absent(),
     required List<String> genreNames,
     this.year = const Value.absent(),
     this.coverArtPath = const Value.absent(),
@@ -885,6 +1181,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.lyricOffsetMs = const Value.absent(),
     this.hasNoCover = const Value.absent(),
     this.sectionKey = const Value.absent(),
+    this.composer = const Value.absent(),
+    this.publisher = const Value.absent(),
+    this.copyright = const Value.absent(),
+    this.isrc = const Value.absent(),
+    this.upc = const Value.absent(),
+    this.comment = const Value.absent(),
+    this.isExplicit = const Value.absent(),
   })  : title = Value(title),
         trackArtistId = Value(trackArtistId),
         durationMs = Value(durationMs),
@@ -900,11 +1203,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Expression<String>? albumArtistId,
     Expression<String>? albumId,
     Expression<int>? trackNumber,
+    Expression<int>? trackTotal,
     Expression<int>? discNumber,
+    Expression<int>? discTotal,
     Expression<int>? durationMs,
     Expression<String>? filePath,
     Expression<String>? format,
     Expression<int>? fileSizeBytes,
+    Expression<int>? fileModifiedUtcMs,
     Expression<String>? genreNames,
     Expression<int>? year,
     Expression<String>? coverArtPath,
@@ -917,6 +1223,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Expression<int>? lyricOffsetMs,
     Expression<bool>? hasNoCover,
     Expression<String>? sectionKey,
+    Expression<String>? composer,
+    Expression<String>? publisher,
+    Expression<String>? copyright,
+    Expression<String>? isrc,
+    Expression<String>? upc,
+    Expression<String>? comment,
+    Expression<bool>? isExplicit,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -925,11 +1238,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       if (albumArtistId != null) 'album_artist_id': albumArtistId,
       if (albumId != null) 'album_id': albumId,
       if (trackNumber != null) 'track_number': trackNumber,
+      if (trackTotal != null) 'track_total': trackTotal,
       if (discNumber != null) 'disc_number': discNumber,
+      if (discTotal != null) 'disc_total': discTotal,
       if (durationMs != null) 'duration_ms': durationMs,
       if (filePath != null) 'file_path': filePath,
       if (format != null) 'format': format,
       if (fileSizeBytes != null) 'file_size_bytes': fileSizeBytes,
+      if (fileModifiedUtcMs != null) 'file_modified_utc_ms': fileModifiedUtcMs,
       if (genreNames != null) 'genre_names': genreNames,
       if (year != null) 'year': year,
       if (coverArtPath != null) 'cover_art_path': coverArtPath,
@@ -942,6 +1258,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       if (lyricOffsetMs != null) 'lyric_offset_ms': lyricOffsetMs,
       if (hasNoCover != null) 'has_no_cover': hasNoCover,
       if (sectionKey != null) 'section_key': sectionKey,
+      if (composer != null) 'composer': composer,
+      if (publisher != null) 'publisher': publisher,
+      if (copyright != null) 'copyright': copyright,
+      if (isrc != null) 'isrc': isrc,
+      if (upc != null) 'upc': upc,
+      if (comment != null) 'comment': comment,
+      if (isExplicit != null) 'is_explicit': isExplicit,
     });
   }
 
@@ -952,11 +1275,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       Value<String?>? albumArtistId,
       Value<String?>? albumId,
       Value<int?>? trackNumber,
+      Value<int?>? trackTotal,
       Value<int?>? discNumber,
+      Value<int?>? discTotal,
       Value<int>? durationMs,
       Value<String>? filePath,
       Value<AudioFormat>? format,
       Value<int>? fileSizeBytes,
+      Value<int>? fileModifiedUtcMs,
       Value<List<String>>? genreNames,
       Value<int?>? year,
       Value<String?>? coverArtPath,
@@ -968,7 +1294,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       Value<bool>? isMissing,
       Value<int>? lyricOffsetMs,
       Value<bool>? hasNoCover,
-      Value<String>? sectionKey}) {
+      Value<String>? sectionKey,
+      Value<String?>? composer,
+      Value<String?>? publisher,
+      Value<String?>? copyright,
+      Value<String?>? isrc,
+      Value<String?>? upc,
+      Value<String?>? comment,
+      Value<bool?>? isExplicit}) {
     return SongsCompanion(
       id: id ?? this.id,
       title: title ?? this.title,
@@ -976,11 +1309,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       albumArtistId: albumArtistId ?? this.albumArtistId,
       albumId: albumId ?? this.albumId,
       trackNumber: trackNumber ?? this.trackNumber,
+      trackTotal: trackTotal ?? this.trackTotal,
       discNumber: discNumber ?? this.discNumber,
+      discTotal: discTotal ?? this.discTotal,
       durationMs: durationMs ?? this.durationMs,
       filePath: filePath ?? this.filePath,
       format: format ?? this.format,
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+      fileModifiedUtcMs: fileModifiedUtcMs ?? this.fileModifiedUtcMs,
       genreNames: genreNames ?? this.genreNames,
       year: year ?? this.year,
       coverArtPath: coverArtPath ?? this.coverArtPath,
@@ -993,6 +1329,13 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       lyricOffsetMs: lyricOffsetMs ?? this.lyricOffsetMs,
       hasNoCover: hasNoCover ?? this.hasNoCover,
       sectionKey: sectionKey ?? this.sectionKey,
+      composer: composer ?? this.composer,
+      publisher: publisher ?? this.publisher,
+      copyright: copyright ?? this.copyright,
+      isrc: isrc ?? this.isrc,
+      upc: upc ?? this.upc,
+      comment: comment ?? this.comment,
+      isExplicit: isExplicit ?? this.isExplicit,
     );
   }
 
@@ -1017,8 +1360,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     if (trackNumber.present) {
       map['track_number'] = Variable<int>(trackNumber.value);
     }
+    if (trackTotal.present) {
+      map['track_total'] = Variable<int>(trackTotal.value);
+    }
     if (discNumber.present) {
       map['disc_number'] = Variable<int>(discNumber.value);
+    }
+    if (discTotal.present) {
+      map['disc_total'] = Variable<int>(discTotal.value);
     }
     if (durationMs.present) {
       map['duration_ms'] = Variable<int>(durationMs.value);
@@ -1032,6 +1381,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     }
     if (fileSizeBytes.present) {
       map['file_size_bytes'] = Variable<int>(fileSizeBytes.value);
+    }
+    if (fileModifiedUtcMs.present) {
+      map['file_modified_utc_ms'] = Variable<int>(fileModifiedUtcMs.value);
     }
     if (genreNames.present) {
       map['genre_names'] = Variable<String>(
@@ -1070,6 +1422,27 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     if (sectionKey.present) {
       map['section_key'] = Variable<String>(sectionKey.value);
     }
+    if (composer.present) {
+      map['composer'] = Variable<String>(composer.value);
+    }
+    if (publisher.present) {
+      map['publisher'] = Variable<String>(publisher.value);
+    }
+    if (copyright.present) {
+      map['copyright'] = Variable<String>(copyright.value);
+    }
+    if (isrc.present) {
+      map['isrc'] = Variable<String>(isrc.value);
+    }
+    if (upc.present) {
+      map['upc'] = Variable<String>(upc.value);
+    }
+    if (comment.present) {
+      map['comment'] = Variable<String>(comment.value);
+    }
+    if (isExplicit.present) {
+      map['is_explicit'] = Variable<bool>(isExplicit.value);
+    }
     return map;
   }
 
@@ -1082,11 +1455,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
           ..write('albumArtistId: $albumArtistId, ')
           ..write('albumId: $albumId, ')
           ..write('trackNumber: $trackNumber, ')
+          ..write('trackTotal: $trackTotal, ')
           ..write('discNumber: $discNumber, ')
+          ..write('discTotal: $discTotal, ')
           ..write('durationMs: $durationMs, ')
           ..write('filePath: $filePath, ')
           ..write('format: $format, ')
           ..write('fileSizeBytes: $fileSizeBytes, ')
+          ..write('fileModifiedUtcMs: $fileModifiedUtcMs, ')
           ..write('genreNames: $genreNames, ')
           ..write('year: $year, ')
           ..write('coverArtPath: $coverArtPath, ')
@@ -1098,7 +1474,14 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
           ..write('isMissing: $isMissing, ')
           ..write('lyricOffsetMs: $lyricOffsetMs, ')
           ..write('hasNoCover: $hasNoCover, ')
-          ..write('sectionKey: $sectionKey')
+          ..write('sectionKey: $sectionKey, ')
+          ..write('composer: $composer, ')
+          ..write('publisher: $publisher, ')
+          ..write('copyright: $copyright, ')
+          ..write('isrc: $isrc, ')
+          ..write('upc: $upc, ')
+          ..write('comment: $comment, ')
+          ..write('isExplicit: $isExplicit')
           ..write(')'))
         .toString();
   }
@@ -4365,11 +4748,14 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   Value<String?> albumArtistId,
   Value<String?> albumId,
   Value<int?> trackNumber,
+  Value<int?> trackTotal,
   Value<int?> discNumber,
+  Value<int?> discTotal,
   required int durationMs,
   required String filePath,
   required AudioFormat format,
   required int fileSizeBytes,
+  Value<int> fileModifiedUtcMs,
   required List<String> genreNames,
   Value<int?> year,
   Value<String?> coverArtPath,
@@ -4382,6 +4768,13 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   Value<int> lyricOffsetMs,
   Value<bool> hasNoCover,
   Value<String> sectionKey,
+  Value<String?> composer,
+  Value<String?> publisher,
+  Value<String?> copyright,
+  Value<String?> isrc,
+  Value<String?> upc,
+  Value<String?> comment,
+  Value<bool?> isExplicit,
 });
 typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<int> id,
@@ -4390,11 +4783,14 @@ typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<String?> albumArtistId,
   Value<String?> albumId,
   Value<int?> trackNumber,
+  Value<int?> trackTotal,
   Value<int?> discNumber,
+  Value<int?> discTotal,
   Value<int> durationMs,
   Value<String> filePath,
   Value<AudioFormat> format,
   Value<int> fileSizeBytes,
+  Value<int> fileModifiedUtcMs,
   Value<List<String>> genreNames,
   Value<int?> year,
   Value<String?> coverArtPath,
@@ -4407,6 +4803,13 @@ typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<int> lyricOffsetMs,
   Value<bool> hasNoCover,
   Value<String> sectionKey,
+  Value<String?> composer,
+  Value<String?> publisher,
+  Value<String?> copyright,
+  Value<String?> isrc,
+  Value<String?> upc,
+  Value<String?> comment,
+  Value<bool?> isExplicit,
 });
 
 final class $$SongsTableReferences
@@ -4484,8 +4887,14 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
   ColumnFilters<int> get trackNumber => $composableBuilder(
       column: $table.trackNumber, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<int> get trackTotal => $composableBuilder(
+      column: $table.trackTotal, builder: (column) => ColumnFilters(column));
+
   ColumnFilters<int> get discNumber => $composableBuilder(
       column: $table.discNumber, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get discTotal => $composableBuilder(
+      column: $table.discTotal, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get durationMs => $composableBuilder(
       column: $table.durationMs, builder: (column) => ColumnFilters(column));
@@ -4500,6 +4909,10 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<int> get fileSizeBytes => $composableBuilder(
       column: $table.fileSizeBytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get fileModifiedUtcMs => $composableBuilder(
+      column: $table.fileModifiedUtcMs,
+      builder: (column) => ColumnFilters(column));
 
   ColumnWithTypeConverterFilters<List<String>, List<String>, String>
       get genreNames => $composableBuilder(
@@ -4543,6 +4956,27 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<String> get sectionKey => $composableBuilder(
       column: $table.sectionKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get composer => $composableBuilder(
+      column: $table.composer, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get publisher => $composableBuilder(
+      column: $table.publisher, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get copyright => $composableBuilder(
+      column: $table.copyright, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get isrc => $composableBuilder(
+      column: $table.isrc, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get upc => $composableBuilder(
+      column: $table.upc, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get comment => $composableBuilder(
+      column: $table.comment, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isExplicit => $composableBuilder(
+      column: $table.isExplicit, builder: (column) => ColumnFilters(column));
 
   Expression<bool> queueSongsRefs(
       Expression<bool> Function($$QueueSongsTableFilterComposer f) f) {
@@ -4637,8 +5071,14 @@ class $$SongsTableOrderingComposer
   ColumnOrderings<int> get trackNumber => $composableBuilder(
       column: $table.trackNumber, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get trackTotal => $composableBuilder(
+      column: $table.trackTotal, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get discNumber => $composableBuilder(
       column: $table.discNumber, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get discTotal => $composableBuilder(
+      column: $table.discTotal, builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<int> get durationMs => $composableBuilder(
       column: $table.durationMs, builder: (column) => ColumnOrderings(column));
@@ -4651,6 +5091,10 @@ class $$SongsTableOrderingComposer
 
   ColumnOrderings<int> get fileSizeBytes => $composableBuilder(
       column: $table.fileSizeBytes,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get fileModifiedUtcMs => $composableBuilder(
+      column: $table.fileModifiedUtcMs,
       builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<String> get genreNames => $composableBuilder(
@@ -4695,6 +5139,27 @@ class $$SongsTableOrderingComposer
 
   ColumnOrderings<String> get sectionKey => $composableBuilder(
       column: $table.sectionKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get composer => $composableBuilder(
+      column: $table.composer, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get publisher => $composableBuilder(
+      column: $table.publisher, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get copyright => $composableBuilder(
+      column: $table.copyright, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get isrc => $composableBuilder(
+      column: $table.isrc, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get upc => $composableBuilder(
+      column: $table.upc, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get comment => $composableBuilder(
+      column: $table.comment, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isExplicit => $composableBuilder(
+      column: $table.isExplicit, builder: (column) => ColumnOrderings(column));
 }
 
 class $$SongsTableAnnotationComposer
@@ -4724,8 +5189,14 @@ class $$SongsTableAnnotationComposer
   GeneratedColumn<int> get trackNumber => $composableBuilder(
       column: $table.trackNumber, builder: (column) => column);
 
+  GeneratedColumn<int> get trackTotal => $composableBuilder(
+      column: $table.trackTotal, builder: (column) => column);
+
   GeneratedColumn<int> get discNumber => $composableBuilder(
       column: $table.discNumber, builder: (column) => column);
+
+  GeneratedColumn<int> get discTotal =>
+      $composableBuilder(column: $table.discTotal, builder: (column) => column);
 
   GeneratedColumn<int> get durationMs => $composableBuilder(
       column: $table.durationMs, builder: (column) => column);
@@ -4738,6 +5209,9 @@ class $$SongsTableAnnotationComposer
 
   GeneratedColumn<int> get fileSizeBytes => $composableBuilder(
       column: $table.fileSizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get fileModifiedUtcMs => $composableBuilder(
+      column: $table.fileModifiedUtcMs, builder: (column) => column);
 
   GeneratedColumnWithTypeConverter<List<String>, String> get genreNames =>
       $composableBuilder(
@@ -4775,6 +5249,27 @@ class $$SongsTableAnnotationComposer
 
   GeneratedColumn<String> get sectionKey => $composableBuilder(
       column: $table.sectionKey, builder: (column) => column);
+
+  GeneratedColumn<String> get composer =>
+      $composableBuilder(column: $table.composer, builder: (column) => column);
+
+  GeneratedColumn<String> get publisher =>
+      $composableBuilder(column: $table.publisher, builder: (column) => column);
+
+  GeneratedColumn<String> get copyright =>
+      $composableBuilder(column: $table.copyright, builder: (column) => column);
+
+  GeneratedColumn<String> get isrc =>
+      $composableBuilder(column: $table.isrc, builder: (column) => column);
+
+  GeneratedColumn<String> get upc =>
+      $composableBuilder(column: $table.upc, builder: (column) => column);
+
+  GeneratedColumn<String> get comment =>
+      $composableBuilder(column: $table.comment, builder: (column) => column);
+
+  GeneratedColumn<bool> get isExplicit => $composableBuilder(
+      column: $table.isExplicit, builder: (column) => column);
 
   Expression<T> queueSongsRefs<T extends Object>(
       Expression<T> Function($$QueueSongsTableAnnotationComposer a) f) {
@@ -4872,11 +5367,14 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<String?> albumArtistId = const Value.absent(),
             Value<String?> albumId = const Value.absent(),
             Value<int?> trackNumber = const Value.absent(),
+            Value<int?> trackTotal = const Value.absent(),
             Value<int?> discNumber = const Value.absent(),
+            Value<int?> discTotal = const Value.absent(),
             Value<int> durationMs = const Value.absent(),
             Value<String> filePath = const Value.absent(),
             Value<AudioFormat> format = const Value.absent(),
             Value<int> fileSizeBytes = const Value.absent(),
+            Value<int> fileModifiedUtcMs = const Value.absent(),
             Value<List<String>> genreNames = const Value.absent(),
             Value<int?> year = const Value.absent(),
             Value<String?> coverArtPath = const Value.absent(),
@@ -4889,6 +5387,13 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int> lyricOffsetMs = const Value.absent(),
             Value<bool> hasNoCover = const Value.absent(),
             Value<String> sectionKey = const Value.absent(),
+            Value<String?> composer = const Value.absent(),
+            Value<String?> publisher = const Value.absent(),
+            Value<String?> copyright = const Value.absent(),
+            Value<String?> isrc = const Value.absent(),
+            Value<String?> upc = const Value.absent(),
+            Value<String?> comment = const Value.absent(),
+            Value<bool?> isExplicit = const Value.absent(),
           }) =>
               SongsCompanion(
             id: id,
@@ -4897,11 +5402,14 @@ class $$SongsTableTableManager extends RootTableManager<
             albumArtistId: albumArtistId,
             albumId: albumId,
             trackNumber: trackNumber,
+            trackTotal: trackTotal,
             discNumber: discNumber,
+            discTotal: discTotal,
             durationMs: durationMs,
             filePath: filePath,
             format: format,
             fileSizeBytes: fileSizeBytes,
+            fileModifiedUtcMs: fileModifiedUtcMs,
             genreNames: genreNames,
             year: year,
             coverArtPath: coverArtPath,
@@ -4914,6 +5422,13 @@ class $$SongsTableTableManager extends RootTableManager<
             lyricOffsetMs: lyricOffsetMs,
             hasNoCover: hasNoCover,
             sectionKey: sectionKey,
+            composer: composer,
+            publisher: publisher,
+            copyright: copyright,
+            isrc: isrc,
+            upc: upc,
+            comment: comment,
+            isExplicit: isExplicit,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -4922,11 +5437,14 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<String?> albumArtistId = const Value.absent(),
             Value<String?> albumId = const Value.absent(),
             Value<int?> trackNumber = const Value.absent(),
+            Value<int?> trackTotal = const Value.absent(),
             Value<int?> discNumber = const Value.absent(),
+            Value<int?> discTotal = const Value.absent(),
             required int durationMs,
             required String filePath,
             required AudioFormat format,
             required int fileSizeBytes,
+            Value<int> fileModifiedUtcMs = const Value.absent(),
             required List<String> genreNames,
             Value<int?> year = const Value.absent(),
             Value<String?> coverArtPath = const Value.absent(),
@@ -4939,6 +5457,13 @@ class $$SongsTableTableManager extends RootTableManager<
             Value<int> lyricOffsetMs = const Value.absent(),
             Value<bool> hasNoCover = const Value.absent(),
             Value<String> sectionKey = const Value.absent(),
+            Value<String?> composer = const Value.absent(),
+            Value<String?> publisher = const Value.absent(),
+            Value<String?> copyright = const Value.absent(),
+            Value<String?> isrc = const Value.absent(),
+            Value<String?> upc = const Value.absent(),
+            Value<String?> comment = const Value.absent(),
+            Value<bool?> isExplicit = const Value.absent(),
           }) =>
               SongsCompanion.insert(
             id: id,
@@ -4947,11 +5472,14 @@ class $$SongsTableTableManager extends RootTableManager<
             albumArtistId: albumArtistId,
             albumId: albumId,
             trackNumber: trackNumber,
+            trackTotal: trackTotal,
             discNumber: discNumber,
+            discTotal: discTotal,
             durationMs: durationMs,
             filePath: filePath,
             format: format,
             fileSizeBytes: fileSizeBytes,
+            fileModifiedUtcMs: fileModifiedUtcMs,
             genreNames: genreNames,
             year: year,
             coverArtPath: coverArtPath,
@@ -4964,6 +5492,13 @@ class $$SongsTableTableManager extends RootTableManager<
             lyricOffsetMs: lyricOffsetMs,
             hasNoCover: hasNoCover,
             sectionKey: sectionKey,
+            composer: composer,
+            publisher: publisher,
+            copyright: copyright,
+            isrc: isrc,
+            upc: upc,
+            comment: comment,
+            isExplicit: isExplicit,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) =>

@@ -25,44 +25,24 @@ import '../local/mappers/song_mapper.dart';
 import '../sources/audio_file_scanner.dart';
 import '../sources/metadata_datasource.dart';
 
-/// Content-addressed cache key for a cover image.
-///
-/// SHA-256 over the raw image bytes, lowercase hex. This is stable
-/// across isolates AND across process restarts, so two songs whose
-/// audio files embed the exact same image share one cached `.jpg`.
-///
-/// See ARCHITECTURE.md §2.5 for the diagnosis of the legacy
-/// `String.hashCode`-based key.
+/// Content-addressed cache key for a cover image (SHA-256 over raw image bytes).
 String computeCoverId(Uint8List coverBytes) {
   return sha256.convert(coverBytes).toString();
 }
 
-/// Fallback artist string used when a metadata read yields no artist.
-///
-/// Kept as a single file-level constant because it participates in TWO
-/// contracts that must not drift:
-///   1. [_buildSong] writes it as the default `trackArtistId`.
-///   2. [SongRepositoryImpl.refreshFallbackMetadata] queries for it to
-///      identify rows that look like a never-successful metadata read.
 const _fallbackArtistName = 'Unknown Artist';
 
 /// Per-file input passed to scan worker isolates.
-///
-/// [existingFileSizeBytes] is null for files not yet present in `songs`.
-/// When non-null, the worker compares it with the file's actual `stat.size`
-/// inside the isolate so cover extraction only runs when needed (new file,
-/// modified file size, or [needsCoverIfSameSize] is true).
 typedef ScanWorkerFileInput = ({
   String path,
   AudioFormat format,
   int? existingFileSizeBytes,
+  int? existingFileModifiedUtcMs,
   bool needsCoverIfSameSize,
+  bool skipUnchanged,
 });
 
 /// Seam for spawning scan workers during `_reparseAndUpsert`.
-/// Defaults to `Isolate.spawn(_workerIsolateEntry, ...)` in production;
-/// tests supply a synthetic spawner to drive batching, coalescing, and
-/// cancellation deterministically without touching real audio files.
 @visibleForTesting
 typedef ScanWorkerSpawner = Future<void> Function(
   List<ScanWorkerFileInput> files,
@@ -92,16 +72,12 @@ final class _IndexingProgress extends _IndexingMessage {
 
 final class _IndexingProfile extends _IndexingMessage {
   const _IndexingProfile({
-    required this.readMetadataMicroseconds,
-    required this.readMetadataCalls,
     required this.readAllMetadataMicroseconds,
     required this.readAllMetadataCalls,
     required this.cacheCoverArtMicroseconds,
     required this.cacheCoverArtCalls,
   });
 
-  final int readMetadataMicroseconds;
-  final int readMetadataCalls;
   final int readAllMetadataMicroseconds;
   final int readAllMetadataCalls;
   final int cacheCoverArtMicroseconds;
@@ -118,8 +94,6 @@ final class _IndexingFailed extends _IndexingMessage {
 }
 
 class _WorkerTimingAccumulator {
-  int readMetadataMicroseconds = 0;
-  int readMetadataCalls = 0;
   int readAllMetadataMicroseconds = 0;
   int readAllMetadataCalls = 0;
   int cacheCoverArtMicroseconds = 0;
@@ -127,10 +101,6 @@ class _WorkerTimingAccumulator {
 
   void record(String phase, int elapsedMicroseconds) {
     switch (phase) {
-      case 'amr.readMetadata':
-        readMetadataMicroseconds += elapsedMicroseconds;
-        readMetadataCalls++;
-        break;
       case 'amr.readAllMetadata':
         readAllMetadataMicroseconds += elapsedMicroseconds;
         readAllMetadataCalls++;
@@ -144,8 +114,6 @@ class _WorkerTimingAccumulator {
 
   _IndexingProfile snapshot() {
     return _IndexingProfile(
-      readMetadataMicroseconds: readMetadataMicroseconds,
-      readMetadataCalls: readMetadataCalls,
       readAllMetadataMicroseconds: readAllMetadataMicroseconds,
       readAllMetadataCalls: readAllMetadataCalls,
       cacheCoverArtMicroseconds: cacheCoverArtMicroseconds,
@@ -173,7 +141,6 @@ class _ScanPhaseTotals {
 class _ScanProfile {
   static const phases = <String>[
     'walk',
-    'amr.readMetadata',
     'amr.readAllMetadata',
     'cacheCoverArt',
     'flushBatch',
@@ -197,12 +164,6 @@ class _ScanProfile {
   }
 
   void addWorkerProfile(_IndexingProfile snapshot) {
-    add(
-      'amr.readMetadata',
-      elapsedMicroseconds: snapshot.readMetadataMicroseconds,
-      calls: snapshot.readMetadataCalls,
-      filesProcessed: snapshot.readMetadataCalls,
-    );
     add(
       'amr.readAllMetadata',
       elapsedMicroseconds: snapshot.readAllMetadataMicroseconds,
@@ -291,7 +252,9 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
           metadataReader: metadataReader,
           coverArtCacheDirectory: args.coverArtCacheDirectory,
           existingFileSizeBytes: item.existingFileSizeBytes,
+          existingFileModifiedUtcMs: item.existingFileModifiedUtcMs,
           needsCoverIfSameSize: item.needsCoverIfSameSize,
+          skipUnchanged: item.skipUnchanged,
         );
       } catch (_) {}
 
@@ -308,7 +271,6 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
     completionMessage = _IndexingFailed(e.toString());
   }
 
-  // The profile must arrive before the terminal message closes the receiver.
   args.sendPort.send(workerTiming.snapshot());
   args.sendPort.send(completionMessage);
 }
@@ -319,10 +281,25 @@ Future<({Song song, bool updateCover})?> _buildSong(
   required MetadataDatasource metadataReader,
   required String coverArtCacheDirectory,
   required int? existingFileSizeBytes,
+  required int? existingFileModifiedUtcMs,
   required bool needsCoverIfSameSize,
+  required bool skipUnchanged,
 }) async {
   final file = File(path);
   final stat = await file.stat();
+  final DateTime modifiedUtc = stat.modified.toUtc();
+  final int fileModifiedUtcMs = modifiedUtc.millisecondsSinceEpoch;
+
+  final bool isUnchanged = existingFileSizeBytes != null &&
+      existingFileSizeBytes == stat.size &&
+      existingFileModifiedUtcMs != null &&
+      existingFileModifiedUtcMs > 0 &&
+      existingFileModifiedUtcMs == fileModifiedUtcMs;
+
+  if (skipUnchanged && isUnchanged && !needsCoverIfSameSize) {
+    return null;
+  }
+
   final bool extractCover = existingFileSizeBytes == null ||
       existingFileSizeBytes != stat.size ||
       needsCoverIfSameSize;
@@ -331,9 +308,12 @@ Future<({Song song, bool updateCover})?> _buildSong(
 
   String title = p.basenameWithoutExtension(path);
   String artist = _fallbackArtistName;
+  String? albumArtist;
   String? album;
   int? trackNumber;
+  int? trackTotal;
   int? discNumber;
+  int? discTotal;
   Duration duration = Duration.zero;
   List<String> genres = const [];
   int? year;
@@ -341,6 +321,13 @@ Future<({Song song, bool updateCover})?> _buildSong(
   bool hasNoCover = false;
   double? replayGainTrackDb;
   double? replayGainAlbumDb;
+  String? composer;
+  String? publisher;
+  String? copyright;
+  String? isrc;
+  String? upc;
+  String? comment;
+  bool? isExplicit;
 
   try {
     final extracted = await metadataReader.read(
@@ -351,24 +338,29 @@ Future<({Song song, bool updateCover})?> _buildSong(
     );
     title = extracted.title ?? title;
     artist = extracted.artist ?? artist;
+    albumArtist = extracted.albumArtist;
     album = extracted.album;
     trackNumber = extracted.trackNumber;
+    trackTotal = extracted.trackTotal;
     discNumber = extracted.discNumber;
+    discTotal = extracted.discTotal;
     duration = extracted.duration;
     genres = extracted.genres;
     year = extracted.year;
+    composer = extracted.composer;
+    publisher = extracted.publisher;
+    copyright = extracted.copyright;
+    isrc = extracted.isrc;
+    upc = extracted.upc;
+    comment = extracted.comment;
+    isExplicit = extracted.isExplicit;
 
-    // A song has no cover only when cover extraction ran and its file carries
-    // no picture. A picture that fails to persist below keeps hasNoCover =
-    // false so it stays retryable on the next scan.
     hasNoCover = extractCover && extracted.coverArtBytes == null;
 
     replayGainTrackDb = extracted.replayGainTrackDb;
     replayGainAlbumDb = extracted.replayGainAlbumDb;
 
     if (extractCover && extracted.coverArtBytes != null) {
-      // T3: content-addressed cache key. SHA-256 over raw image bytes is
-      // stable across isolates and across runs (ARCHITECTURE.md §2.5).
       coverArtPath = await metadataReader.cacheCoverArt(
         coverBytes: extracted.coverArtBytes!,
         cacheDirectory: coverArtCacheDirectory,
@@ -383,13 +375,17 @@ Future<({Song song, bool updateCover})?> _buildSong(
     id: placeholderId,
     title: title,
     trackArtistId: ArtistId(artist),
+    albumArtistId: albumArtist == null ? null : ArtistId(albumArtist),
     albumId: album == null ? null : AlbumId(album),
     trackNumber: trackNumber,
+    trackTotal: trackTotal,
     discNumber: discNumber,
+    discTotal: discTotal,
     duration: duration,
     filePath: path,
     format: format,
     fileSizeBytes: stat.size,
+    fileModifiedUtc: modifiedUtc,
     genreNames: genres,
     year: year,
     coverArtPath: coverArtPath,
@@ -398,6 +394,13 @@ Future<({Song song, bool updateCover})?> _buildSong(
     dateAddedUtc: DateTime.now().toUtc(),
     hasNoCover: hasNoCover,
     sectionKey: _computeSectionKey(title),
+    composer: composer,
+    publisher: publisher,
+    copyright: copyright,
+    isrc: isrc,
+    upc: upc,
+    comment: comment,
+    isExplicit: isExplicit,
   ).valueOrNull;
 
   if (song == null) {
@@ -557,9 +560,6 @@ class SongRepositoryImpl implements SongRepository {
 
   bool _isScanning = false;
 
-  // Shared across all SongRepositoryImpl instances in the isolate (e.g.
-  // main()'s T9 recovery instance and Riverpod's songRepositoryProvider)
-  // so backup restore can cancel active background writes before closing _db.
   static int _restoreCancelEpoch = 0;
   static final List<VoidCallback> _activeCancelCallbacks = <VoidCallback>[];
   static final Set<Future<void>> _inFlightDbWrites = <Future<void>>{};
@@ -724,18 +724,12 @@ class SongRepositoryImpl implements SongRepository {
       pass: 'scan',
       wallWatch: wallWatch,
       cancelEpoch: startEpoch,
+      skipUnchanged: true,
     );
   }
 
-  /// Single-pass metadata and cover extraction + selective upsert over
-  /// [allFiles].
-  ///
-  /// Preloads existing `(filePath, fileSizeBytes, coverArtPath, hasNoCover)`
-  /// from `songs` once so each worker decides per file whether cover
-  /// extraction is needed: new files, files whose byte size changed, or
-  /// pending rows (`coverArtPath == null && !hasNoCover`) extract and cache
-  /// cover art in the same read; unchanged files whose cover state is already
-  /// resolved skip image decoding and preserve existing cover columns on update.
+  /// Single-pass, incremental metadata and cover extraction + selective upsert
+  /// over [allFiles].
   Future<Result<void, Failure>> _reparseAndUpsert(
     List<(String, AudioFormat)> allFiles, {
     void Function(int current, int total)? onProgress,
@@ -743,14 +737,17 @@ class SongRepositoryImpl implements SongRepository {
     required String pass,
     Stopwatch? wallWatch,
     required int cancelEpoch,
+    required bool skipUnchanged,
   }) async {
     final passWallWatch = wallWatch ?? (Stopwatch()..start());
 
     final existingMeta = <String,
         ({
       int fileSizeBytes,
+      int fileModifiedUtcMs,
       String? coverArtPath,
       bool hasNoCover,
+      bool isMissing,
     })>{};
 
     try {
@@ -758,8 +755,10 @@ class SongRepositoryImpl implements SongRepository {
             ..addColumns([
               _db.songs.filePath,
               _db.songs.fileSizeBytes,
+              _db.songs.fileModifiedUtcMs,
               _db.songs.coverArtPath,
               _db.songs.hasNoCover,
+              _db.songs.isMissing,
             ]))
           .get();
       for (final row in existingRows) {
@@ -768,8 +767,10 @@ class SongRepositoryImpl implements SongRepository {
         if (path != null && size != null) {
           existingMeta[path] = (
             fileSizeBytes: size,
+            fileModifiedUtcMs: row.read(_db.songs.fileModifiedUtcMs) ?? 0,
             coverArtPath: row.read(_db.songs.coverArtPath),
             hasNoCover: row.read(_db.songs.hasNoCover) ?? false,
+            isMissing: row.read(_db.songs.isMissing) ?? false,
           );
         }
       }
@@ -795,9 +796,12 @@ class SongRepositoryImpl implements SongRepository {
           path: path,
           format: format,
           existingFileSizeBytes: existingMeta[path]?.fileSizeBytes,
+          existingFileModifiedUtcMs: existingMeta[path]?.fileModifiedUtcMs,
           needsCoverIfSameSize: existingMeta[path] == null ||
               (existingMeta[path]!.coverArtPath == null &&
                   !existingMeta[path]!.hasNoCover),
+          skipUnchanged:
+              skipUnchanged && !(existingMeta[path]?.isMissing ?? false),
         ),
     ];
 
@@ -1023,6 +1027,7 @@ class SongRepositoryImpl implements SongRepository {
       profile: _ScanProfile(),
       pass: 't9_recovery',
       cancelEpoch: startEpoch,
+      skipUnchanged: false,
     );
   }
 
@@ -1191,10 +1196,6 @@ class SongRepositoryImpl implements SongRepository {
     bool isAscending = true,
     String query = '',
   }) {
-    // No `.distinct()` here on purpose. See Sprint9_P0_T2.md §2.3:
-    // deduplication via `Song.==` (which compares only by id) would silence
-    // content changes (coverArtPath, title, isMissing, ...) on songs already
-    // present in the window — exactly the ghost-cover bug T1+T2 close.
     final trimmed = query.trim();
 
     if (trimmed.isEmpty) {
@@ -1286,11 +1287,6 @@ class SongRepositoryImpl implements SongRepository {
 
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
 
-    // readsFrom: {_db.songs} is REQUIRED — see Sprint9_P0_T2.md §2.6.
-    // The SQL only names `songs_fts`, a virtual FTS5 external-content table
-    // whose content is maintained by triggers on `songs`. Declaring `songs`
-    // explicitly anchors reactivity to the physical table that the scanner
-    // writes to.
     return _db
         .customSelect(
           'SELECT COUNT(*) AS n FROM songs_fts WHERE songs_fts MATCH ?',

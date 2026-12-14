@@ -388,7 +388,7 @@ void main() {
         final wrongDbFile = File(p.join(rawDir.path, 'nexo.sqlite'));
         final raw = sqlite.sqlite3.open(wrongDbFile.path);
         raw.execute('CREATE TABLE unrelated (x INTEGER);');
-        raw.execute('PRAGMA user_version = 17;');
+        raw.execute('PRAGMA user_version = 18;');
         raw.close();
 
         final bytes = wrongDbFile.readAsBytesSync();
@@ -541,8 +541,7 @@ void main() {
         'protection)', () async {
       await seedSong('Original Song', '/music/original.mp3');
 
-      final bigPayload =
-          Uint8List(256 * 1024); // compresses tiny, expands 256 KB
+      final bigPayload = Uint8List(256 * 1024);
       final archive = Archive()
         ..addFile(ArchiveFile('nexo.sqlite', bigPayload.length, bigPayload));
       final bombZip = writeZipFromArchive(archive, 'bomb.zip');
@@ -600,13 +599,7 @@ void main() {
           final restoredSongs = await reopened.select(reopened.songs).get();
           expect(
               restoredSongs.map((s) => s.title), ['Restored Without Covers']);
-          expect(
-            restoredSongs.single.coverArtPath,
-            isNull,
-            reason: 'Dangling cover_art_path must be nulled when backup omits '
-                'covers/ so UI avoids missing-file errors and Force Rescan can '
-                're-extract them.',
-          );
+          expect(restoredSongs.single.coverArtPath, isNull);
           expect(restoredSongs.single.hasNoCover, isFalse);
         } finally {
           await reopened.close();
@@ -667,8 +660,6 @@ void main() {
           ..addFile(ArchiveFile('nexo.sqlite', bytes.length, bytes));
         final zip = writeZipFromArchive(archive, 'clean_restore.zip');
 
-        // Close active DB first, then leave corrupt residual -wal/-shm files
-        // on disk as would remain after an abnormal crash.
         await db.close();
         final walFile = File(p.join(supportDir.path, 'nexo.sqlite-wal'))
           ..writeAsBytesSync([0xDE, 0xAD, 0xBE, 0xEF]);
@@ -724,7 +715,7 @@ void main() {
           expect(songs.map((s) => s.title), ['Legacy v16 Song']);
           final ver =
               await reopened.customSelect('PRAGMA user_version;').getSingle();
-          expect(ver.data['user_version'], 17);
+          expect(ver.data['user_version'], 18);
         } finally {
           await reopened.close();
         }

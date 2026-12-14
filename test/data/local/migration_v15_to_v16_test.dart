@@ -5,20 +5,6 @@ import 'package:path/path.dart' as p;
 
 import 'package:nexo/data/local/app_database.dart';
 
-/// Sprint 9 / T2 schema 16 migration test.
-///
-/// Schema 16 adds functional sort indexes (LOWER(title), LOWER(track_artist_id),
-/// LOWER(album_id)) plus plain-column indexes for year, duration_ms, and
-/// date_added_utc_ms, and runs ANALYZE. No column or table shape changes —
-/// the migration is purely DDL addition. These indexes are what makes
-/// LIMIT/OFFSET pagination viable (see Sprint9_P0_T2.md §5.1 and §5.3: 38.12
-/// ms → 1.13 ms median OFFSET 10000 on 15,000 rows).
-///
-/// The migration must be idempotent: it is invoked from both `onCreate`
-/// (fresh installs at v16) and `onUpgrade(from < 16)` (upgrades from any
-/// version 15 or earlier). This file verifies the two paths reach the same
-/// end state and that a downgraded v15 DB is upgraded correctly.
-
 const _expectedIndexes = [
   'idx_songs_title_lower',
   'idx_songs_artist_lower',
@@ -63,17 +49,13 @@ void main() {
     test('creates every sort index on a new DB', () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
-        // Lazy-open: onCreate runs on the first query.
         await db.customSelect('SELECT 1').get();
 
         final version = await _readSchemaVersion(db);
-        expect(version, 17);
+        expect(version, 18);
 
         final indexes = await _readSortIndexNames(db);
-        expect(indexes, containsAll(_expectedIndexes),
-            reason: 'onCreate must call _createSortIndexes — without this, '
-                'a fresh install at v16 would be missing the indexes that '
-                'make pagination viable, and §5.3 would not apply.');
+        expect(indexes, containsAll(_expectedIndexes));
       } finally {
         await db.close();
       }
@@ -85,7 +67,6 @@ void main() {
       try {
         await db.customSelect('SELECT 1').get();
 
-        // Seed a handful of rows so the planner has something to consider.
         for (var i = 0; i < 20; i++) {
           await db.customStatement(
             'INSERT INTO songs ('
@@ -115,9 +96,7 @@ void main() {
             .get();
         final detail =
             plan.map((r) => r.data['detail'] as String? ?? '').join(' | ');
-        expect(detail.toLowerCase(), contains('idx_songs_title_lower'),
-            reason: 'The LOWER(title) ORDER BY must hit the functional '
-                'index; otherwise §5.1 numbers apply, not §5.3. Got: $detail');
+        expect(detail.toLowerCase(), contains('idx_songs_title_lower'));
       } finally {
         await db.close();
       }
@@ -127,14 +106,11 @@ void main() {
   group('Schema 16 — migration from v15 (onUpgrade path)', () {
     test('v15 → v16 recreates the sort indexes when they were missing',
         () async {
-      // Step 1: open fresh at v16, then simulate a v15 DB by dropping the
-      // new indexes and downgrading user_version. This models an install
-      // that predates Sprint 9 / T2 and never had these indexes.
       {
         final db = AppDatabase(openConnection(dbFile));
         try {
           await db.customSelect('SELECT 1').get();
-          expect(await _readSchemaVersion(db), 17);
+          expect(await _readSchemaVersion(db), 18);
 
           await db
               .customStatement('DROP INDEX IF EXISTS idx_songs_title_lower;');
@@ -148,9 +124,7 @@ void main() {
               .customStatement('DROP INDEX IF EXISTS idx_songs_date_added;');
 
           final afterDrop = await _readSortIndexNames(db);
-          expect(afterDrop, isEmpty,
-              reason: 'All six indexes must be droppable for the test '
-                  'to model a genuine pre-v16 install.');
+          expect(afterDrop, isEmpty);
 
           await db.customStatement('PRAGMA user_version = 15;');
           expect(await _readSchemaVersion(db), 15);
@@ -159,22 +133,15 @@ void main() {
         }
       }
 
-      // Step 2: reopen. onUpgrade fires. The v16 block recreates the sort
-      // indexes; the v17 block runs its cover-cache invalidation UPDATE
-      // (a no-op on this empty dataset). A v15 database opened today
-      // therefore lands at user_version = 17, not 16. Update this number
-      // on every future schema bump — do NOT modify the v15 → v16
-      // migration block itself (CONVENTIONS.md).
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
 
         final version = await _readSchemaVersion(db);
-        expect(version, 17);
+        expect(version, 18);
 
         final indexes = await _readSortIndexNames(db);
-        expect(indexes, containsAll(_expectedIndexes),
-            reason: 'onUpgrade(from < 16) must call _createSortIndexes.');
+        expect(indexes, containsAll(_expectedIndexes));
       } finally {
         await db.close();
       }
@@ -182,8 +149,6 @@ void main() {
 
     test('re-running the migration is idempotent (IF NOT EXISTS honored)',
         () async {
-      // Open, then downgrade and reopen twice — the CREATE INDEX IF NOT
-      // EXISTS clauses must be no-ops on the second pass.
       {
         final db = AppDatabase(openConnection(dbFile));
         try {
@@ -197,7 +162,6 @@ void main() {
         final db = AppDatabase(openConnection(dbFile));
         try {
           await db.customSelect('SELECT 1').get();
-          // Downgrade to force the migration again on next open.
           await db.customStatement('PRAGMA user_version = 15;');
         } finally {
           await db.close();
@@ -207,11 +171,10 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 17);
+        expect(await _readSchemaVersion(db), 18);
 
         final indexes = await _readSortIndexNames(db);
-        expect(indexes, containsAll(_expectedIndexes),
-            reason: 'Repeated migrations must not fail or lose indexes.');
+        expect(indexes, containsAll(_expectedIndexes));
       } finally {
         await db.close();
       }
@@ -221,11 +184,6 @@ void main() {
   group('Schema 16 — schema-15 migration test file is not affected', () {
     test('the v14 → v15 test file remains valid (spot-check the seed shape)',
         () async {
-      // Cheap guard: verify that opening a fresh v16 DB leaves a songs table
-      // that the v14 → v15 test's post-conditions would still pass against
-      // (stable integer ids, UNIQUE file_path). This is not a re-run of that
-      // test — that file owns its own coverage — it just confirms the v16
-      // migration did not regress the shape v15 landed.
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
@@ -248,7 +206,6 @@ void main() {
           ],
         );
 
-        // file_path UNIQUE still enforced.
         expect(
           () => db.customStatement(
             'INSERT INTO songs ('
