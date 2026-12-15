@@ -159,6 +159,19 @@ Future<void> _configureAndroidAudioCapabilities(
       }
     }
     audioHandler.setUnsupportedFormats(unsupported);
+
+    audioHandler.setCompatibilityChecker((filePath, format) async {
+      try {
+        final supported = await channel.invokeMethod<bool>(
+          'isAudioTrackSupported',
+          {'path': filePath},
+        );
+        return supported ?? true;
+      } catch (_) {
+        return true;
+      }
+    });
+
     CrashLogger.logEvent(
       'audio.capabilities',
       'unsupported=${unsupported.map((f) => f.name).toList()}',

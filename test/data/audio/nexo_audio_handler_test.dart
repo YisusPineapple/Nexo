@@ -657,5 +657,120 @@ void main() {
       );
       expect(playerA.loadedFilePath, isNull);
     });
+
+    test(
+        'T7 Container: compatibilityChecker returning false on container '
+        'format (aac) isolates preload on _inactivePlayer', () async {
+      handler.setCompatibilityChecker((path, format) async {
+        return !path.contains('unsupported_inner');
+      });
+
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      final s1 = _song(1, format: AudioFormat.mp3);
+      final s2 = Song.create(
+        id: const SongId(2),
+        title: 'M4A with EAC3',
+        trackArtistId: const ArtistId('Artist'),
+        duration: const Duration(seconds: 20),
+        filePath: '/music/unsupported_inner.m4a',
+        format: AudioFormat.aac,
+        fileSizeBytes: 1000,
+        dateAddedUtc: DateTime.utc(2026, 1, 1),
+      ).valueOrNull!;
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [s1, s2],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+      await pumpEventQueue();
+
+      expect(result.isOk, isTrue);
+      expect(playerA.loadedFilePath, '/music/1.mp3');
+      expect(playerB.loadedFilePath, isNull);
+      expect(playerB.processingState, ja.ProcessingState.idle);
+      expect(errors, isEmpty);
+    });
+
+    test(
+        'T7 Container: advancing into container with unsupported inner track '
+        'emits decodeError on errorStream instead of playing silence',
+        () async {
+      handler.setCompatibilityChecker((path, format) async {
+        return !path.contains('unsupported_inner');
+      });
+
+      final errors = <PlaybackFailure>[];
+      final sub = handler.errorStream.listen(errors.add);
+      addTearDown(sub.cancel);
+
+      final s1 = _song(1, format: AudioFormat.mp3);
+      final s2 = Song.create(
+        id: const SongId(2),
+        title: 'M4A with EAC3',
+        trackArtistId: const ArtistId('Artist'),
+        duration: const Duration(seconds: 20),
+        filePath: '/music/unsupported_inner.m4a',
+        format: AudioFormat.aac,
+        fileSizeBytes: 1000,
+        dateAddedUtc: DateTime.utc(2026, 1, 1),
+      ).valueOrNull!;
+      final s3 = _song(3, format: AudioFormat.flac);
+
+      await handler.syncQueue([s1, s2, s3], 0, RepeatMode.off);
+      await handler.play();
+
+      await handler.advanceToNext();
+      await pumpEventQueue();
+
+      expect(errors, hasLength(1));
+      expect(errors.single.reason, PlaybackFailureReason.decodeError);
+      expect(
+        errors.single.message,
+        contains('Audio track codec inside "unsupported_inner.m4a"'),
+      );
+      expect(playerB.playCount, 0);
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+    });
+
+    test(
+        'T7 Container: updateQueue returns PlaybackFailure(decodeError) when '
+        'active container track has unsupported inner codec', () async {
+      handler.setCompatibilityChecker((path, format) async {
+        return false;
+      });
+
+      final badContainer = Song.create(
+        id: const SongId(1),
+        title: 'Bad Container',
+        trackArtistId: const ArtistId('Artist'),
+        duration: const Duration(seconds: 20),
+        filePath: '/music/track.m4a',
+        format: AudioFormat.aac,
+        fileSizeBytes: 1000,
+        dateAddedUtc: DateTime.utc(2026, 1, 1),
+      ).valueOrNull!;
+
+      final repo = AudioPlayerRepositoryImpl(handler);
+      final result = await repo.updateQueue(
+        [badContainer],
+        currentIndex: 0,
+        repeatMode: RepeatMode.off,
+      );
+
+      expect(result.isErr, isTrue);
+      final failure = result.when(ok: (_) => null, err: (e) => e);
+      expect(failure, isA<PlaybackFailure>());
+      expect(
+        (failure as PlaybackFailure).reason,
+        PlaybackFailureReason.decodeError,
+      );
+      expect(playerA.loadedFilePath, isNull);
+    });
   });
 }

@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -78,6 +80,14 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getUnsupportedAudioFormats" -> result.success(getUnsupportedAudioFormats())
+                    "isAudioTrackSupported" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.success(true)
+                        } else {
+                            result.success(isAudioTrackSupported(path))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -92,6 +102,30 @@ class MainActivity : AudioServiceActivity() {
             unsupported.add("ac4")
         }
         return unsupported
+    }
+
+    private fun isAudioTrackSupported(filePath: String): Boolean {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(filePath)
+            val trackCount = extractor.trackCount
+            for (i in 0 until trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    if (!hasAudioDecoder(listOf(mime))) {
+                        return false
+                    }
+                }
+            }
+            return true
+        } catch (e: Exception) {
+            return true
+        } finally {
+            try {
+                extractor.release()
+            } catch (_: Exception) {}
+        }
     }
 
     private fun hasAudioDecoder(mimeTypes: List<String>): Boolean {

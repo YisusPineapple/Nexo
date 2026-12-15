@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
+import 'package:path/path.dart' as p;
 
 import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
@@ -14,6 +15,11 @@ import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
+
+typedef AudioFileCompatibilityChecker = Future<bool> Function(
+  String filePath,
+  AudioFormat format,
+);
 
 /// Minimal player slot contract consumed by [NexoAudioHandler] for each of
 /// the two dual-buffer players (`_playerA` / `_playerB`).
@@ -160,6 +166,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   CrossfadeConfig _config = CrossfadeConfig.disabled;
   PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
   Set<AudioFormat> _unsupportedFormats = const {};
+  AudioFileCompatibilityChecker? _compatibilityChecker;
 
   Timer? _crossfadeTimer;
   bool _isTransitioning = false;
@@ -214,6 +221,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void setUnsupportedFormats(Set<AudioFormat> formats) {
     _unsupportedFormats = Set<AudioFormat>.unmodifiable(formats);
+  }
+
+  void setCompatibilityChecker(AudioFileCompatibilityChecker? checker) {
+    _compatibilityChecker = checker;
   }
 
   void _fire(Future<dynamic> f) {
@@ -421,10 +432,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     return 0;
   }
 
-  Future<void> _loadSongIntoPlayer(NexoAudioPlayerPort p, Song song,
+  Future<void> _loadSongIntoPlayer(NexoAudioPlayerPort targetPlayer, Song song,
       {Duration startAt = Duration.zero}) async {
     try {
-      await _stopPlayerIfNeeded(p);
+      await _stopPlayerIfNeeded(targetPlayer);
 
       if (_unsupportedFormats.contains(song.format)) {
         throw PlaybackFailure(
@@ -433,15 +444,28 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         );
       }
 
+      final checker = _compatibilityChecker;
+      if (checker != null &&
+          (song.format == AudioFormat.aac || song.format == AudioFormat.webm)) {
+        final isSupported = await checker(song.filePath, song.format);
+        if (!isSupported) {
+          throw PlaybackFailure(
+            'Audio track codec inside "${p.basename(song.filePath)}" is not supported by this device.',
+            reason: PlaybackFailureReason.decodeError,
+          );
+        }
+      }
+
       final startTrim =
           Duration(milliseconds: song.silenceTrim.leadingSilenceMs);
       final endTrim =
           Duration(milliseconds: song.silenceTrim.trailingSilenceMs);
       final effectiveEnd = song.duration - endTrim;
 
-      await p.setFilePath(song.filePath, initialPosition: startAt + startTrim);
+      await targetPlayer.setFilePath(song.filePath,
+          initialPosition: startAt + startTrim);
       if (startTrim > Duration.zero || endTrim > Duration.zero) {
-        await p.setClip(start: startTrim, end: effectiveEnd);
+        await targetPlayer.setClip(start: startTrim, end: effectiveEnd);
       }
 
       const double targetDb = -14.0;
@@ -450,15 +474,15 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
               ? pow(10, (gainDb - targetDb) / 20.0).toDouble()
               : 1.0)
           .clamp(0.0, 1.0);
-      await p.setVolume(gainFactor);
+      await targetPlayer.setVolume(gainFactor);
 
-      if (identical(p, _playerA)) {
+      if (identical(targetPlayer, _playerA)) {
         _gainA = gainFactor;
       } else {
         _gainB = gainFactor;
       }
 
-      if (identical(p, _activePlayer)) {
+      if (identical(targetPlayer, _activePlayer)) {
         _currentLoadedSongId = song.id.value;
       }
     } catch (e) {
