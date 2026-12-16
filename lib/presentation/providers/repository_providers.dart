@@ -6,21 +6,22 @@ import '../../data/repositories/app_preferences_repository_impl.dart';
 import '../../data/repositories/app_version_repository_impl.dart';
 import '../../data/repositories/backup_repository_impl.dart';
 import '../../data/repositories/library_folder_repository_impl.dart';
+import '../../data/repositories/lyrics_repository_impl.dart';
 import '../../data/repositories/playback_repository_impl.dart';
 import '../../data/repositories/playlist_repository_impl.dart';
 import '../../data/repositories/song_repository_impl.dart';
 import '../../data/repositories/user_metrics_repository_impl.dart';
-import '../../data/repositories/lyrics_repository_impl.dart';
 import '../../domain/repositories/app_preferences_repository.dart';
 import '../../domain/repositories/app_version_repository.dart';
 import '../../domain/repositories/audio_player_repository.dart';
 import '../../domain/repositories/backup_repository.dart';
 import '../../domain/repositories/library_folder_repository.dart';
+import '../../domain/repositories/lyrics_repository.dart';
 import '../../domain/repositories/playback_repository.dart';
 import '../../domain/repositories/playlist_repository.dart';
 import '../../domain/repositories/song_repository.dart';
 import '../../domain/repositories/user_metrics_repository.dart';
-import '../../domain/repositories/lyrics_repository.dart';
+import 'app_preferences_provider.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   throw UnimplementedError('appDatabaseProvider must be overridden in main()');
@@ -46,11 +47,17 @@ final libraryFolderRepositoryProvider =
 });
 
 final songRepositoryProvider = Provider<SongRepository>((ref) {
-  return SongRepositoryImpl(
+  final repo = SongRepositoryImpl(
     ref.watch(appDatabaseProvider),
     coverArtCacheDirectory: ref.watch(coverArtCacheDirectoryProvider),
     libraryFolderRepository: ref.watch(libraryFolderRepositoryProvider),
   );
+  ref.listen(
+    appPreferencesProvider.select((prefs) => prefs.performanceProfile),
+    (_, next) => repo.setPerformanceProfile(next),
+    fireImmediately: true,
+  );
+  return repo;
 });
 
 final playbackRepositoryProvider = Provider<PlaybackRepository>((ref) {
@@ -87,10 +94,6 @@ final lyricsRepositoryProvider = Provider<LyricsRepository>((ref) {
   return LyricsRepositoryImpl(ref.watch(songRepositoryProvider));
 });
 
-/// No database dependency — this repository reads platform-reported
-/// build metadata only, never persisted state. `const` constructor
-/// since it has zero fields, matching the pattern of other stateless
-/// implementations in this file where possible.
 final appVersionRepositoryProvider = Provider<AppVersionRepository>((ref) {
   return const AppVersionRepositoryImpl();
 });

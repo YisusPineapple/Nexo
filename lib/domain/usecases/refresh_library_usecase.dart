@@ -11,8 +11,12 @@ final class RefreshLibraryUseCase implements UseCase<void, NoParams> {
   @override
   Future<Result<void, Failure>> call(
     NoParams params, {
-    void Function(int current, int total)? onProgress, // FIX: Added onProgress
+    void Function(int current, int total)? onProgress,
+    bool forceFullRescan = false,
   }) {
-    return _songRepository.refresh(onProgress: onProgress);
+    return _songRepository.refresh(
+      onProgress: onProgress,
+      forceFullRescan: forceFullRescan,
+    );
   }
 }

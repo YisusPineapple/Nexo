@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `9b4b008` (verified commit prior to Linux GLib 2.72 CI runner pin).
-- **HEAD before Linux GLib 2.72 fix:** `9b4b008`.
+- **Code anchor:** `6c601df` (pending bump to Smart Scan v2 + RAM caps commit on next anchor pass).
+- **HEAD before Smart Scan v2 + RAM caps:** `6c601df`.
 - **Check the anchor before relying on it:**
-  `git diff --stat 9b4b008..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 6c601df..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on `9b4b008`).
-- **`flutter test`:** 378 passed, 1 skipped (verified on `9b4b008`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to Smart Scan v2 commit).
+- **`flutter test`:** 383 passed, 1 skipped (verified on local tree prior to Smart Scan v2 commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -40,15 +40,17 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **Smart Scan v2 + Android RAM ceiling (next task):** split Settings action
-   into incremental scan vs forced full rescan (`skipUnchanged: false`), add
-   background incremental scan on app startup / folder add, and cap scan worker
-   isolates on Android (`Eco`: 1, `Balanced`/`Vivo`: 2) to eliminate the
-   `286.8 MB` PSS spike measured on TECNO KJ5.
-2. **Physical device verification pass (TECNO KJ5 + Pentium E5800 Linux PC):**
-   Linux `x86-64-v1` + GLib 2.72 launch on Pentium E5800, Android `EAC3`/`AC4`
-   container auto-skip check, N1 30 s screencast, Fase 1b 30 s screencast, and
-   T2 RAM (`≤120 MB` Android / `≤250 MB` Linux) + 30 s scroll screencast.
+1. **Physical device verification pass (TECNO KJ5 + Pentium E5800 Linux PC):**
+   - Measure Desktop RSS after `JustAudioMediaKit.bufferSize = 4 MB` (target
+     ≤250 MB on Pentium E5800).
+   - Measure Android scan PSS with capped workers (`Eco`=1, `Balanced`/`Vivo`=2)
+     and startup auto-scan on TECNO KJ5.
+   - Verify Android `EAC3`/`AC4` container auto-skip (`MediaExtractor` probe).
+   - Record N1 30 s screencast, Fase 1b 30 s screencast, and T2 scroll + RAM
+     30 s screencast.
+2. **Next backlog ticket after device verification:** `T5` (pagination of
+   grouped library providers and detail screens) or `T8` (audio resampling
+   RAM audit).
 
 ## 4. Gates and blockers
 
@@ -58,8 +60,13 @@ Active queue, in order:
 - **Android 120 MB RAM ceiling (`AGENTS.md` §1):** measured on TECNO KJ5
   (`fcfa7af`): `boot pss_mb = 89.2–98.1 MB`, idle post-scan `123–136 MB`,
   4-worker cold scan peak `286.8 MB` (`max_rss_mb = 553.7 MB`), incremental
-  rescan `124–127 MB`. Reduction of scan workers and T5 pagination target this
-  ceiling.
+  rescan `124–127 MB`. Worker cap (`Eco`=1, Android max 2) and 25 MB Android
+  `imageCache` landed; post-change device PSS measurement pending.
+- **Desktop 250 MB RAM ceiling (`AGENTS.md` §1):** Pentium E5800 (`6c601df`)
+  booted at `133.6–139.0 MB` RSS (`69 ms` incremental scan), spiking to
+  `495.1–605.7 MB` RSS during playback with `JustAudioMediaKit` default
+  `32 MB` per-player buffer. `bufferSize` reduced to `4 MB`; post-change
+  measurement pending.
 
 ## 5. Backlog (not blocking)
 
@@ -142,6 +149,7 @@ Active queue, in order:
 | T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). |
 | T7 (Paso B): Android `MediaCodecList` capability gate for EAC3/AC4 | `6a79570` | `MainActivity.kt` (`getUnsupportedAudioFormats`), `NexoAudioHandler.setUnsupportedFormats`, `main.dart` startup check; `flutter analyze` 0 issues; `flutter test` 364 passed, 1 skipped. TECNO KJ5 confirmed `[audio.capabilities] unsupported=[eac3, ac4]`. |
 | T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | `9b4b008` | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 378 passed, 1 skipped. |
+| Smart Scan v2 + RAM caps (`JustAudioMediaKit` buffer + worker cap + auto-scan) | pending anchor (post-`6c601df`) | 2 Settings scan modes (`forceFullRescan`), startup + folder-add incremental auto-scan, `Eco`=1 / Android max 2 workers, `JustAudioMediaKit.bufferSize=4MB`, 25 MB Android `imageCache`; `flutter analyze` 0 issues; `flutter test` 383 passed, 1 skipped. |
 | Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | `22e62ab` | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling), 2 MB rotation in `CrashLogger.logEvent`; CI Run #141 all green; TECNO KJ5 logged live `pss_mb` / `cpu_pct`. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
@@ -151,8 +159,7 @@ Active queue, in order:
 | Fase 2: decouple readReplayGain from cover extraction pass | `ec2eceb` | `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped; CI Run #133. TECNO KJ5 confirmed `amr.readAllMetadata llamadas=0` in `pasada=covers`. |
 | Fase 3 + T9 P0 sign-off: single-pass scan | `bcb31af`, verified on TECNO KJ5 (`d095e45`) | TECNO KJ5 (`3,563` songs, `3,548` covers): `wall_ms=1,260,263` (~21.00 min, 4 workers), zero `pasada=covers`. |
 | Paso C: incremental scan (schema 18) + extended metadata & lyrics | `fcfa7af` | Drift `schemaVersion = 18`, single `readAllMetadata` call, sidecar `.elrc`/`.srlc` + embedded lyrics; `flutter analyze` 0 issues; `flutter test` 375 passed, 1 skipped. TECNO KJ5 confirmed cold single-read `859.8 s` (~14.3 min vs 21 min) and 1-song incremental rescan `amr.readAllMetadata llamadas=1` (`12.5 ms`, total `2.55 min`). |
-| Linux `x86-64-v1` baseline build + CI ELF guard | `fc76086` | `-march=x86-64 -mtune=generic` in `linux/CMakeLists.txt`, `readelf -n` check in `.github/workflows/build.yml`; cleared `CPU ISA level` error on Pentium E5800 (followed by GLib 2.72 runner pin below). |
-| Linux GLib 2.72 runner pin (`ubuntu-22.04`) + symbol guard | pending (docs/CI over `9b4b008`) | `build-linux` pinned to `ubuntu-22.04` + `nm -D` check for `g_once_init_enter_pointer`. Physical launch on Pentium E5800 pending CI artifact test (section 3). |
+| Linux `x86-64-v1` + GLib 2.72 launch verified on Pentium E5800 | `fc76086`, `6c601df` | `./nexo` launched and played cleanly on 2010 Pentium E5800 (`wall_ms=69 ms` incremental scan); `gdb` confirmed shutdown SIGSEGV is in host legacy driver `libnvidia-eglcore.so.390.157` on window close. |
 | CI Windows `unzip` setup fix | `74739f7`, verified at `c2fa4ae` | GitHub Actions green across Quality gate, Android APK, Linux, and Windows EXE. |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |

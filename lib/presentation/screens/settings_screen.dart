@@ -25,6 +25,45 @@ import 'notification_diagnostics_screen.dart';
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
+  Future<void> _triggerLibraryScan(
+    BuildContext context,
+    WidgetRef ref,
+    SettingsController controller, {
+    required bool forceFullRescan,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final isAlreadyRunning =
+        ref.read(indexDirectoriesControllerProvider.notifier).isRunning;
+    if (isAlreadyRunning) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('A scan is already in progress. Please wait.'),
+        ),
+      );
+      return;
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          forceFullRescan
+              ? 'Full rescan started. Check Library tab for progress.'
+              : 'Incremental scan started. Check Library tab for progress.',
+        ),
+      ),
+    );
+    final error = await controller.forceLibraryRefresh(
+      forceFullRescan: forceFullRescan,
+    );
+    if (error != null && context.mounted) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Library scan failed: $error'),
+        ),
+      );
+    }
+  }
+
   Future<void> _executeBackup(
     BuildContext loadingCtx,
     BuildContext mainCtx,
@@ -502,41 +541,32 @@ class SettingsScreen extends ConsumerWidget {
                   const _GroupDivider(),
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.arrowsClockwise),
-                    title: const Text('Force Library Rescan'),
+                    title: const Text('Scan for New & Changed Files'),
                     subtitle: const Text(
-                        'Check indexed folders for new or deleted files'),
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      final isAlreadyRunning = ref
-                          .read(indexDirectoriesControllerProvider.notifier)
-                          .isRunning;
-                      if (isAlreadyRunning) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'A scan is already in progress. Please wait.',
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Scan started. Check Library tab for progress.',
-                          ),
-                        ),
-                      );
-                      final error = await controller.forceLibraryRefresh();
-                      if (error != null && context.mounted) {
-                        messenger.hideCurrentSnackBar();
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text('Library scan failed: $error'),
-                          ),
-                        );
-                      }
-                    },
+                        'Fast incremental scan for added or modified tracks'),
+                    onTap: () => unawaited(
+                      _triggerLibraryScan(
+                        context,
+                        ref,
+                        controller,
+                        forceFullRescan: false,
+                      ),
+                    ),
+                  ),
+                  const _GroupDivider(),
+                  ListTile(
+                    leading: const Icon(PhosphorIconsRegular.magnifyingGlass),
+                    title: const Text('Force Full Library Rescan'),
+                    subtitle: const Text(
+                        'Re-read all audio tags across indexed folders'),
+                    onTap: () => unawaited(
+                      _triggerLibraryScan(
+                        context,
+                        ref,
+                        controller,
+                        forceFullRescan: true,
+                      ),
+                    ),
                   ),
                   const _GroupDivider(),
                   ListTile(

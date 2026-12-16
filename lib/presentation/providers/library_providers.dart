@@ -93,6 +93,8 @@ final indexDirectoriesControllerProvider =
 
 class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
   bool _isRunning = false;
+  bool _hasRunStartupScan = false;
+  bool _lastForceFullRescan = false;
   String? _lastDirectoryPath;
 
   bool get isRunning => _isRunning;
@@ -100,12 +102,21 @@ class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
   @override
   Future<IndexingProgress?> build() async => null;
 
+  Future<void> scanOnStartupIfNeeded() async {
+    if (_hasRunStartupScan || _isRunning) {
+      return;
+    }
+    _hasRunStartupScan = true;
+    await refreshLibrary(forceFullRescan: false);
+  }
+
   Future<void> indexDirectory(String path) async {
     if (_isRunning) {
       return;
     }
     _isRunning = true;
     _lastDirectoryPath = path;
+    _lastForceFullRescan = false;
     state = const AsyncData<IndexingProgress?>((current: 0, total: 0));
 
     try {
@@ -133,12 +144,13 @@ class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
     }
   }
 
-  Future<void> refreshLibrary() async {
+  Future<void> refreshLibrary({bool forceFullRescan = false}) async {
     if (_isRunning) {
       return;
     }
     _isRunning = true;
     _lastDirectoryPath = null;
+    _lastForceFullRescan = forceFullRescan;
     state = const AsyncData<IndexingProgress?>((current: 0, total: 0));
 
     try {
@@ -147,6 +159,7 @@ class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
         onProgress: (current, total) {
           state = AsyncData((current: current, total: total));
         },
+        forceFullRescan: forceFullRescan,
       );
 
       state = result.when(
@@ -171,7 +184,7 @@ class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
     if (path != null) {
       await indexDirectory(path);
     } else {
-      await refreshLibrary();
+      await refreshLibrary(forceFullRescan: _lastForceFullRescan);
     }
   }
 

@@ -39,6 +39,9 @@ Future<void> main() async {
     // Initialize offline crash reporting
     CrashLogger.init(supportDir.path);
 
+    // Local audio playback does not need 32 MB per mpv instance; 4 MB cuts
+    // ~56 MB of idle/playback demuxer buffer overhead across dual players.
+    JustAudioMediaKit.bufferSize = 4 * 1024 * 1024;
     JustAudioMediaKit.ensureInitialized(
       linux: true,
       windows: true,
@@ -66,7 +69,7 @@ Future<void> main() async {
       database,
       coverArtCacheDirectory: coverArtDir,
       libraryFolderRepository: libraryFolderRepo,
-    );
+    )..setPerformanceProfile(initialPrefs.performanceProfile);
     unawaited(_recoverT9MetadataOnce(
       songRepository: songRepo,
       supportDir: supportDir.path,
@@ -75,7 +78,8 @@ Future<void> main() async {
     if (initialPrefs.performanceProfile == PerformanceProfile.eco) {
       PaintingBinding.instance.imageCache.maximumSizeBytes = 15 * 1024 * 1024;
     } else {
-      PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
+      PaintingBinding.instance.imageCache.maximumSizeBytes =
+          Platform.isAndroid ? 25 * 1024 * 1024 : 40 * 1024 * 1024;
     }
 
     PerformanceMonitor.start();

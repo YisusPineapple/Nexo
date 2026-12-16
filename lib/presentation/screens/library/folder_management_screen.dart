@@ -4,20 +4,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/error/failures.dart';
 import '../../providers/library_folder_providers.dart';
+import '../../providers/library_providers.dart';
 
 class FolderManagementScreen extends ConsumerStatefulWidget {
   const FolderManagementScreen({super.key});
 
   @override
-  ConsumerState<FolderManagementScreen> createState() => _FolderManagementScreenState();
+  ConsumerState<FolderManagementScreen> createState() =>
+      _FolderManagementScreenState();
 }
 
-class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen> {
+class _FolderManagementScreenState
+    extends ConsumerState<FolderManagementScreen> {
   bool _isPickerOpen = false;
 
   Future<void> _pickFolder({required bool isExclusion}) async {
-    if (_isPickerOpen) return;
-    
+    if (_isPickerOpen) {
+      return;
+    }
+
     setState(() {
       _isPickerOpen = true;
     });
@@ -26,7 +31,9 @@ class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen>
     try {
       path = await FilePicker.platform.getDirectoryPath();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Folder picker unavailable: $e')),
       );
@@ -38,8 +45,12 @@ class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen>
       }
     }
 
-    if (path == null || !mounted) return;
+    if (path == null || !mounted) {
+      return;
+    }
 
+    final wasScanning =
+        ref.read(indexDirectoriesControllerProvider.notifier).isRunning;
     final controller = ref.read(folderManagementControllerProvider);
     final String? error;
     if (isExclusion) {
@@ -48,13 +59,24 @@ class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen>
       error = await controller.addIndexedFolder(path);
     }
 
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
+
+    final String message;
+    if (error != null) {
+      message = error;
+    } else if (isExclusion) {
+      message = 'Folder excluded successfully.';
+    } else if (wasScanning) {
+      message =
+          'Folder added! Another scan is active; run an incremental scan once it finishes.';
+    } else {
+      message = 'Folder added! Scanning for new songs in the background.';
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? (isExclusion
-            ? 'Folder excluded successfully.'
-            : 'Folder added! Run a Library Rescan to update songs.')), // FIX: Updated message
-      ),
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -144,9 +166,9 @@ class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen>
               return Text('Error: $msg');
             },
           ),
-          // FIX: Button is no longer disabled by scanning state
           FilledButton.icon(
-            onPressed: _isPickerOpen ? null : () => _pickFolder(isExclusion: false),
+            onPressed:
+                _isPickerOpen ? null : () => _pickFolder(isExclusion: false),
             icon: const Icon(PhosphorIconsRegular.folderPlus),
             label: const Text('Add Music Folder'),
           ),
@@ -227,7 +249,8 @@ class _FolderManagementScreenState extends ConsumerState<FolderManagementScreen>
             },
           ),
           OutlinedButton.icon(
-            onPressed: _isPickerOpen ? null : () => _pickFolder(isExclusion: true),
+            onPressed:
+                _isPickerOpen ? null : () => _pickFolder(isExclusion: true),
             icon: const Icon(PhosphorIconsRegular.folderNotchPlus),
             label: const Text('Add Exclusion'),
           ),

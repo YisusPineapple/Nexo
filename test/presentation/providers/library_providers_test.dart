@@ -13,17 +13,23 @@ import '../../domain/repositories/fakes/fake_song_repository.dart';
 final class _ControlledSongRepository extends FakeSongRepository {
   Completer<Result<void, Failure>>? refreshCompleter;
   int refreshCallCount = 0;
+  bool? lastForceFullRescan;
 
   @override
   Future<Result<void, Failure>> refresh({
     void Function(int current, int total)? onProgress,
+    bool forceFullRescan = false,
   }) async {
     refreshCallCount++;
+    lastForceFullRescan = forceFullRescan;
     final completer = refreshCompleter;
     if (completer != null) {
       return completer.future;
     }
-    return super.refresh(onProgress: onProgress);
+    return super.refresh(
+      onProgress: onProgress,
+      forceFullRescan: forceFullRescan,
+    );
   }
 }
 
@@ -96,6 +102,46 @@ void main() {
       expect(repo.indexDirectoriesCallCount, 2);
     });
 
+    test('refreshLibrary forwards forceFullRescan and retry preserves it',
+        () async {
+      final repo = _ControlledSongRepository()..failIndexing = true;
+      final container = ProviderContainer(
+        overrides: [songRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(indexDirectoriesControllerProvider.future);
+      final notifier =
+          container.read(indexDirectoriesControllerProvider.notifier);
+
+      await notifier.refreshLibrary(forceFullRescan: true);
+      expect(repo.lastForceFullRescan, isTrue);
+
+      repo.failIndexing = false;
+      await notifier.retry();
+      expect(repo.lastForceFullRescan, isTrue);
+      expect(repo.refreshCallCount, 2);
+    });
+
+    test('scanOnStartupIfNeeded runs incremental scan once and ignores repeats',
+        () async {
+      final repo = _ControlledSongRepository();
+      final container = ProviderContainer(
+        overrides: [songRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(indexDirectoriesControllerProvider.future);
+      final notifier =
+          container.read(indexDirectoriesControllerProvider.notifier);
+
+      await notifier.scanOnStartupIfNeeded();
+      await notifier.scanOnStartupIfNeeded();
+
+      expect(repo.refreshCallCount, 1);
+      expect(repo.lastForceFullRescan, isFalse);
+    });
+
     test('ignores concurrent refreshLibrary calls while a scan is active',
         () async {
       final repo = _ControlledSongRepository()
@@ -132,8 +178,7 @@ void main() {
   });
 
   group('SettingsController.forceLibraryRefresh', () {
-    test('returns failure message when scan fails and null when it succeeds',
-        () async {
+    test('forwards forceFullRescan flag and propagates failures', () async {
       final repo = _ControlledSongRepository()..failIndexing = true;
       final container = ProviderContainer(
         overrides: [songRepositoryProvider.overrideWithValue(repo)],
@@ -144,14 +189,16 @@ void main() {
 
       final errMsg = await container
           .read(settingsControllerProvider)
-          .forceLibraryRefresh();
+          .forceLibraryRefresh(forceFullRescan: true);
       expect(errMsg, 'Fake refresh failure.');
+      expect(repo.lastForceFullRescan, isTrue);
 
       repo.failIndexing = false;
       final okMsg = await container
           .read(settingsControllerProvider)
-          .forceLibraryRefresh();
+          .forceLibraryRefresh(forceFullRescan: false);
       expect(okMsg, isNull);
+      expect(repo.lastForceFullRescan, isFalse);
     });
 
     test('returns in-progress message without interrupting active scan',

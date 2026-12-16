@@ -10,6 +10,7 @@ import 'package:nexo/data/local/app_database.dart';
 import 'package:nexo/data/local/mappers/song_mapper.dart';
 import 'package:nexo/data/repositories/song_repository_impl.dart';
 import 'package:nexo/data/sources/metadata_datasource.dart';
+import 'package:nexo/domain/entities/app_preferences.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/entities/song_sort_option.dart';
@@ -572,9 +573,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // T2.1 regression suite — Batch single-pass writes & coalescing
-  // ---------------------------------------------------------------------
   group('T2.1: Single-pass scan batching', () {
     test(
         'batching real: 120 songs updated in <= 4 transactions and none is lost',
@@ -653,6 +651,50 @@ void main() {
         }
       } finally {
         await testDb.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
+
+    test('setPerformanceProfile(PerformanceProfile.eco) caps workers to 1',
+        () async {
+      final rawTempDir = await Directory.systemTemp.createTemp('nexo_eco_');
+      final tempDir = Directory(rawTempDir.resolveSymbolicLinksSync());
+
+      try {
+        for (var i = 0; i < 5; i++) {
+          await File(p.join(tempDir.path, 'eco_$i.mp3')).create();
+        }
+
+        var spawnCalls = 0;
+        final testRepo = SongRepositoryImpl(
+          db,
+          coverArtCacheDirectory: '/tmp/nexo_covers',
+          libraryFolderRepository: FakeLibraryFolderRepository(),
+          scanWorkerSpawner: (files, cacheDir, sendPort) async {
+            spawnCalls++;
+            for (final f in files) {
+              final song = Song.create(
+                id: const SongId(0),
+                title: p.basenameWithoutExtension(f.path),
+                trackArtistId: const ArtistId('Artist'),
+                duration: const Duration(seconds: 1),
+                filePath: f.path,
+                format: f.format,
+                fileSizeBytes: 1000,
+                dateAddedUtc: DateTime.utc(2026, 1, 1),
+              ).valueOrNull!;
+              sendPort.send(song);
+            }
+            sendPort.send('DONE');
+          },
+        )..setPerformanceProfile(PerformanceProfile.eco);
+
+        final result = await testRepo.indexDirectories([tempDir.path]);
+        expect(result.isOk, isTrue);
+        expect(spawnCalls, 1);
+      } finally {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
         }
@@ -801,9 +843,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // T9 regression suite — one-shot fallback metadata recovery.
-  // ---------------------------------------------------------------------
   group('refreshFallbackMetadata (T9)', () {
     test('returns Ok(null) with zero candidates and does not spawn isolates',
         () async {
@@ -815,10 +854,7 @@ void main() {
 
       final result = await repo.refreshFallbackMetadata();
 
-      expect(result.isOk, isTrue,
-          reason: 'No candidates must short-circuit to Ok(null) without '
-              'touching the isolate machinery — that is the whole point '
-              'of a targeted recovery pass on a clean library.');
+      expect(result.isOk, isTrue);
     });
 
     test('re-reads metadata for a fallback row pointing at a real file',
@@ -902,9 +938,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // T3 regression suite — content-addressed cover cache key.
-  // ---------------------------------------------------------------------
   group('computeCoverId (T3: SHA-256 stable cover cache key)', () {
     test('identical cover bytes produce an identical coverId', () {
       final bytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
@@ -957,9 +990,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // Contract Hardening (Slice B2)
-  // ---------------------------------------------------------------------
   group('Contract Hardening (Result Err on DB failure)', () {
     test('getSongById returns Err(UnexpectedFailure) when the DB is closed',
         () async {
@@ -977,9 +1007,6 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------
-  // Task 0.2 — cooperative cancellation across repository instances
-  // ---------------------------------------------------------------------
   group('Task 0.2 — cooperative cancellation', () {
     test(
         'cancelBackgroundWork aborts active single-pass scan across instances '
@@ -1013,7 +1040,6 @@ void main() {
             if (!workerStarted.isCompleted) {
               workerStarted.complete();
             }
-            // Deliberately never send 'DONE' to simulate a slow background pass.
           },
         );
 
@@ -1021,8 +1047,6 @@ void main() {
         await workerStarted.future;
         await pumpEventQueue();
 
-        // Cancel via a separate repository instance (as BackupController cancels
-        // main.dart's standalone T9 recovery instance too).
         await repo.cancelBackgroundWork();
         final result = await scanFuture.timeout(const Duration(seconds: 2));
 

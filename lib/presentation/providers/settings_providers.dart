@@ -103,13 +103,13 @@ class SettingsController {
     }
   }
 
-  Future<String?> forceLibraryRefresh() async {
+  Future<String?> forceLibraryRefresh({bool forceFullRescan = false}) async {
     final notifier = _ref.read(indexDirectoriesControllerProvider.notifier);
     if (notifier.isRunning) {
       return 'A scan is already in progress. Please wait.';
     }
 
-    await notifier.refreshLibrary();
+    await notifier.refreshLibrary(forceFullRescan: forceFullRescan);
     final state = _ref.read(indexDirectoriesControllerProvider);
     if (state is AsyncError<IndexingProgress?>) {
       final error = state.error;

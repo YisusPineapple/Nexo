@@ -10,6 +10,7 @@ import '../../core/error/failures.dart';
 import '../../core/utils/artist_splitter.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../core/utils/result.dart';
+import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/library_aggregates.dart';
 import '../../domain/entities/song.dart';
@@ -558,6 +559,7 @@ class SongRepositoryImpl implements SongRepository {
   final SongMapper _mapper;
   final ScanWorkerSpawner? _scanWorkerSpawner;
 
+  PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
   bool _isScanning = false;
 
   static int _restoreCancelEpoch = 0;
@@ -579,6 +581,22 @@ class SongRepositoryImpl implements SongRepository {
 
   @visibleForTesting
   bool get isScanningForTest => _isScanning;
+
+  @override
+  void setPerformanceProfile(PerformanceProfile profile) {
+    _performanceProfile = profile;
+  }
+
+  int _resolveWorkerCount() {
+    final int cpus = math.max(1, Platform.numberOfProcessors);
+    if (_performanceProfile == PerformanceProfile.eco) {
+      return 1;
+    }
+    if (Platform.isAndroid) {
+      return math.min(cpus, 2);
+    }
+    return math.min(cpus, 4);
+  }
 
   @override
   Future<void> cancelBackgroundWork() async {
@@ -638,12 +656,17 @@ class SongRepositoryImpl implements SongRepository {
     List<String> directoryPaths, {
     void Function(int current, int total)? onProgress,
   }) async {
-    return _scanAndPersist(directoryPaths, onProgress: onProgress);
+    return _scanAndPersist(
+      directoryPaths,
+      onProgress: onProgress,
+      skipUnchanged: true,
+    );
   }
 
   @override
   Future<Result<void, Failure>> refresh({
     void Function(int current, int total)? onProgress,
+    bool forceFullRescan = false,
   }) async {
     final foldersResult = await _libraryFolderRepository.getIndexedFolders();
     if (foldersResult.isErr) {
@@ -652,12 +675,17 @@ class SongRepositoryImpl implements SongRepository {
       );
     }
     final paths = foldersResult.valueOrNull!.map((f) => f.path).toList();
-    return _scanAndPersist(paths, onProgress: onProgress);
+    return _scanAndPersist(
+      paths,
+      onProgress: onProgress,
+      skipUnchanged: !forceFullRescan,
+    );
   }
 
   Future<Result<void, Failure>> _scanAndPersist(
     List<String> directoryPaths, {
     void Function(int current, int total)? onProgress,
+    required bool skipUnchanged,
   }) async {
     if (_isScanning) {
       return const Err(
@@ -724,12 +752,10 @@ class SongRepositoryImpl implements SongRepository {
       pass: 'scan',
       wallWatch: wallWatch,
       cancelEpoch: startEpoch,
-      skipUnchanged: true,
+      skipUnchanged: skipUnchanged,
     );
   }
 
-  /// Single-pass, incremental metadata and cover extraction + selective upsert
-  /// over [allFiles].
   Future<Result<void, Failure>> _reparseAndUpsert(
     List<(String, AudioFormat)> allFiles, {
     void Function(int current, int total)? onProgress,
@@ -805,7 +831,7 @@ class SongRepositoryImpl implements SongRepository {
         ),
     ];
 
-    final workerCount = math.max(1, math.min(Platform.numberOfProcessors, 4));
+    final workerCount = _resolveWorkerCount();
     final chunkSize = (workerInputs.length / workerCount).ceil();
     final chunks = <List<ScanWorkerFileInput>>[];
     for (var i = 0; i < workerCount; i++) {

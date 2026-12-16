@@ -20,6 +20,7 @@ void main() {
   late Directory tempDir;
   late String cacheDir;
   late AppDatabase db;
+  late FakeLibraryFolderRepository folderRepo;
   late SongRepositoryImpl repo;
 
   setUp(() async {
@@ -33,10 +34,11 @@ void main() {
     }));
     await db.customSelect('SELECT 1').get();
 
+    folderRepo = FakeLibraryFolderRepository();
     repo = SongRepositoryImpl(
       db,
       coverArtCacheDirectory: cacheDir,
-      libraryFolderRepository: FakeLibraryFolderRepository(),
+      libraryFolderRepository: folderRepo,
     );
   });
 
@@ -109,7 +111,6 @@ void main() {
     final initialResult = await repo.indexDirectories([tempDir.path]);
     expect(initialResult.isOk, isTrue);
 
-    // Stamp a sentinel title in DB without touching the file on disk.
     await (db.update(db.songs)..where((t) => t.filePath.equals(existingPath)))
         .write(const SongsCompanion(title: Value('Sentinel Unchanged')));
 
@@ -131,6 +132,32 @@ void main() {
     expect(addedRow.title, 'T9 Fixture');
     expect(addedRow.coverArtPath, isNotNull);
     expect(addedRow.fileModifiedUtcMs, greaterThan(0));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+      'refresh(forceFullRescan: true) re-parses unchanged files even when '
+      'size and mtime match', () async {
+    final fixture = File('test/fixtures/t9_amr/01_flac_replaygain.flac');
+    expect(fixture.existsSync(), isTrue);
+
+    final targetFile = File(p.join(tempDir.path, 'force_full.flac'));
+    await fixture.copy(targetFile.path);
+    final canonicalPath = p.normalize(targetFile.resolveSymbolicLinksSync());
+
+    await folderRepo.addIndexedFolder(tempDir.path);
+    final initialResult = await repo.refresh(forceFullRescan: false);
+    expect(initialResult.isOk, isTrue);
+
+    await (db.update(db.songs)..where((t) => t.filePath.equals(canonicalPath)))
+        .write(const SongsCompanion(title: Value('Sentinel Unchanged')));
+
+    final incrementalResult = await repo.refresh(forceFullRescan: false);
+    expect(incrementalResult.isOk, isTrue);
+    expect((await _rowFor(db, canonicalPath)).title, 'Sentinel Unchanged');
+
+    final fullResult = await repo.refresh(forceFullRescan: true);
+    expect(fullResult.isOk, isTrue);
+    expect((await _rowFor(db, canonicalPath)).title, 'T9 Fixture');
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(

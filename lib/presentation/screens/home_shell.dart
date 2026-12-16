@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../providers/library_providers.dart';
 import '../providers/navigation_providers.dart';
 import '../providers/playback_providers.dart';
 import '../widgets/mini_player.dart';
@@ -68,6 +70,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (Platform.isAndroid) {
       Permission.notification.request();
     }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref
+              .read(indexDirectoriesControllerProvider.notifier)
+              .scanOnStartupIfNeeded(),
+        );
+      }
+    });
   }
 
   @override
@@ -90,7 +102,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   void _handleDragEnd(DragEndDetails details) {
-    if (_playerAnim.isDismissed || _playerAnim.isCompleted) return;
+    if (_playerAnim.isDismissed || _playerAnim.isCompleted) {
+      return;
+    }
 
     if (details.primaryVelocity! < -300) {
       _playerAnim.forward();
@@ -107,11 +121,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget build(BuildContext context) {
     final selectedIndex = ref.watch(selectedNavIndexProvider);
     final queueAsync = ref.watch(playbackControllerProvider);
-    // Only consider the queue "active" if it actually has a current song.
     final hasQueue = queueAsync.valueOrNull?.currentSong != null;
 
-    // NEW: Automatically close the full-screen player when the queue
-    // reaches its natural end (currentSong becomes null).
     ref.listen(playbackControllerProvider, (prev, next) {
       final wasPlaying = prev?.valueOrNull?.currentSong != null;
       final isPlaying = next.valueOrNull?.currentSong != null;
@@ -136,7 +147,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
         void onSelect(int i) =>
             ref.read(selectedNavIndexProvider.notifier).state = i;
 
-        // FIX: Removed the duplicate bottom progress banner completely.
         final miniPlayer = RepaintBoundary(
           child: AnimatedBuilder(
             animation: _playerAnim,

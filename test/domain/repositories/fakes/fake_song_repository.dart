@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/core/utils/artist_splitter.dart';
 import 'package:nexo/core/utils/result.dart';
+import 'package:nexo/domain/entities/app_preferences.dart';
 import 'package:nexo/domain/entities/library_aggregates.dart';
 import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/entities/song_sort_option.dart';
@@ -19,6 +20,12 @@ class FakeSongRepository implements SongRepository {
   bool failIndexing = false;
   int indexDirectoriesCallCount = 0;
   int clearCoverArtCacheCallCount = 0;
+  PerformanceProfile lastProfile = PerformanceProfile.balanced;
+
+  @override
+  void setPerformanceProfile(PerformanceProfile profile) {
+    lastProfile = profile;
+  }
 
   @override
   Future<Result<void, Failure>> indexDirectories(
@@ -35,6 +42,7 @@ class FakeSongRepository implements SongRepository {
   @override
   Future<Result<void, Failure>> refresh({
     void Function(int current, int total)? onProgress,
+    bool forceFullRescan = false,
   }) async {
     if (failIndexing) {
       return const Err(UnexpectedFailure('Fake refresh failure.'));
@@ -69,11 +77,14 @@ class FakeSongRepository implements SongRepository {
         albumArtistId: _songs[i].albumArtistId,
         albumId: _songs[i].albumId,
         trackNumber: _songs[i].trackNumber,
+        trackTotal: _songs[i].trackTotal,
         discNumber: _songs[i].discNumber,
+        discTotal: _songs[i].discTotal,
         duration: _songs[i].duration,
         filePath: _songs[i].filePath,
         format: _songs[i].format,
         fileSizeBytes: _songs[i].fileSizeBytes,
+        fileModifiedUtc: _songs[i].fileModifiedUtc,
         genreNames: _songs[i].genreNames,
         year: _songs[i].year,
         coverArtPath: null,
@@ -85,6 +96,13 @@ class FakeSongRepository implements SongRepository {
         lyricOffsetMs: _songs[i].lyricOffsetMs,
         hasNoCover: false,
         sectionKey: _songs[i].sectionKey,
+        composer: _songs[i].composer,
+        publisher: _songs[i].publisher,
+        copyright: _songs[i].copyright,
+        isrc: _songs[i].isrc,
+        upc: _songs[i].upc,
+        comment: _songs[i].comment,
+        isExplicit: _songs[i].isExplicit,
       ).valueOrNull!;
     }
     return const Ok(null);
@@ -208,8 +226,6 @@ class FakeSongRepository implements SongRepository {
     return Err(NotFoundFailure('No song found with id "${id.value}".'));
   }
 
-  // --- Reactive Streams (Fakes) ---
-
   @override
   Stream<Result<List<Song>, Failure>> watchSongsWindow({
     required int offset,
@@ -272,7 +288,9 @@ class FakeSongRepository implements SongRepository {
     final map = <String, Album>{};
     for (final song in _songs) {
       final albumId = song.albumId?.value;
-      if (albumId == null) continue;
+      if (albumId == null) {
+        continue;
+      }
       if (!map.containsKey(albumId)) {
         map[albumId] = Album(
           id: albumId,
@@ -329,7 +347,9 @@ class FakeSongRepository implements SongRepository {
       final isCollab = individuals.length > 1;
       for (final artist in individuals) {
         final key = normalizeArtist(artist);
-        if (key.isEmpty) continue;
+        if (key.isEmpty) {
+          continue;
+        }
         if (!map.containsKey(key)) {
           map[key] = (
             displayName: artist,
@@ -341,7 +361,9 @@ class FakeSongRepository implements SongRepository {
         }
         final entry = map[key]!;
         final updatedAlbums = entry.albums.toSet();
-        if (song.albumId != null) updatedAlbums.add(song.albumId!.value);
+        if (song.albumId != null) {
+          updatedAlbums.add(song.albumId!.value);
+        }
         map[key] = (
           displayName: entry.displayName,
           songCount: entry.songCount + 1,
