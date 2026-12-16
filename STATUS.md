@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `6c601df` (pending bump to Smart Scan v2 + RAM caps commit on next anchor pass).
-- **HEAD before Smart Scan v2 + RAM caps:** `6c601df`.
+- **Code anchor:** `0060d42` (verified commit with Smart Scan v2 and RAM caps).
+- **HEAD:** `0060d42`.
 - **Check the anchor before relying on it:**
-  `git diff --stat 6c601df..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 0060d42..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on local tree prior to Smart Scan v2 commit).
-- **`flutter test`:** 383 passed, 1 skipped (verified on local tree prior to Smart Scan v2 commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on `0060d42`).
+- **`flutter test`:** 382 passed, 1 skipped (verified on `0060d42`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -149,7 +149,7 @@ Active queue, in order:
 | T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). |
 | T7 (Paso B): Android `MediaCodecList` capability gate for EAC3/AC4 | `6a79570` | `MainActivity.kt` (`getUnsupportedAudioFormats`), `NexoAudioHandler.setUnsupportedFormats`, `main.dart` startup check; `flutter analyze` 0 issues; `flutter test` 364 passed, 1 skipped. TECNO KJ5 confirmed `[audio.capabilities] unsupported=[eac3, ac4]`. |
 | T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | `9b4b008` | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 378 passed, 1 skipped. |
-| Smart Scan v2 + RAM caps (`JustAudioMediaKit` buffer + worker cap + auto-scan) | pending anchor (post-`6c601df`) | 2 Settings scan modes (`forceFullRescan`), startup + folder-add incremental auto-scan, `Eco`=1 / Android max 2 workers, `JustAudioMediaKit.bufferSize=4MB`, 25 MB Android `imageCache`; `flutter analyze` 0 issues; `flutter test` 383 passed, 1 skipped. |
+| Smart Scan v2 + RAM caps (`JustAudioMediaKit` buffer + worker cap + auto-scan) | `0060d42` | 2 Settings scan modes (`forceFullRescan`), startup + folder-add incremental auto-scan, `Eco`=1 / Android max 2 workers, `JustAudioMediaKit.bufferSize=4MB`, 25 MB Android `imageCache`; `flutter analyze` 0 issues; `flutter test` 382 passed, 1 skipped. |
 | Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | `22e62ab` | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling), 2 MB rotation in `CrashLogger.logEvent`; CI Run #141 all green; TECNO KJ5 logged live `pss_mb` / `cpu_pct`. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
