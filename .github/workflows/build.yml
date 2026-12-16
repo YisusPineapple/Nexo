@@ -152,7 +152,7 @@ jobs:
     name: Build Linux Binary
     needs: [quality-gate, compute_build_number]
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -174,7 +174,7 @@ jobs:
       - name: Build Linux
         run: flutter build linux --release --build-number "${{ needs.compute_build_number.outputs.build_number }}"
 
-      - name: Verify Linux bundle targets x86-64-v1
+      - name: Verify Linux bundle targets x86-64-v1 and compatible GLib
         shell: bash
         run: |
           set -euo pipefail
@@ -186,6 +186,10 @@ jobs:
               exit 1
             fi
           done
+          if nm -D build/linux/x64/release/bundle/nexo | grep -q 'g_once_init_enter_pointer'; then
+            echo "::error::nexo links GLib 2.80+ symbol g_once_init_enter_pointer"
+            exit 1
+          fi
 
       - name: Compress Linux Build
         run: tar -czvf nexo-linux-x64.tar.gz -C build/linux/x64/release/bundle .

@@ -8,10 +8,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `fc76086` (pending bump to T7 container probe commit on next anchor pass).
-- **HEAD before T7 container probe:** `fc76086`.
+- **Code anchor:** `9b4b008` (verified commit prior to Linux GLib 2.72 CI runner pin).
+- **HEAD before Linux GLib 2.72 fix:** `9b4b008`.
 - **Check the anchor before relying on it:**
-  `git diff --stat fc76086..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 9b4b008..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on local tree prior to commit).
-- **`flutter test`:** 378 passed, 1 skipped (verified on local tree prior to commit). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on `9b4b008`).
+- **`flutter test`:** 378 passed, 1 skipped (verified on `9b4b008`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -46,9 +46,9 @@ Active queue, in order:
    isolates on Android (`Eco`: 1, `Balanced`/`Vivo`: 2) to eliminate the
    `286.8 MB` PSS spike measured on TECNO KJ5.
 2. **Physical device verification pass (TECNO KJ5 + Pentium E5800 Linux PC):**
-   Linux `x86-64-v1` launch on Pentium E5800, Android `EAC3`/`AC4` container
-   auto-skip check, N1 30 s screencast, Fase 1b 30 s screencast, and T2 RAM
-   (`≤120 MB` Android / `≤250 MB` Linux) + 30 s scroll screencast.
+   Linux `x86-64-v1` + GLib 2.72 launch on Pentium E5800, Android `EAC3`/`AC4`
+   container auto-skip check, N1 30 s screencast, Fase 1b 30 s screencast, and
+   T2 RAM (`≤120 MB` Android / `≤250 MB` Linux) + 30 s scroll screencast.
 
 ## 4. Gates and blockers
 
@@ -81,10 +81,10 @@ Active queue, in order:
   claimed device-verified.
 - **T7 platform format-decode audit (in progress).** TECNO KJ5 (`d095e45`,
   `fcfa7af`) verified `[audio.preload]` isolation and auto-skip on
-  `format=aiff`. Container probing (`MediaExtractor` + `MediaCodecList`)
-  ensures `.mp4`/`.m4a`/`.webm` with `EAC3`/`AC4` auto-skip instead of playing
-  silence; physical smoke check on TECNO KJ5 and desktop format verification
-  remain pending device pass.
+  `format=aiff`. Container probing (`MediaExtractor` + `MediaCodecList`,
+  `9b4b008`) ensures `.mp4`/`.m4a`/`.webm` with `EAC3`/`AC4` auto-skip instead
+  of playing silence; physical smoke check on TECNO KJ5 and desktop format
+  verification remain pending device pass.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -141,7 +141,7 @@ Active queue, in order:
 | ADR-002: engine failure policy (unblocks T7) | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
 | T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). |
 | T7 (Paso B): Android `MediaCodecList` capability gate for EAC3/AC4 | `6a79570` | `MainActivity.kt` (`getUnsupportedAudioFormats`), `NexoAudioHandler.setUnsupportedFormats`, `main.dart` startup check; `flutter analyze` 0 issues; `flutter test` 364 passed, 1 skipped. TECNO KJ5 confirmed `[audio.capabilities] unsupported=[eac3, ac4]`. |
-| T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | pending anchor (post-`fc76086`) | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 378 passed, 1 skipped. |
+| T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | `9b4b008` | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 378 passed, 1 skipped. |
 | Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | `22e62ab` | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling), 2 MB rotation in `CrashLogger.logEvent`; CI Run #141 all green; TECNO KJ5 logged live `pss_mb` / `cpu_pct`. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |
@@ -151,7 +151,8 @@ Active queue, in order:
 | Fase 2: decouple readReplayGain from cover extraction pass | `ec2eceb` | `flutter analyze` 0 issues; `flutter test` 328 passed, 1 skipped; CI Run #133. TECNO KJ5 confirmed `amr.readAllMetadata llamadas=0` in `pasada=covers`. |
 | Fase 3 + T9 P0 sign-off: single-pass scan | `bcb31af`, verified on TECNO KJ5 (`d095e45`) | TECNO KJ5 (`3,563` songs, `3,548` covers): `wall_ms=1,260,263` (~21.00 min, 4 workers), zero `pasada=covers`. |
 | Paso C: incremental scan (schema 18) + extended metadata & lyrics | `fcfa7af` | Drift `schemaVersion = 18`, single `readAllMetadata` call, sidecar `.elrc`/`.srlc` + embedded lyrics; `flutter analyze` 0 issues; `flutter test` 375 passed, 1 skipped. TECNO KJ5 confirmed cold single-read `859.8 s` (~14.3 min vs 21 min) and 1-song incremental rescan `amr.readAllMetadata llamadas=1` (`12.5 ms`, total `2.55 min`). |
-| Linux `x86-64-v1` baseline build + CI ELF guard | `fc76086` | `-march=x86-64 -mtune=generic` in `linux/CMakeLists.txt`, `ubuntu-24.04` + `readelf -n` check in `.github/workflows/build.yml`. Physical launch on Pentium E5800 pending CI artifact test (section 3). |
+| Linux `x86-64-v1` baseline build + CI ELF guard | `fc76086` | `-march=x86-64 -mtune=generic` in `linux/CMakeLists.txt`, `readelf -n` check in `.github/workflows/build.yml`; cleared `CPU ISA level` error on Pentium E5800 (followed by GLib 2.72 runner pin below). |
+| Linux GLib 2.72 runner pin (`ubuntu-22.04`) + symbol guard | pending (docs/CI over `9b4b008`) | `build-linux` pinned to `ubuntu-22.04` + `nm -D` check for `g_once_init_enter_pointer`. Physical launch on Pentium E5800 pending CI artifact test (section 3). |
 | CI Windows `unzip` setup fix | `74739f7`, verified at `c2fa4ae` | GitHub Actions green across Quality gate, Android APK, Linux, and Windows EXE. |
 | T1: stable song identity (`INTEGER PRIMARY KEY`) | schema 15 | `migration_v14_to_v15_test.dart`. |
 | T2: reactive pagination, route A+A.1 | `57d9785` to `80dbf01` | OFFSET 10000, median 38.38 ms without the index and 1.27 ms with it. Device checks pending (section 5). |
