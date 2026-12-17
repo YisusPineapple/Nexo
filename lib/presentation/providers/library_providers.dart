@@ -93,7 +93,6 @@ final indexDirectoriesControllerProvider =
 
 class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
   bool _isRunning = false;
-  bool _hasRunStartupScan = false;
   bool _lastForceFullRescan = false;
   String? _lastDirectoryPath;
 
@@ -101,14 +100,6 @@ class IndexDirectoriesController extends AsyncNotifier<IndexingProgress?> {
 
   @override
   Future<IndexingProgress?> build() async => null;
-
-  Future<void> scanOnStartupIfNeeded() async {
-    if (_hasRunStartupScan || _isRunning) {
-      return;
-    }
-    _hasRunStartupScan = true;
-    await refreshLibrary(forceFullRescan: false);
-  }
 
   Future<void> indexDirectory(String path) async {
     if (_isRunning) {

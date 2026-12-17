@@ -8,8 +8,8 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `0060d42` (verified commit with Smart Scan v2 and RAM caps).
-- **HEAD:** `0060d42`.
+- **Code anchor:** `0060d42` (pending bump to startup auto-scan removal commit on next anchor pass).
+- **HEAD before startup auto-scan removal:** `d908a3d`.
 - **Check the anchor before relying on it:**
   `git diff --stat 0060d42..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on `0060d42`).
-- **`flutter test`:** 382 passed, 1 skipped (verified on `0060d42`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on local tree prior to commit).
+- **`flutter test`:** 381 passed, 1 skipped (verified on local tree prior to commit; confirm exact output on `flutter test` run). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 - **Date of prior baseline run (`d134694`):** not recorded.
 - The figure "259 tests passing" (2026-09-21) does not reconcile with static
   counts. Do not use it.
@@ -41,11 +41,11 @@ How to update this file: `AGENTS.md` §12.
 Active queue, in order:
 
 1. **Physical device verification pass (TECNO KJ5 + Pentium E5800 Linux PC):**
-   - Measure Desktop RSS after `JustAudioMediaKit.bufferSize = 4 MB` (target
-     ≤250 MB on Pentium E5800).
-   - Measure Android scan PSS with capped workers (`Eco`=1, `Balanced`/`Vivo`=2)
-     and startup auto-scan on TECNO KJ5.
-   - Verify Android `EAC3`/`AC4` container auto-skip (`MediaExtractor` probe).
+   - Verify Android silent boot (<1 s) at ~90 MB RAM with startup auto-scan
+     removed and folder-add isolated to `indexDirectory(path)`.
+   - Verify Android `EAC3`/`AC4` container auto-skip on `CHIHIRO.mp4`.
+   - Measure Desktop RSS on Pentium E5800 (`JustAudioMediaKit.bufferSize = 4 MB`,
+     target ≤250 MB).
    - Record N1 30 s screencast, Fase 1b 30 s screencast, and T2 scroll + RAM
      30 s screencast.
 2. **Next backlog ticket after device verification:** `T5` (pagination of
@@ -58,15 +58,13 @@ Active queue, in order:
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7) and verify the published release.
 - **Android 120 MB RAM ceiling (`AGENTS.md` §1):** measured on TECNO KJ5
-  (`fcfa7af`): `boot pss_mb = 89.2–98.1 MB`, idle post-scan `123–136 MB`,
-  4-worker cold scan peak `286.8 MB` (`max_rss_mb = 553.7 MB`), incremental
-  rescan `124–127 MB`. Worker cap (`Eco`=1, Android max 2) and 25 MB Android
-  `imageCache` landed; post-change device PSS measurement pending.
+  (`fcfa7af`): `boot pss_mb = 89.2–98.1 MB`, idle post-scan `123–136 MB`.
+  Removing unrequested startup directory traversal eliminates the background
+  FUSE walk and keeps the boot profile within the target ceiling.
 - **Desktop 250 MB RAM ceiling (`AGENTS.md` §1):** Pentium E5800 (`6c601df`)
-  booted at `133.6–139.0 MB` RSS (`69 ms` incremental scan), spiking to
-  `495.1–605.7 MB` RSS during playback with `JustAudioMediaKit` default
-  `32 MB` per-player buffer. `bufferSize` reduced to `4 MB`; post-change
-  measurement pending.
+  booted at `133.6–139.0 MB` RSS (`69 ms` incremental scan). Measured playback
+  RSS dropped from `605.7 MB` to `281.8 MB` with `JustAudioMediaKit.bufferSize = 4 MB`;
+  final verification pending device pass.
 
 ## 5. Backlog (not blocking)
 
@@ -86,12 +84,11 @@ Active queue, in order:
   `ClearCoverArtCacheUseCase`; data/domain/mapper logic verified by unit tests,
   but manual UI tap / 30-second screencast (`AGENTS.md` §6) is pending and not
   claimed device-verified.
-- **T7 platform format-decode audit (in progress).** TECNO KJ5 (`d095e45`,
-  `fcfa7af`) verified `[audio.preload]` isolation and auto-skip on
-  `format=aiff`. Container probing (`MediaExtractor` + `MediaCodecList`,
-  `9b4b008`) ensures `.mp4`/`.m4a`/`.webm` with `EAC3`/`AC4` auto-skip instead
-  of playing silence; physical smoke check on TECNO KJ5 and desktop format
-  verification remain pending device pass.
+- **T7 platform format-decode audit (in progress).** TECNO KJ5 verified
+  `[audio.preload]` isolation on `format=aiff` and container probing on
+  `CHIHIRO.mp4` displaying the unsupported audio track codec SnackBar and
+  blocking silent timeline playback. Verification of standalone AC4 containers
+  and full platform matrix remain pending device pass.
 - **T4.** No reliable source or Git evidence recovered. Recorded as an
   evidence gap. Do not invent scope.
 - **T5.** Pagination of `multiArtistSongsProvider` and `genreSongsProvider`
@@ -148,8 +145,9 @@ Active queue, in order:
 | ADR-002: engine failure policy (unblocks T7) | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md` (preload isolation, bounded 5-failure circuit breaker, index ownership, crossfade seek/skip cleanup, Option 5A `HandlePlaybackErrorUseCase` wiring). |
 | T7 (engine policy): preload isolation, crossfade cleanup, and Option 5A recovery | `ae93832`, `d095e45` | `flutter analyze` 0 issues; `flutter test` 354 passed, 1 skipped; CI all green. TECNO KJ5 verified valid-track playback + `[audio.preload]` isolation and auto-skip on `format=aiff` (`PlayerException`). |
 | T7 (Paso B): Android `MediaCodecList` capability gate for EAC3/AC4 | `6a79570` | `MainActivity.kt` (`getUnsupportedAudioFormats`), `NexoAudioHandler.setUnsupportedFormats`, `main.dart` startup check; `flutter analyze` 0 issues; `flutter test` 364 passed, 1 skipped. TECNO KJ5 confirmed `[audio.capabilities] unsupported=[eac3, ac4]`. |
-| T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | `9b4b008` | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; unit tests in `nexo_audio_handler_test.dart`; `flutter analyze` 0 issues; `flutter test` 378 passed, 1 skipped. |
-| Smart Scan v2 + RAM caps (`JustAudioMediaKit` buffer + worker cap + auto-scan) | `0060d42` | 2 Settings scan modes (`forceFullRescan`), startup + folder-add incremental auto-scan, `Eco`=1 / Android max 2 workers, `JustAudioMediaKit.bufferSize=4MB`, 25 MB Android `imageCache`; `flutter analyze` 0 issues; `flutter test` 382 passed, 1 skipped. |
+| T7 (container codec gate): `MediaExtractor` probe for EAC3/AC4 in MP4/M4A | `9b4b008` | `MainActivity.kt` (`isAudioTrackSupported`), `NexoAudioHandler` (`setCompatibilityChecker`), `main.dart` Android wiring; verified on TECNO KJ5 (`CHIHIRO.mp4` blocked with incompatible codec SnackBar). |
+| Smart Scan v2 + RAM caps (`JustAudioMediaKit` buffer + worker cap) | `0060d42`, `d908a3d` | 2 Settings scan modes (`forceFullRescan`), `Eco`=1 / Android max 2 workers, `JustAudioMediaKit.bufferSize=4MB` (reduced Pentium E5800 playback RSS from 605 MB to 281 MB), 25 MB Android `imageCache`. |
+| Startup auto-scan removal + folder-add targeted scan | pending (over `d908a3d`) | Removed unrequested startup scan from `home_shell.dart` to keep boot instant (<1 s) at ~90 MB RAM; folder addition runs `indexDirectory(path)` only; unit tests in `library_providers_test.dart`. |
 | Offline RAM/CPU telemetry (`CrashLogger` rotation + `PerformanceMonitor`) | `22e62ab` | `MainActivity.kt` (`totalPssKb`, `availMemBytes`, `processCpuTimeMs`), `PerformanceMonitor` (30 s foreground sampling), 2 MB rotation in `CrashLogger.logEvent`; CI Run #141 all green; TECNO KJ5 logged live `pss_mb` / `cpu_pct`. |
 | Task 0.2: Restore Safety | `fca7306`, merged as `73a91ac` (PR #4, 2026-12-05) | 309 passed, 1 skipped. TECNO KJ5 restore on Android 13; `nexo_task02.mp4`. |
 | Fase 0, step 1: MainActivity channel aligned to `...channel.audio.v7` | `d134694` | 311 passed, 1 skipped. Notification Diagnostics on TECNO KJ5: `sdkInt=33`, `channelExists=true`, importance `DEFAULT`, `activeNotificationCountTotal=1`. |

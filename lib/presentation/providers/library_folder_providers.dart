@@ -37,7 +37,7 @@ class FolderManagementController {
     _ref.invalidate(indexedFoldersProvider);
     final notifier = _ref.read(indexDirectoriesControllerProvider.notifier);
     if (!notifier.isRunning) {
-      unawaited(notifier.refreshLibrary(forceFullRescan: false));
+      unawaited(notifier.indexDirectory(path));
     }
     return null;
   }

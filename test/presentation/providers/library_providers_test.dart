@@ -123,25 +123,6 @@ void main() {
       expect(repo.refreshCallCount, 2);
     });
 
-    test('scanOnStartupIfNeeded runs incremental scan once and ignores repeats',
-        () async {
-      final repo = _ControlledSongRepository();
-      final container = ProviderContainer(
-        overrides: [songRepositoryProvider.overrideWithValue(repo)],
-      );
-      addTearDown(container.dispose);
-
-      await container.read(indexDirectoriesControllerProvider.future);
-      final notifier =
-          container.read(indexDirectoriesControllerProvider.notifier);
-
-      await notifier.scanOnStartupIfNeeded();
-      await notifier.scanOnStartupIfNeeded();
-
-      expect(repo.refreshCallCount, 1);
-      expect(repo.lastForceFullRescan, isFalse);
-    });
-
     test('ignores concurrent refreshLibrary calls while a scan is active',
         () async {
       final repo = _ControlledSongRepository()
