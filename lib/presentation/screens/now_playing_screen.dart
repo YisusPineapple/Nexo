@@ -1,17 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+
 import '../../domain/entities/app_preferences.dart';
+import '../../domain/entities/item_interaction.dart';
+import '../../domain/entities/lyric_segment.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/lyrics_provider.dart';
-import '../../domain/entities/lyric_line.dart';
-import '../../domain/entities/lyric_segment.dart';
-
-import '../../domain/entities/item_interaction.dart';
 import '../providers/playback_providers.dart';
 import '../providers/user_metrics_providers.dart';
 import '../widgets/animated_interaction_button.dart';
@@ -38,13 +38,6 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _showLyrics = false;
   bool _isFullScreen = false;
-  final ScrollController _lyricsScrollController = ScrollController();
-
-  @override
-  void dispose() {
-    _lyricsScrollController.dispose();
-    super.dispose();
-  }
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
@@ -59,43 +52,49 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 
   void _showSleepTimerDialog(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .onSurfaceVariant
-                    .withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant
+                      .withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            ListTile(
-              leading: Icon(PhosphorIconsRegular.moon,
-                  color: Theme.of(context).colorScheme.primary),
-              title: const Text('Sleep Timer',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: const Text('Stop playback automatically'),
-            ),
-            const Divider(),
-            _TimerOption(label: '15 minutes', minutes: 15, ref: ref),
-            _TimerOption(label: '30 minutes', minutes: 30, ref: ref),
-            _TimerOption(label: '45 minutes', minutes: 45, ref: ref),
-            _TimerOption(label: '60 minutes', minutes: 60, ref: ref),
-            _TimerOption(label: 'Off', minutes: 0, ref: ref),
-            const SizedBox(height: 16),
-          ],
+              ListTile(
+                leading: Icon(
+                  PhosphorIconsRegular.moon,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                title: const Text(
+                  'Sleep Timer',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text('Stop playback automatically'),
+              ),
+              const Divider(),
+              _TimerOption(label: '15 minutes', minutes: 15, ref: ref),
+              _TimerOption(label: '30 minutes', minutes: 30, ref: ref),
+              _TimerOption(label: '45 minutes', minutes: 45, ref: ref),
+              _TimerOption(label: '60 minutes', minutes: 60, ref: ref),
+              _TimerOption(label: 'Off', minutes: 0, ref: ref),
+              const SizedBox(height: 16),
+            ],
+          ),
         ),
       ),
     );
@@ -109,7 +108,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
     final currentSong = queue?.currentSong;
 
-    if (currentSong == null) {
+    if (queue == null || currentSong == null) {
       return Scaffold(
         appBar: AppBar(
           backgroundColor: Colors.transparent,
@@ -125,7 +124,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
     final theme = Theme.of(context);
     final interactionAsync = ref.watch(itemInteractionProvider(
-        (id: currentSong.id.value.toString(), type: ItemType.song)));
+      (id: currentSong.id.value.toString(), type: ItemType.song),
+    ));
     final interaction = interactionAsync.valueOrNull;
 
     final appBar = GestureDetector(
@@ -139,9 +139,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           icon: const Icon(PhosphorIconsRegular.caretDown),
           onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
         ),
-        title: Text('Now Playing',
-            style: theme.textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.w600)),
+        title: Text(
+          'Now Playing',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         centerTitle: true,
         actions: [
           IconButton(
@@ -155,7 +158,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     bottom: -4,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 2),
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: theme.colorScheme.primary,
                         borderRadius: BorderRadius.circular(8),
@@ -176,9 +181,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             onPressed: () => _showSleepTimerDialog(context, ref),
           ),
           IconButton(
-            icon: Icon(_showLyrics
-                ? PhosphorIconsRegular.image
-                : PhosphorIconsRegular.microphoneStage),
+            icon: Icon(
+              _showLyrics
+                  ? PhosphorIconsRegular.image
+                  : PhosphorIconsRegular.microphoneStage,
+            ),
             tooltip: _showLyrics ? 'Show Cover' : 'Show Lyrics',
             onPressed: () {
               setState(() {
@@ -192,68 +199,33 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           IconButton(
             icon: const Icon(PhosphorIconsRegular.listDashes),
             tooltip: 'Playback Queue',
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const QueueScreen())),
+            onPressed: () => unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const QueueScreen()),
+              ),
+            ),
           ),
         ],
       ),
     );
-
-    final lyricsList = ref.watch(lyricsProvider).valueOrNull ?? const [];
-    final currentLyricIndex = ref.watch(currentLyricIndexProvider);
-    final currentSegment = ref.watch(currentLyricSegmentProvider);
-
-    final prefs = ref.watch(appPreferencesProvider);
-
-    final double itemExtent = switch (prefs.lyricsFontSize) {
-      LyricsFontSize.small => 100.0,
-      LyricsFontSize.medium => 120.0,
-      LyricsFontSize.large => 150.0,
-      LyricsFontSize.extraLarge => 180.0,
-    };
-
-    ref.listen<int>(currentLyricIndexProvider, (previous, next) {
-      if (previous != next &&
-          next >= 0 &&
-          next < lyricsList.length &&
-          _lyricsScrollController.hasClients) {
-        final targetOffset = next * itemExtent;
-        final maxOffset = _lyricsScrollController.position.maxScrollExtent;
-        final offset = targetOffset.clamp(0.0, maxOffset);
-
-        _lyricsScrollController.animateTo(
-          offset,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    });
 
     final coverWidget = RepaintBoundary(
       child: GestureDetector(
         onVerticalDragUpdate: widget.onVerticalDragUpdate,
         onVerticalDragEnd: widget.onVerticalDragEnd,
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 400),
+          duration: const Duration(milliseconds: 300),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           child: _showLyrics
               ? _LyricsView(
                   key: const ValueKey('lyrics'),
-                  ref: ref,
-                  lines: lyricsList,
-                  currentIndex: currentLyricIndex,
-                  activeSegment: currentSegment,
-                  scrollController: _lyricsScrollController,
                   onToggleFullScreen: _toggleFullScreen,
                   isFullScreen: _isFullScreen,
-                  itemExtent: itemExtent,
                 )
-              : Hero(
-                  tag: 'np_cover_${currentSong.id.value}',
-                  child: _CoverArtView(
-                      key: const ValueKey('cover'),
-                      coverArtPath: currentSong.coverArtPath),
+              : _CoverArtView(
+                  key: const ValueKey('cover'),
+                  coverArtPath: currentSong.coverArtPath,
                 ),
         ),
       ),
@@ -269,16 +241,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    MarqueeText(
-                      text: currentSong.title,
-                      style: theme.textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                    RepaintBoundary(
+                      child: MarqueeText(
+                        text: currentSong.title,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       currentSong.trackArtistId.value,
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -298,10 +274,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         : theme.colorScheme.onSurfaceVariant,
                     isActive: interaction == InteractionType.dislike,
                     showBurst: false,
-                    onPressed: () => ref
-                        .read(userMetricsControllerProvider)
-                        .toggleInteraction(currentSong.id.value.toString(),
-                            ItemType.song, InteractionType.dislike),
+                    onPressed: () => unawaited(
+                      ref.read(userMetricsControllerProvider).toggleInteraction(
+                            currentSong.id.value.toString(),
+                            ItemType.song,
+                            InteractionType.dislike,
+                          ),
+                    ),
                   ),
                   AnimatedInteractionButton(
                     key: ValueKey('like_${currentSong.id.value}'),
@@ -313,37 +292,40 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         : theme.colorScheme.onSurfaceVariant,
                     isActive: interaction == InteractionType.like,
                     showBurst: true,
-                    onPressed: () => ref
-                        .read(userMetricsControllerProvider)
-                        .toggleInteraction(currentSong.id.value.toString(),
-                            ItemType.song, InteractionType.like),
+                    onPressed: () => unawaited(
+                      ref.read(userMetricsControllerProvider).toggleInteraction(
+                            currentSong.id.value.toString(),
+                            ItemType.song,
+                            InteractionType.like,
+                          ),
+                    ),
                   ),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 32),
-          _PlaybackProgress(duration: currentSong.duration),
+          _PlaybackProgress(fallbackDuration: currentSong.duration),
           const SizedBox(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               IconButton(
                 icon: const Icon(PhosphorIconsRegular.shuffle),
-                color: queue!.shuffleEnabled
+                color: queue.shuffleEnabled
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
-                onPressed: () => ref
-                    .read(playbackControllerProvider.notifier)
-                    .toggleShuffle(),
+                onPressed: () => unawaited(
+                  ref.read(playbackControllerProvider.notifier).toggleShuffle(),
+                ),
               ),
               IconButton(
                 icon: const Icon(PhosphorIconsFill.skipBack),
                 iconSize: 40,
                 color: theme.colorScheme.onSurface,
-                onPressed: () => ref
-                    .read(playbackControllerProvider.notifier)
-                    .skipPrevious(),
+                onPressed: () => unawaited(
+                  ref.read(playbackControllerProvider.notifier).skipPrevious(),
+                ),
               ),
               Container(
                 decoration: BoxDecoration(
@@ -351,29 +333,33 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   color: theme.colorScheme.primaryContainer,
                   boxShadow: [
                     BoxShadow(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                        blurRadius: 16,
-                        offset: const Offset(0, 8))
+                      color: theme.colorScheme.primary.withValues(alpha: 0.3),
+                      blurRadius: 16,
+                      offset: const Offset(0, 8),
+                    ),
                   ],
                 ),
                 child: IconButton(
                   padding: const EdgeInsets.all(20),
                   iconSize: 40,
                   color: theme.colorScheme.onPrimaryContainer,
-                  onPressed: () => ref
-                      .read(playbackControllerProvider.notifier)
-                      .togglePlayPause(),
+                  onPressed: () => unawaited(
+                    ref
+                        .read(playbackControllerProvider.notifier)
+                        .togglePlayPause(),
+                  ),
                   icon: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
+                    duration: const Duration(milliseconds: 220),
                     transitionBuilder: (child, anim) => RotationTransition(
-                        turns:
-                            Tween<double>(begin: 0.8, end: 1.0).animate(anim),
-                        child: ScaleTransition(scale: anim, child: child)),
+                      turns: Tween<double>(begin: 0.8, end: 1.0).animate(anim),
+                      child: ScaleTransition(scale: anim, child: child),
+                    ),
                     child: Icon(
-                        isPlaying
-                            ? PhosphorIconsFill.pause
-                            : PhosphorIconsFill.play,
-                        key: ValueKey(isPlaying)),
+                      isPlaying
+                          ? PhosphorIconsFill.pause
+                          : PhosphorIconsFill.play,
+                      key: ValueKey(isPlaying),
+                    ),
                   ),
                 ),
               ),
@@ -381,19 +367,24 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 icon: const Icon(PhosphorIconsFill.skipForward),
                 iconSize: 40,
                 color: theme.colorScheme.onSurface,
-                onPressed: () =>
-                    ref.read(playbackControllerProvider.notifier).skipNext(),
+                onPressed: () => unawaited(
+                  ref.read(playbackControllerProvider.notifier).skipNext(),
+                ),
               ),
               IconButton(
-                icon: Icon(queue.repeatMode == RepeatMode.one
-                    ? PhosphorIconsRegular.repeatOnce
-                    : PhosphorIconsRegular.repeat),
+                icon: Icon(
+                  queue.repeatMode == RepeatMode.one
+                      ? PhosphorIconsRegular.repeatOnce
+                      : PhosphorIconsRegular.repeat,
+                ),
                 color: queue.repeatMode != RepeatMode.off
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
-                onPressed: () => ref
-                    .read(playbackControllerProvider.notifier)
-                    .toggleRepeatMode(),
+                onPressed: () => unawaited(
+                  ref
+                      .read(playbackControllerProvider.notifier)
+                      .toggleRepeatMode(),
+                ),
               ),
             ],
           ),
@@ -409,7 +400,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             end: Alignment.bottomCenter,
             colors: [
               theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-              theme.colorScheme.surface
+              theme.colorScheme.surface,
             ],
           ),
         ),
@@ -423,7 +414,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 return Column(
                   children: [
                     AnimatedSize(
-                      duration: const Duration(milliseconds: 300),
+                      duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOutCubic,
                       child: _isFullScreen
                           ? const SizedBox(width: double.infinity, height: 0)
@@ -441,27 +432,35 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             flex: _isFullScreen ? 2 : 1,
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(
-                                  32, 0, _isFullScreen ? 32 : 16, 32),
+                                32,
+                                0,
+                                _isFullScreen ? 32 : 16,
+                                32,
+                              ),
                               child: Center(
                                 child: ConstrainedBox(
                                   constraints:
-                                      const BoxConstraints(maxWidth: 600),
+                                      const BoxConstraints(maxWidth: 520),
                                   child: coverWidget,
                                 ),
                               ),
                             ),
                           ),
                           AnimatedSize(
-                            duration: const Duration(milliseconds: 300),
+                            duration: const Duration(milliseconds: 250),
                             curve: Curves.easeInOutCubic,
                             child: _isFullScreen
                                 ? const SizedBox(width: 0)
                                 : SizedBox(
                                     width: (constraints.maxWidth / 2)
-                                        .clamp(300.0, 600.0),
+                                        .clamp(300.0, 560.0),
                                     child: Padding(
                                       padding: const EdgeInsets.fromLTRB(
-                                          16, 0, 32, 32),
+                                        16,
+                                        0,
+                                        32,
+                                        32,
+                                      ),
                                       child: controlsWidget,
                                     ),
                                   ),
@@ -475,7 +474,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 return Column(
                   children: [
                     AnimatedSize(
-                      duration: const Duration(milliseconds: 300),
+                      duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOutCubic,
                       child: _isFullScreen
                           ? const SizedBox(width: double.infinity, height: 0)
@@ -488,15 +487,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     ),
                     Expanded(
                       child: AnimatedPadding(
-                        duration: const Duration(milliseconds: 300),
+                        duration: const Duration(milliseconds: 250),
                         curve: Curves.easeInOutCubic,
                         padding: EdgeInsets.symmetric(
-                            horizontal: _isFullScreen ? 16.0 : 32.0),
+                          horizontal: _isFullScreen ? 16.0 : 32.0,
+                        ),
                         child: coverWidget,
                       ),
                     ),
                     AnimatedSize(
-                      duration: const Duration(milliseconds: 300),
+                      duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOutCubic,
                       child: _isFullScreen
                           ? const SizedBox(width: double.infinity, height: 0)
@@ -523,9 +523,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 }
 
-class _PlaybackProgress extends ConsumerWidget {
-  const _PlaybackProgress({required this.duration});
-  final Duration duration;
+class _PlaybackProgress extends ConsumerStatefulWidget {
+  const _PlaybackProgress({required this.fallbackDuration});
+
+  final Duration fallbackDuration;
+
+  @override
+  ConsumerState<_PlaybackProgress> createState() => _PlaybackProgressState();
+}
+
+class _PlaybackProgressState extends ConsumerState<_PlaybackProgress> {
+  double? _dragValueMs;
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
@@ -534,12 +542,21 @@ class _PlaybackProgress extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final position =
         ref.watch(positionStreamProvider).valueOrNull ?? Duration.zero;
-    final positionSeconds = ref.watch(
-        positionStreamProvider.select((s) => s.valueOrNull?.inSeconds ?? 0));
+    final engineDuration = ref.watch(durationStreamProvider).valueOrNull;
+    final effectiveDuration =
+        (engineDuration != null && engineDuration > Duration.zero)
+            ? engineDuration
+            : widget.fallbackDuration;
+
+    final maxMs = effectiveDuration.inMilliseconds.toDouble();
+    final canSeek = maxMs > 0.0;
+    final displayMs =
+        (_dragValueMs ?? position.inMilliseconds.toDouble()).clamp(0.0, maxMs);
+    final displayDuration = Duration(milliseconds: displayMs.round());
 
     return Column(
       children: [
@@ -554,13 +571,34 @@ class _PlaybackProgress extends ConsumerWidget {
             thumbColor: theme.colorScheme.primary,
           ),
           child: Slider(
-            value: position.inMilliseconds
-                .toDouble()
-                .clamp(0, duration.inMilliseconds.toDouble()),
-            max: duration.inMilliseconds.toDouble(),
-            onChanged: (value) => ref
-                .read(playbackControllerProvider.notifier)
-                .seekTo(Duration(milliseconds: value.toInt())),
+            value: displayMs,
+            max: canSeek ? maxMs : 1.0,
+            onChangeStart: canSeek
+                ? (value) {
+                    setState(() {
+                      _dragValueMs = value;
+                    });
+                  }
+                : null,
+            onChanged: canSeek
+                ? (value) {
+                    setState(() {
+                      _dragValueMs = value;
+                    });
+                  }
+                : null,
+            onChangeEnd: canSeek
+                ? (value) {
+                    setState(() {
+                      _dragValueMs = null;
+                    });
+                    unawaited(
+                      ref.read(playbackControllerProvider.notifier).seekTo(
+                            Duration(milliseconds: value.round()),
+                          ),
+                    );
+                  }
+                : null,
           ),
         ),
         Padding(
@@ -568,14 +606,20 @@ class _PlaybackProgress extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_formatDuration(Duration(seconds: positionSeconds)),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600)),
-              Text(_formatDuration(duration),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600)),
+              Text(
+                _formatDuration(displayDuration),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                _formatDuration(effectiveDuration),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
         ),
@@ -585,8 +629,12 @@ class _PlaybackProgress extends ConsumerWidget {
 }
 
 class _TimerOption extends StatelessWidget {
-  const _TimerOption(
-      {required this.label, required this.minutes, required this.ref});
+  const _TimerOption({
+    required this.label,
+    required this.minutes,
+    required this.ref,
+  });
+
   final String label;
   final int minutes;
   final WidgetRef ref;
@@ -596,15 +644,20 @@ class _TimerOption extends StatelessWidget {
     return ListTile(
       title: Text(label),
       onTap: () {
-        ref.read(playbackControllerProvider.notifier).setSleepTimer(
-              minutes > 0 ? Duration(minutes: minutes) : null,
-            );
+        unawaited(
+          ref.read(playbackControllerProvider.notifier).setSleepTimer(
+                minutes > 0 ? Duration(minutes: minutes) : null,
+              ),
+        );
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text(minutes > 0
+            content: Text(
+              minutes > 0
                   ? 'Sleep timer set for $minutes minutes'
-                  : 'Sleep timer disabled')),
+                  : 'Sleep timer disabled',
+            ),
+          ),
         );
       },
     );
@@ -613,67 +666,122 @@ class _TimerOption extends StatelessWidget {
 
 class _CoverArtView extends StatelessWidget {
   const _CoverArtView({super.key, this.coverArtPath});
+
   final String? coverArtPath;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cacheSize = (600 * MediaQuery.devicePixelRatioOf(context)).round();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          color: theme.colorScheme.surfaceContainerHighest,
-          boxShadow: [
-            BoxShadow(
-                color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                blurRadius: 30,
-                spreadRadius: 5,
-                offset: const Offset(0, 15))
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: coverArtPath != null
-            ? Image.file(File(coverArtPath!),
-                fit: BoxFit.cover, cacheWidth: cacheSize)
-            : Icon(PhosphorIconsRegular.musicNotes,
-                size: 100, color: theme.colorScheme.onSurfaceVariant),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final logicalSize = constraints.maxWidth.isFinite
+            ? constraints.maxWidth.clamp(160.0, 420.0)
+            : 320.0;
+        final cacheSize = (logicalSize * dpr).round();
+
+        return AspectRatio(
+          aspectRatio: 1,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              color: theme.colorScheme.surfaceContainerHighest,
+              boxShadow: [
+                BoxShadow(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.22),
+                  blurRadius: 24,
+                  spreadRadius: 2,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: coverArtPath != null
+                ? Image.file(
+                    File(coverArtPath!),
+                    fit: BoxFit.cover,
+                    cacheWidth: cacheSize,
+                    errorBuilder: (_, __, ___) => Icon(
+                      PhosphorIconsRegular.musicNotes,
+                      size: 100,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                : Icon(
+                    PhosphorIconsRegular.musicNotes,
+                    size: 100,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+          ),
+        );
+      },
     );
   }
 }
 
-class _LyricsView extends ConsumerWidget {
+class _LyricsView extends ConsumerStatefulWidget {
   const _LyricsView({
     super.key,
-    required this.ref,
-    required this.lines,
-    required this.currentIndex,
-    required this.activeSegment,
-    required this.scrollController,
     required this.onToggleFullScreen,
     required this.isFullScreen,
-    required this.itemExtent,
   });
 
-  final WidgetRef ref;
-  final List<LyricLine> lines;
-  final int currentIndex;
-  final LyricSegment? activeSegment;
-  final ScrollController scrollController;
   final VoidCallback onToggleFullScreen;
   final bool isFullScreen;
-  final double itemExtent;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LyricsView> createState() => _LyricsViewState();
+}
+
+class _LyricsViewState extends ConsumerState<_LyricsView> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final prefs = ref.watch(appPreferencesProvider);
+    final lines = ref.watch(lyricsProvider).valueOrNull ?? const [];
+    final currentIndex = ref.watch(currentLyricIndexProvider);
+    final activeSegment = ref.watch(currentLyricSegmentProvider);
+
+    final double itemExtent = switch (prefs.lyricsFontSize) {
+      LyricsFontSize.small => 100.0,
+      LyricsFontSize.medium => 120.0,
+      LyricsFontSize.large => 150.0,
+      LyricsFontSize.extraLarge => 180.0,
+    };
+
+    ref.listen<int>(currentLyricIndexProvider, (previous, next) {
+      if (previous != next &&
+          next >= 0 &&
+          next < lines.length &&
+          _scrollController.hasClients) {
+        final targetOffset = next * itemExtent;
+        final maxOffset = _scrollController.position.maxScrollExtent;
+        final offset = targetOffset.clamp(0.0, maxOffset);
+
+        unawaited(
+          _scrollController.animateTo(
+            offset,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    });
 
     final isPlainText = lines.isNotEmpty &&
         lines.every((l) => l.lineTimestamp == Duration.zero);
+
+    final isEco = prefs.performanceProfile == PerformanceProfile.eco;
+    final blurEnabled = prefs.lyricsBlurEnabled && !isEco;
 
     final textAlign = switch (prefs.lyricsAlignment) {
       LyricsAlignment.left => TextAlign.left,
@@ -705,7 +813,7 @@ class _LyricsView extends ConsumerWidget {
 
     if (lines.isEmpty) {
       return GestureDetector(
-        onTap: onToggleFullScreen,
+        onTap: widget.onToggleFullScreen,
         child: Container(
           width: double.infinity,
           decoration: BoxDecoration(
@@ -745,7 +853,7 @@ class _LyricsView extends ConsumerWidget {
         return Stack(
           children: [
             GestureDetector(
-              onTap: onToggleFullScreen,
+              onTap: widget.onToggleFullScreen,
               behavior: HitTestBehavior.translucent,
               child: Container(
                 width: double.infinity,
@@ -757,7 +865,7 @@ class _LyricsView extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: ListView.builder(
                   key: const PageStorageKey('lyrics_list'),
-                  controller: scrollController,
+                  controller: _scrollController,
                   itemCount: lines.length,
                   itemExtent: isPlainText ? null : itemExtent,
                   padding: EdgeInsets.symmetric(
@@ -774,8 +882,7 @@ class _LyricsView extends ConsumerWidget {
                     final currentLineActiveSegment =
                         isActive ? activeSegment : null;
 
-                    final double blurSigma = (prefs.lyricsBlurEnabled &&
-                            !isPlainText)
+                    final double blurSigma = (blurEnabled && !isPlainText)
                         ? (isActive ? 0.0 : (distance * 0.8).clamp(0.0, 3.0))
                         : 0.0;
                     final double opacity = isActive
@@ -821,7 +928,9 @@ class _LyricsView extends ConsumerWidget {
                     if (blurSigma > 0.0) {
                       lineContent = ImageFiltered(
                         imageFilter: ImageFilter.blur(
-                            sigmaX: blurSigma, sigmaY: blurSigma),
+                          sigmaX: blurSigma,
+                          sigmaY: blurSigma,
+                        ),
                         child: lineContent,
                       );
                     }
@@ -830,16 +939,20 @@ class _LyricsView extends ConsumerWidget {
                       onTap: isPlainText
                           ? null
                           : () {
-                              ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .seekTo(line.lineTimestamp);
+                              unawaited(
+                                ref
+                                    .read(playbackControllerProvider.notifier)
+                                    .seekTo(line.lineTimestamp),
+                              );
                             },
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 250),
                         opacity: opacity,
                         child: Container(
                           padding: EdgeInsets.symmetric(
-                              vertical: isPlainText ? 4 : 8, horizontal: 16),
+                            vertical: isPlainText ? 4 : 8,
+                            horizontal: 16,
+                          ),
                           decoration: BoxDecoration(
                             color: (isActive && !isPlainText)
                                 ? theme.colorScheme.primaryContainer
@@ -864,20 +977,21 @@ class _LyricsView extends ConsumerWidget {
               right: 8,
               child: IconButton(
                 icon: Icon(
-                  isFullScreen
+                  widget.isFullScreen
                       ? PhosphorIconsRegular.cornersIn
                       : PhosphorIconsRegular.cornersOut,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
-                tooltip: isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-                onPressed: onToggleFullScreen,
+                tooltip:
+                    widget.isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+                onPressed: widget.onToggleFullScreen,
               ),
             ),
             if (!isPlainText)
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 300),
+                duration: const Duration(milliseconds: 250),
                 curve: Curves.easeInOutCubic,
-                bottom: isFullScreen ? 16 : -70,
+                bottom: widget.isFullScreen ? 16 : -70,
                 right: 16,
                 child: const _OffsetControls(),
               ),

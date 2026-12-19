@@ -11,11 +11,15 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : AudioServiceActivity() {
 
@@ -32,9 +36,33 @@ class MainActivity : AudioServiceActivity() {
             "io.github.yisus.nexo.channel.audio.v7"
     }
 
+    private val audioProbeExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val supportedAudioMimeTypes: Set<String> by lazy {
+        val mimes = HashSet<String>()
+        val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
+        for (info in codecList.codecInfos) {
+            if (info.isEncoder) {
+                continue
+            }
+            for (type in info.supportedTypes) {
+                if (type.startsWith("audio/", ignoreCase = true)) {
+                    mimes.add(type.lowercase())
+                }
+            }
+        }
+        mimes
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createNotificationChannel()
+    }
+
+    override fun onDestroy() {
+        audioProbeExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun createNotificationChannel() {
@@ -85,7 +113,12 @@ class MainActivity : AudioServiceActivity() {
                         if (path == null) {
                             result.success(true)
                         } else {
-                            result.success(isAudioTrackSupported(path))
+                            audioProbeExecutor.execute {
+                                val supported = isAudioTrackSupported(path)
+                                mainHandler.post {
+                                    result.success(supported)
+                                }
+                            }
                         }
                     }
                     else -> result.notImplemented()
@@ -129,18 +162,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun hasAudioDecoder(mimeTypes: List<String>): Boolean {
-        val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
-        for (info in codecList.codecInfos) {
-            if (info.isEncoder) {
-                continue
-            }
-            for (type in info.supportedTypes) {
-                if (mimeTypes.any { it.equals(type, ignoreCase = true) }) {
-                    return true
-                }
-            }
-        }
-        return false
+        return mimeTypes.any { supportedAudioMimeTypes.contains(it.lowercase()) }
     }
 
     private fun collectPerformanceMetrics(): Map<String, Any?> {

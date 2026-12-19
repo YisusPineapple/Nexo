@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,12 +23,53 @@ import 'equalizer_screen.dart';
 import 'library/folder_management_screen.dart';
 import 'notification_diagnostics_screen.dart';
 
-class SettingsScreen extends ConsumerWidget {
+bool _nexoLicensesRegistered = false;
+
+void _ensureNexoLicensesRegistered() {
+  if (_nexoLicensesRegistered) {
+    return;
+  }
+  _nexoLicensesRegistered = true;
+
+  LicenseRegistry.addLicense(() async* {
+    yield const LicenseEntryWithLineBreaks(
+      <String>['Nexo Music Player'],
+      'Nexo Music Player\n'
+      'Copyright (c) Jesús Piña (YisusPineapple)\n\n'
+      'This program is free software: you can redistribute it and/or modify '
+      'it under the terms of the GNU General Public License as published by '
+      'the Free Software Foundation, either version 3 of the License, or '
+      '(at your option) any later version.\n\n'
+      'This program is distributed in the hope that it will be useful, '
+      'but WITHOUT ANY WARRANTY; without even the implied warranty of '
+      'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the '
+      'GNU General Public License for more details.\n\n'
+      'Source code and full license text:\n'
+      'https://github.com/YisusPineapple/Nexo',
+    );
+    yield const LicenseEntryWithLineBreaks(
+      <String>['Outfit Font'],
+      'Outfit Variable Font (assets/fonts/Outfit-VariableFont_wght.ttf)\n'
+      'Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).\n'
+      'https://scripts.sil.org/OFL',
+    );
+  });
+}
+
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  double? _crossfadeDragSec;
+  double? _speedDragMultiplier;
+  bool _isBackupRunning = false;
 
   Future<void> _triggerLibraryScan(
     BuildContext context,
-    WidgetRef ref,
     SettingsController controller, {
     required bool forceFullRescan,
   }) async {
@@ -64,41 +106,11 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _executeBackup(
-    BuildContext loadingCtx,
-    BuildContext mainCtx,
-    WidgetRef ref,
-    bool includeCovers,
-    String destinationDirectory,
-  ) async {
-    final result = await ref.read(backupControllerProvider).createBackup(
-          includeCovers: includeCovers,
-          destinationDirectory: destinationDirectory,
-        );
-
-    if (loadingCtx.mounted) {
-      Navigator.pop(loadingCtx);
-    }
-
-    if (!mainCtx.mounted) {
+  Future<void> _showBackupDialog(BuildContext context) async {
+    if (_isBackupRunning) {
       return;
     }
 
-    result.when(
-      ok: (backupPath) {
-        ScaffoldMessenger.of(mainCtx).showSnackBar(
-          SnackBar(content: Text('Backup saved to: $backupPath')),
-        );
-      },
-      err: (failure) {
-        ScaffoldMessenger.of(mainCtx).showSnackBar(
-          SnackBar(content: Text('Backup failed: ${failure.message}')),
-        );
-      },
-    );
-  }
-
-  Future<void> _showBackupDialog(BuildContext context, WidgetRef ref) async {
     final destinationDirectory = await FilePicker.platform.getDirectoryPath();
     if (destinationDirectory == null || !context.mounted) {
       return;
@@ -106,10 +118,10 @@ class SettingsScreen extends ConsumerWidget {
 
     bool includeCovers = false;
 
-    await showDialog(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+        builder: (context, setDialogState) => AlertDialog(
           title: const Text('Create Backup'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -134,62 +146,108 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 value: includeCovers,
                 onChanged: (value) =>
-                    setState(() => includeCovers = value ?? false),
+                    setDialogState(() => includeCovers = value ?? false),
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogCtx),
+              onPressed: () => Navigator.pop(dialogCtx, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () {
-                Navigator.pop(dialogCtx);
-
-                unawaited(
-                  showDialog(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (loadingCtx) {
-                      unawaited(_executeBackup(
-                        loadingCtx,
-                        context,
-                        ref,
-                        includeCovers,
-                        destinationDirectory,
-                      ));
-
-                      return const AlertDialog(
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(),
-                            SizedBox(height: 16),
-                            Text('Creating backup...'),
-                            SizedBox(height: 8),
-                            Text(
-                              'This may take a few minutes if cover art cache is included.',
-                              style: TextStyle(
-                                  fontSize: 12, fontStyle: FontStyle.italic),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                );
-              },
+              onPressed: () => Navigator.pop(dialogCtx, true),
               child: const Text('Create'),
             ),
           ],
         ),
       ),
     );
+
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+
+    await _runBackupWithLoadingDialog(
+      context,
+      includeCovers: includeCovers,
+      destinationDirectory: destinationDirectory,
+    );
   }
 
-  Future<void> _handleImportBackup(BuildContext context, WidgetRef ref) async {
+  Future<void> _runBackupWithLoadingDialog(
+    BuildContext context, {
+    required bool includeCovers,
+    required String destinationDirectory,
+  }) async {
+    if (_isBackupRunning) {
+      return;
+    }
+    _isBackupRunning = true;
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final loadingRoute = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Creating backup...'),
+              SizedBox(height: 8),
+              Text(
+                'This may take a few minutes if cover art cache is included.',
+                style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    unawaited(navigator.push(loadingRoute));
+
+    final Result<String, Failure> result;
+    try {
+      result = await ref.read(backupControllerProvider).createBackup(
+            includeCovers: includeCovers,
+            destinationDirectory: destinationDirectory,
+          );
+    } finally {
+      if (loadingRoute.isActive) {
+        navigator.removeRoute(loadingRoute);
+      }
+      _isBackupRunning = false;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    result.when(
+      ok: (backupPath) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Backup saved to: $backupPath')),
+        );
+      },
+      err: (failure) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Backup failed: ${failure.message}')),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleImportBackup(BuildContext context) async {
+    if (_isBackupRunning) {
+      return;
+    }
+
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['zip'],
@@ -202,7 +260,7 @@ class SettingsScreen extends ConsumerWidget {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Restore Backup?'),
         content: const Text(
           'This will overwrite your current library, playlists, and settings. '
@@ -210,14 +268,14 @@ class SettingsScreen extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
             ),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Restore & Exit'),
           ),
         ],
@@ -228,40 +286,50 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    unawaited(
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (loadingCtx) {
-          unawaited(_executeRestore(loadingCtx, context, ref, path));
-          return const AlertDialog(
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('Restoring backup...'),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    await _runRestoreWithLoadingDialog(context, path: path);
   }
 
-  Future<void> _executeRestore(
-    BuildContext loadingCtx,
-    BuildContext mainCtx,
-    WidgetRef ref,
-    String path,
-  ) async {
-    final result = await ref.read(backupControllerProvider).restoreBackup(path);
+  Future<void> _runRestoreWithLoadingDialog(
+    BuildContext context, {
+    required String path,
+  }) async {
+    if (_isBackupRunning) {
+      return;
+    }
+    _isBackupRunning = true;
 
-    if (loadingCtx.mounted) {
-      Navigator.pop(loadingCtx);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final loadingRoute = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Restoring backup...'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    unawaited(navigator.push(loadingRoute));
+
+    final Result<void, Failure> result;
+    try {
+      result = await ref.read(backupControllerProvider).restoreBackup(path);
+    } finally {
+      if (loadingRoute.isActive) {
+        navigator.removeRoute(loadingRoute);
+      }
+      _isBackupRunning = false;
     }
 
-    if (!mainCtx.mounted) {
+    if (!context.mounted) {
       return;
     }
 
@@ -272,28 +340,114 @@ class SettingsScreen extends ConsumerWidget {
       case Err(:final error):
         if (error is BackupRestoreFailure && error.requiresRestart) {
           await showDialog<void>(
-            context: mainCtx,
+            context: context,
             barrierDismissible: false,
-            builder: (dialogCtx) => AlertDialog(
-              title: const Text('Restore Failed'),
-              content: Text(error.message),
-              actions: [
-                FilledButton(
-                  onPressed: () async {
-                    Navigator.pop(dialogCtx);
-                    await SystemNavigator.pop();
-                    exit(0);
-                  },
-                  child: const Text('Close App'),
-                ),
-              ],
+            builder: (dialogCtx) => PopScope(
+              canPop: false,
+              child: AlertDialog(
+                title: const Text('Restore Failed'),
+                content: Text(error.message),
+                actions: [
+                  FilledButton(
+                    onPressed: () async {
+                      Navigator.pop(dialogCtx);
+                      await SystemNavigator.pop();
+                      exit(0);
+                    },
+                    child: const Text('Close App'),
+                  ),
+                ],
+              ),
             ),
           );
         } else {
-          ScaffoldMessenger.of(mainCtx).showSnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(error.message)),
           );
         }
+    }
+  }
+
+  Future<void> _showAboutAndCreditsDialog(
+    BuildContext context,
+    String? versionLabel,
+  ) async {
+    final displayVersion = versionLabel ?? 'Unknown';
+    final openLicenses = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('About Nexo'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nexo Music Player\nVersion $displayVersion',
+                style: Theme.of(dialogCtx).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '100% offline local music player built for lightweight '
+                'Android, Linux, and Windows hardware. No telemetry, '
+                'no tracking, no cloud accounts.',
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'License',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'GNU General Public License v3.0 (GPLv3)\n'
+                'Copyright (c) Jesús Piña (YisusPineapple)',
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Source Code',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const SelectableText('https://github.com/YisusPineapple/Nexo'),
+              const SizedBox(height: 12),
+              const Text(
+                'Key Credits',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '• Outfit font — SIL Open Font License 1.1\n'
+                '• Phosphor Icons — MIT License\n'
+                '• audio_metadata_reader, drift, sqlite3, just_audio, '
+                'audio_service, media_kit, flutter_riverpod',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Open-Source Licenses'),
+          ),
+        ],
+      ),
+    );
+
+    if (openLicenses == true && context.mounted) {
+      _ensureNexoLicensesRegistered();
+      showLicensePage(
+        context: context,
+        applicationName: 'Nexo',
+        applicationVersion: versionLabel,
+        applicationLegalese:
+            'Licensed under GPLv3.\nCopyright (c) Jesús Piña (YisusPineapple)',
+      );
     }
   }
 
@@ -311,10 +465,11 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final settingsAsync = ref.watch(playbackSettingsProvider);
     final prefs = ref.watch(appPreferencesProvider);
     final versionAsync = ref.watch(appVersionProvider);
+    final versionLabel = versionAsync.valueOrNull?.displayLabel;
     final theme = Theme.of(context);
 
     final isEco = prefs.performanceProfile == PerformanceProfile.eco;
@@ -323,12 +478,16 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: theme.colorScheme.surfaceContainerLowest,
       appBar: AppBar(
-        title: const Text('Settings',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Settings',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: theme.colorScheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
       ),
       body: settingsAsync.when(
+        skipLoadingOnRefresh: true,
+        skipLoadingOnReload: true,
         data: (settings) {
           final controller = ref.read(settingsControllerProvider);
 
@@ -337,9 +496,16 @@ class SettingsScreen extends ConsumerWidget {
             effectiveMode = CrossfadeMode.intelligent;
           }
 
-          final currentDurationSec = settings.crossfade.duration.inSeconds
+          final persistedCrossfadeSec = settings.crossfade.duration.inSeconds
               .toDouble()
               .clamp(0.0, maxCrossfadeSeconds);
+          final displayCrossfadeSec =
+              (_crossfadeDragSec ?? persistedCrossfadeSec)
+                  .clamp(0.0, maxCrossfadeSeconds);
+
+          final persistedSpeed = settings.speed.multiplier.clamp(0.5, 2.0);
+          final displaySpeed =
+              (_speedDragMultiplier ?? persistedSpeed).clamp(0.5, 2.0);
 
           return ListView(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -350,12 +516,17 @@ class SettingsScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.slidersHorizontal),
                     title: const Text('Equalizer'),
-                    subtitle: const Text('10-band EQ and presets'),
+                    subtitle: const Text('10-band EQ (UI preview)'),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
                     onTap: () {
-                      unawaited(Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const EqualizerScreen())));
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const EqualizerScreen(),
+                          ),
+                        ),
+                      );
                     },
                   ),
                   const _GroupDivider(),
@@ -368,21 +539,28 @@ class SettingsScreen extends ConsumerWidget {
                       underline: const SizedBox(),
                       icon:
                           const Icon(PhosphorIconsRegular.caretDown, size: 16),
-                      items: [
+                      items: const [
                         CrossfadeMode.disabled,
                         CrossfadeMode.fixed,
-                        CrossfadeMode.intelligent
+                        CrossfadeMode.intelligent,
                       ]
                           .map((mode) => DropdownMenuItem(
-                              value: mode,
-                              child: Text(_getCrossfadeLabel(mode))))
+                                value: mode,
+                                child: Text(_getCrossfadeLabel(mode)),
+                              ))
                           .toList(),
                       onChanged: (mode) {
                         if (mode != null) {
-                          unawaited(controller.updateCrossfade(
-                              mode, settings.crossfade.duration,
-                              isAutoDuration:
-                                  mode == CrossfadeMode.intelligent));
+                          setState(() {
+                            _crossfadeDragSec = null;
+                          });
+                          unawaited(
+                            controller.updateCrossfade(
+                              mode,
+                              settings.crossfade.duration,
+                              isAutoDuration: mode == CrossfadeMode.intelligent,
+                            ),
+                          );
                         }
                       },
                     ),
@@ -394,17 +572,38 @@ class SettingsScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                              'Crossfade Duration: ${currentDurationSec.toInt()}s ${isEco ? '(Eco Limit: 4s)' : ''}'),
+                            'Crossfade Duration: ${displayCrossfadeSec.round()}s '
+                            '${isEco ? '(Eco Limit: 4s)' : ''}',
+                          ),
                           Slider(
-                            value: currentDurationSec,
+                            value: displayCrossfadeSec,
                             min: 0,
                             max: maxCrossfadeSeconds,
                             divisions: maxCrossfadeSeconds.toInt(),
-                            label: '${currentDurationSec.toInt()}s',
-                            onChanged: (val) => unawaited(
-                                controller.updateCrossfade(CrossfadeMode.fixed,
-                                    Duration(seconds: val.toInt()),
-                                    isAutoDuration: false)),
+                            label: '${displayCrossfadeSec.round()}s',
+                            onChangeStart: (val) {
+                              setState(() {
+                                _crossfadeDragSec = val;
+                              });
+                            },
+                            onChanged: (val) {
+                              setState(() {
+                                _crossfadeDragSec = val;
+                              });
+                            },
+                            onChangeEnd: (val) async {
+                              final rounded = val.round();
+                              await controller.updateCrossfade(
+                                CrossfadeMode.fixed,
+                                Duration(seconds: rounded),
+                                isAutoDuration: false,
+                              );
+                              if (mounted) {
+                                setState(() {
+                                  _crossfadeDragSec = null;
+                                });
+                              }
+                            },
                           ),
                         ],
                       ),
@@ -414,40 +613,65 @@ class SettingsScreen extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
                       child: Text(
-                          isEco
-                              ? 'The system automatically calculates the optimal duration based on silence (capped at 4s in Eco mode).'
-                              : 'The system will automatically choose the optimal duration based on silence.',
-                          style: const TextStyle(
-                              fontSize: 12, fontStyle: FontStyle.italic)),
+                        isEco
+                            ? 'The system automatically calculates the optimal '
+                                'duration based on silence (capped at 4s in Eco mode).'
+                            : 'The system will automatically choose the optimal '
+                                'duration based on silence.',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
                     ),
                   ],
                   const _GroupDivider(),
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.gauge),
                     title: const Text('Playback Speed'),
-                    subtitle: Text(
-                        '${settings.speed.multiplier.toStringAsFixed(2)}x'),
+                    subtitle: Text('${displaySpeed.toStringAsFixed(2)}x'),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
                     child: Slider(
-                      value: settings.speed.multiplier,
+                      value: displaySpeed,
                       min: 0.5,
                       max: 2.0,
                       divisions: 15,
-                      label: '${settings.speed.multiplier.toStringAsFixed(2)}x',
-                      onChanged: (val) => unawaited(controller.updateSpeed(
-                          val, settings.speed.pitchCorrectionEnabled)),
+                      label: '${displaySpeed.toStringAsFixed(2)}x',
+                      onChangeStart: (val) {
+                        setState(() {
+                          _speedDragMultiplier = val;
+                        });
+                      },
+                      onChanged: (val) {
+                        setState(() {
+                          _speedDragMultiplier = val;
+                        });
+                      },
+                      onChangeEnd: (val) async {
+                        await controller.updateSpeed(
+                          val,
+                          settings.speed.pitchCorrectionEnabled,
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _speedDragMultiplier = null;
+                          });
+                        }
+                      },
                     ),
                   ),
                   SwitchListTile(
                     contentPadding: const EdgeInsets.only(left: 56, right: 16),
                     title: const Text('Pitch Correction'),
-                    subtitle:
-                        const Text('Keep original pitch when changing speed'),
+                    subtitle: const Text(
+                      'Keep original pitch when changing speed',
+                    ),
                     value: settings.speed.pitchCorrectionEnabled,
                     onChanged: (val) => unawaited(
-                        controller.updateSpeed(settings.speed.multiplier, val)),
+                      controller.updateSpeed(displaySpeed, val),
+                    ),
                   ),
                 ],
               ),
@@ -464,14 +688,17 @@ class SettingsScreen extends ConsumerWidget {
                           const Icon(PhosphorIconsRegular.caretDown, size: 16),
                       items: LyricsAlignment.values
                           .map((align) => DropdownMenuItem(
-                              value: align,
-                              child: Text(align.name.toUpperCase())))
+                                value: align,
+                                child: Text(align.name.toUpperCase()),
+                              ))
                           .toList(),
                       onChanged: (align) {
                         if (align != null) {
-                          unawaited(ref
-                              .read(appPreferencesProvider.notifier)
-                              .updateLyricsAlignment(align));
+                          unawaited(
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .updateLyricsAlignment(align),
+                          );
                         }
                       },
                     ),
@@ -487,14 +714,17 @@ class SettingsScreen extends ConsumerWidget {
                           const Icon(PhosphorIconsRegular.caretDown, size: 16),
                       items: LyricsFontSize.values
                           .map((size) => DropdownMenuItem(
-                              value: size,
-                              child: Text(size.name.toUpperCase())))
+                                value: size,
+                                child: Text(size.name.toUpperCase()),
+                              ))
                           .toList(),
                       onChanged: (size) {
                         if (size != null) {
-                          unawaited(ref
-                              .read(appPreferencesProvider.notifier)
-                              .updateLyricsFontSize(size));
+                          unawaited(
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .updateLyricsFontSize(size),
+                          );
                         }
                       },
                     ),
@@ -504,22 +734,28 @@ class SettingsScreen extends ConsumerWidget {
                     secondary: const Icon(PhosphorIconsRegular.sparkle),
                     title: const Text('3D Depth & Blur Effect'),
                     subtitle: const Text(
-                        'Blurs inactive lyric lines. Disable on older hardware for maximum FPS'),
+                      'Blurs inactive lyric lines. Disabled automatically in Eco mode',
+                    ),
                     value: prefs.lyricsBlurEnabled,
-                    onChanged: (val) => unawaited(ref
-                        .read(appPreferencesProvider.notifier)
-                        .toggleLyricsBlur(val)),
+                    onChanged: (val) => unawaited(
+                      ref
+                          .read(appPreferencesProvider.notifier)
+                          .toggleLyricsBlur(val),
+                    ),
                   ),
                   const _GroupDivider(),
                   SwitchListTile(
                     secondary: const Icon(PhosphorIconsRegular.textAa),
                     title: const Text('Word-by-Word Sync'),
                     subtitle: const Text(
-                        'Highlights individual syllables when available in Enhanced LRC'),
+                      'Highlights individual syllables when available in Enhanced LRC',
+                    ),
                     value: prefs.lyricsHighlightWords,
-                    onChanged: (val) => unawaited(ref
-                        .read(appPreferencesProvider.notifier)
-                        .toggleLyricsHighlightWords(val)),
+                    onChanged: (val) => unawaited(
+                      ref
+                          .read(appPreferencesProvider.notifier)
+                          .toggleLyricsHighlightWords(val),
+                    ),
                   ),
                 ],
               ),
@@ -529,13 +765,19 @@ class SettingsScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.folderNotchMinus),
                     title: const Text('Manage Folders'),
-                    subtitle:
-                        const Text('Add music folders or exclude directories'),
+                    subtitle: const Text(
+                      'Add music folders or exclude directories',
+                    ),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
                     onTap: () {
-                      unawaited(Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const FolderManagementScreen())));
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const FolderManagementScreen(),
+                          ),
+                        ),
+                      );
                     },
                   ),
                   const _GroupDivider(),
@@ -543,11 +785,11 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.arrowsClockwise),
                     title: const Text('Scan for New & Changed Files'),
                     subtitle: const Text(
-                        'Fast incremental scan for added or modified tracks'),
+                      'Fast incremental scan for added or modified tracks',
+                    ),
                     onTap: () => unawaited(
                       _triggerLibraryScan(
                         context,
-                        ref,
                         controller,
                         forceFullRescan: false,
                       ),
@@ -558,11 +800,11 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.magnifyingGlass),
                     title: const Text('Force Full Library Rescan'),
                     subtitle: const Text(
-                        'Re-read all audio tags across indexed folders'),
+                      'Re-read all audio tags across indexed folders',
+                    ),
                     onTap: () => unawaited(
                       _triggerLibraryScan(
                         context,
-                        ref,
                         controller,
                         forceFullRescan: true,
                       ),
@@ -573,20 +815,23 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.export),
                     title: const Text('Export Backup'),
                     subtitle: const Text(
-                        'Back up your local database (library, playlists, settings) and optional covers'),
+                      'Back up your local database (library, playlists, settings) '
+                      'and optional covers',
+                    ),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
-                    onTap: () => unawaited(_showBackupDialog(context, ref)),
+                    onTap: () => unawaited(_showBackupDialog(context)),
                   ),
                   const _GroupDivider(),
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.downloadSimple),
                     title: const Text('Restore Backup'),
-                    subtitle:
-                        const Text('Restore from a previously exported backup'),
+                    subtitle: const Text(
+                      'Restore from a previously exported backup',
+                    ),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
-                    onTap: () => unawaited(_handleImportBackup(context, ref)),
+                    onTap: () => unawaited(_handleImportBackup(context)),
                   ),
                 ],
               ),
@@ -603,13 +848,17 @@ class SettingsScreen extends ConsumerWidget {
                           const Icon(PhosphorIconsRegular.caretDown, size: 16),
                       items: AppThemeMode.values
                           .map((mode) => DropdownMenuItem(
-                              value: mode, child: Text(mode.name)))
+                                value: mode,
+                                child: Text(mode.name),
+                              ))
                           .toList(),
                       onChanged: (mode) {
                         if (mode != null) {
-                          unawaited(ref
-                              .read(appPreferencesProvider.notifier)
-                              .updateTheme(mode));
+                          unawaited(
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .updateTheme(mode),
+                          );
                         }
                       },
                     ),
@@ -625,17 +874,28 @@ class SettingsScreen extends ConsumerWidget {
                           const Icon(PhosphorIconsRegular.caretDown, size: 16),
                       items: PerformanceProfile.values
                           .map((profile) => DropdownMenuItem(
-                              value: profile, child: Text(profile.name)))
+                                value: profile,
+                                child: Text(profile.name),
+                              ))
                           .toList(),
                       onChanged: (profile) {
                         if (profile != null) {
-                          unawaited(ref
-                              .read(appPreferencesProvider.notifier)
-                              .updateProfile(profile));
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          setState(() {
+                            _crossfadeDragSec = null;
+                          });
+                          unawaited(
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .updateProfile(profile),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
                               content: Text(
-                                  'Restart the app to fully apply RAM limits.'),
-                              duration: Duration(seconds: 3)));
+                                'Restart the app to fully apply RAM limits.',
+                              ),
+                              duration: Duration(seconds: 3),
+                            ),
+                          );
                         }
                       },
                     ),
@@ -645,11 +905,14 @@ class SettingsScreen extends ConsumerWidget {
                     secondary: const Icon(PhosphorIconsRegular.textAa),
                     title: const Text('Use System Font'),
                     subtitle: const Text(
-                        'Saves RAM by using native OS font instead of custom Outfit font'),
+                      'Saves RAM by using native OS font instead of custom Outfit font',
+                    ),
                     value: prefs.useSystemFont,
-                    onChanged: (val) => unawaited(ref
-                        .read(appPreferencesProvider.notifier)
-                        .toggleSystemFont(val)),
+                    onChanged: (val) => unawaited(
+                      ref
+                          .read(appPreferencesProvider.notifier)
+                          .toggleSystemFont(val),
+                    ),
                   ),
                 ],
               ),
@@ -660,7 +923,9 @@ class SettingsScreen extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                       child: Text(
-                        'If the player notification does not appear, your device manufacturer (like Tecno, Xiaomi, or Oppo) might be restricting background execution.',
+                        'If the player notification does not appear, your device '
+                        'manufacturer (like Tecno, Xiaomi, or Oppo) might be '
+                        'restricting background execution.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           fontStyle: FontStyle.italic,
@@ -678,9 +943,12 @@ class SettingsScreen extends ConsumerWidget {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                                content: Text(success
+                              content: Text(
+                                success
                                     ? 'Exemption granted'
-                                    : 'Exemption denied or already granted')),
+                                    : 'Exemption denied or already granted',
+                              ),
+                            ),
                           );
                         }
                       },
@@ -691,16 +959,20 @@ class SettingsScreen extends ConsumerWidget {
                       title: const Text('Open Autostart Settings'),
                       subtitle:
                           const Text('Allow Nexo to run in the background'),
-                      trailing: const Icon(PhosphorIconsRegular.arrowSquareOut,
-                          size: 16),
+                      trailing: const Icon(
+                        PhosphorIconsRegular.arrowSquareOut,
+                        size: 16,
+                      ),
                       onTap: () async {
                         final success =
                             await controller.openAutostartSettings();
                         if (!success && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                                content: Text(
-                                    'Could not open Autostart settings automatically.')),
+                              content: Text(
+                                'Could not open Autostart settings automatically.',
+                              ),
+                            ),
                           );
                         }
                       },
@@ -711,9 +983,12 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.bellRinging),
                     title: const Text('Notification Access'),
                     subtitle: const Text(
-                        'Configure lockscreen & playback controls in Android settings'),
-                    trailing: const Icon(PhosphorIconsRegular.arrowSquareOut,
-                        size: 16),
+                      'Configure lockscreen & playback controls in Android settings',
+                    ),
+                    trailing: const Icon(
+                      PhosphorIconsRegular.arrowSquareOut,
+                      size: 16,
+                    ),
                     onTap: () async {
                       await openAppSettings();
                     },
@@ -727,13 +1002,19 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.info),
                     title: const Text('Notification Diagnostics'),
                     subtitle: const Text(
-                        'Check the real notification state without ADB'),
+                      'Check the real notification state without ADB',
+                    ),
                     trailing:
                         const Icon(PhosphorIconsRegular.caretRight, size: 16),
                     onTap: () {
-                      unawaited(Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) =>
-                              const NotificationDiagnosticsScreen())));
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const NotificationDiagnosticsScreen(),
+                          ),
+                        ),
+                      );
                     },
                   ),
                   const _GroupDivider(),
@@ -741,7 +1022,8 @@ class SettingsScreen extends ConsumerWidget {
                     leading: const Icon(PhosphorIconsRegular.broom),
                     title: const Text('Clear Cover Art Cache'),
                     subtitle: const Text(
-                        'Frees up storage space. Covers will be re-extracted on next scan.'),
+                      'Frees up storage space. Covers will be re-extracted on next scan.',
+                    ),
                     onTap: () async {
                       final error = await controller.clearCoverArtCache();
                       if (context.mounted) {
@@ -759,31 +1041,66 @@ class SettingsScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.bug),
                     title: const Text('Copy Crash Log'),
-                    subtitle:
-                        const Text('Copy the offline error log to clipboard'),
+                    subtitle: const Text(
+                      'Copy the offline error log to clipboard',
+                    ),
                     onTap: () async {
                       final log = await CrashLogger.readLog();
                       await Clipboard.setData(ClipboardData(text: log));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                              content: Text('Crash log copied to clipboard.')),
+                            content: Text('Crash log copied to clipboard.'),
+                          ),
                         );
                       }
                     },
                   ),
                 ],
               ),
+              _SettingsGroup(
+                title: 'About & Legal',
+                children: [
+                  ListTile(
+                    leading: const Icon(PhosphorIconsRegular.scales),
+                    title: const Text('About & Credits'),
+                    subtitle:
+                        const Text('GPLv3 license, source code & credits'),
+                    trailing:
+                        const Icon(PhosphorIconsRegular.caretRight, size: 16),
+                    onTap: () => unawaited(
+                      _showAboutAndCreditsDialog(context, versionLabel),
+                    ),
+                  ),
+                  const _GroupDivider(),
+                  ListTile(
+                    leading: const Icon(PhosphorIconsRegular.fileText),
+                    title: const Text('Open-Source Licenses'),
+                    subtitle: const Text(
+                      'Third-party package and asset licenses',
+                    ),
+                    trailing:
+                        const Icon(PhosphorIconsRegular.caretRight, size: 16),
+                    onTap: () {
+                      _ensureNexoLicensesRegistered();
+                      showLicensePage(
+                        context: context,
+                        applicationName: 'Nexo',
+                        applicationVersion: versionLabel,
+                        applicationLegalese:
+                            'Licensed under GPLv3.\nCopyright (c) Jesús Piña (YisusPineapple)',
+                      );
+                    },
+                  ),
+                ],
+              ),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32.0),
+                padding: const EdgeInsets.symmetric(vertical: 24.0),
                 child: Center(
                   child: Text(
-                    versionAsync.when(
-                      data: (info) =>
-                          'Nexo Music Player\nVersion ${info.displayLabel}',
-                      loading: () => 'Nexo Music Player',
-                      error: (_, __) => 'Nexo Music Player',
-                    ),
+                    versionLabel != null
+                        ? 'Nexo Music Player\nVersion $versionLabel • GPLv3'
+                        : 'Nexo Music Player • GPLv3',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,

@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
-import '../../domain/entities/song.dart';
 import '../../domain/entities/queue_source.dart';
+import '../../domain/entities/song.dart';
 import '../providers/for_you_provider.dart';
 import '../providers/playback_providers.dart';
 import 'settings_screen.dart';
@@ -22,8 +23,9 @@ class ForYouScreen extends ConsumerWidget {
         data: (data) {
           if (data.isEmpty) {
             return _EmptyState(
-              onRefresh: () =>
-                  ref.read(forYouControllerProvider.notifier).refresh(),
+              onRefresh: () => unawaited(
+                ref.read(forYouControllerProvider.notifier).refresh(),
+              ),
             );
           }
           return _ForYouContent(data: data, ref: ref);
@@ -31,7 +33,9 @@ class ForYouScreen extends ConsumerWidget {
         loading: () => const _ForYouSkeleton(),
         error: (error, stack) => _ErrorState(
           error: error,
-          onRetry: () => ref.read(forYouControllerProvider.notifier).refresh(),
+          onRetry: () => unawaited(
+            ref.read(forYouControllerProvider.notifier).refresh(),
+          ),
         ),
       ),
     );
@@ -44,13 +48,23 @@ class _ForYouContent extends StatelessWidget {
   final ForYouData data;
   final WidgetRef ref;
 
-  void _playList(List<Song> songs, int startIndex, QueueSource source) {
-    ref.read(playbackControllerProvider.notifier).playSongs(
+  Future<void> _playList(
+    BuildContext context,
+    List<Song> songs,
+    int startIndex,
+    QueueSource source,
+  ) async {
+    final error = await ref.read(playbackControllerProvider.notifier).playSongs(
           queueIdStr: 'for_you_queue',
           songs: songs,
           startIndex: startIndex,
           source: source,
         );
+    if (error != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
   }
 
   @override
@@ -65,10 +79,12 @@ class _ForYouContent extends StatelessWidget {
           actions: [
             IconButton(
               icon: const Icon(PhosphorIconsRegular.gear),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const SettingsScreen(),
+              onPressed: () => unawaited(
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
                 ),
               ),
             ),
@@ -103,20 +119,26 @@ class _ForYouContent extends StatelessWidget {
             child: _SectionHeader(
               title: 'Recently Played',
               icon: PhosphorIconsRegular.clockClockwise,
-              onPlayAll: () => _playList(
-                data.recentlyPlayed,
-                0,
-                const ManualQueueSource(),
+              onPlayAll: () => unawaited(
+                _playList(
+                  context,
+                  data.recentlyPlayed,
+                  0,
+                  const ManualQueueSource(),
+                ),
               ),
             ),
           ),
           SliverToBoxAdapter(
             child: _HorizontalSongList(
               songs: data.recentlyPlayed,
-              onTap: (index) => _playList(
-                data.recentlyPlayed,
-                index,
-                const ManualQueueSource(),
+              onTap: (index) => unawaited(
+                _playList(
+                  context,
+                  data.recentlyPlayed,
+                  index,
+                  const ManualQueueSource(),
+                ),
               ),
             ),
           ),
@@ -127,20 +149,26 @@ class _ForYouContent extends StatelessWidget {
             child: _SectionHeader(
               title: 'Your Daily Mix',
               icon: PhosphorIconsRegular.sparkle,
-              onPlayAll: () => _playList(
-                data.dailyMix,
-                0,
-                const ManualQueueSource(),
+              onPlayAll: () => unawaited(
+                _playList(
+                  context,
+                  data.dailyMix,
+                  0,
+                  const ManualQueueSource(),
+                ),
               ),
             ),
           ),
           SliverToBoxAdapter(
             child: _HorizontalSongList(
               songs: data.dailyMix,
-              onTap: (index) => _playList(
-                data.dailyMix,
-                index,
-                const ManualQueueSource(),
+              onTap: (index) => unawaited(
+                _playList(
+                  context,
+                  data.dailyMix,
+                  index,
+                  const ManualQueueSource(),
+                ),
               ),
             ),
           ),
@@ -151,24 +179,31 @@ class _ForYouContent extends StatelessWidget {
             child: _SectionHeader(
               title: 'Your Top Tracks',
               icon: PhosphorIconsRegular.trophy,
-              onPlayAll: () => _playList(
-                data.topTracks,
-                0,
-                const ManualQueueSource(),
+              onPlayAll: () => unawaited(
+                _playList(
+                  context,
+                  data.topTracks,
+                  0,
+                  const ManualQueueSource(),
+                ),
               ),
             ),
           ),
-          SliverList(
+          SliverFixedExtentList(
+            itemExtent: 72.0,
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final song = data.topTracks[index];
                 return _VerticalSongTile(
                   song: song,
                   rank: index + 1,
-                  onTap: () => _playList(
-                    data.topTracks,
-                    index,
-                    const ManualQueueSource(),
+                  onTap: () => unawaited(
+                    _playList(
+                      context,
+                      data.topTracks,
+                      index,
+                      const ManualQueueSource(),
+                    ),
                   ),
                 );
               },
@@ -183,8 +218,12 @@ class _ForYouContent extends StatelessWidget {
 
   String _greeting() {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 18) return 'Good Afternoon';
+    if (hour < 12) {
+      return 'Good Morning';
+    }
+    if (hour < 18) {
+      return 'Good Afternoon';
+    }
     return 'Good Evening';
   }
 }
@@ -274,6 +313,16 @@ class _SmallSongCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cacheSize = (100 * MediaQuery.devicePixelRatioOf(context)).round();
+
+    Widget fallback() {
+      return Icon(
+        PhosphorIconsRegular.musicNotes,
+        size: 32,
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+    }
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -295,13 +344,10 @@ class _SmallSongCard extends StatelessWidget {
                       ? Image.file(
                           File(song.coverArtPath!),
                           fit: BoxFit.cover,
-                          cacheWidth: 200,
+                          cacheWidth: cacheSize,
+                          errorBuilder: (_, __, ___) => fallback(),
                         )
-                      : Icon(
-                          PhosphorIconsRegular.musicNotes,
-                          size: 32,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                      : fallback(),
                 ),
               ),
             ),
@@ -343,6 +389,17 @@ class _VerticalSongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
+
+    Widget fallback() {
+      return Container(
+        width: 48,
+        height: 48,
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: const Icon(PhosphorIconsRegular.musicNotes),
+      );
+    }
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
       leading: ClipRRect(
@@ -353,14 +410,10 @@ class _VerticalSongTile extends StatelessWidget {
                 width: 48,
                 height: 48,
                 fit: BoxFit.cover,
-                cacheWidth: 150,
+                cacheWidth: cacheSize,
+                errorBuilder: (_, __, ___) => fallback(),
               )
-            : Container(
-                width: 48,
-                height: 48,
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: const Icon(PhosphorIconsRegular.musicNotes),
-              ),
+            : fallback(),
       ),
       title: Text(
         song.title,

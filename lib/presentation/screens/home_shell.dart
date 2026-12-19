@@ -1,10 +1,10 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../../core/error/failures.dart';
 import '../providers/navigation_providers.dart';
 import '../providers/playback_providers.dart';
 import '../widgets/mini_player.dart';
@@ -54,20 +54,15 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell>
     with SingleTickerProviderStateMixin {
-  late AnimationController _playerAnim;
-  final GlobalKey _indexedStackKey = GlobalKey();
+  late final AnimationController _playerAnim;
 
   @override
   void initState() {
     super.initState();
     _playerAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 350),
+      duration: const Duration(milliseconds: 320),
     );
-
-    if (Platform.isAndroid) {
-      Permission.notification.request();
-    }
   }
 
   @override
@@ -78,15 +73,19 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   void _togglePlayer() {
     if (_playerAnim.isDismissed) {
-      _playerAnim.forward();
+      unawaited(_playerAnim.forward());
     } else {
-      _playerAnim.reverse();
+      unawaited(_playerAnim.reverse());
     }
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
-    final delta = -details.primaryDelta! / MediaQuery.of(context).size.height;
-    _playerAnim.value += delta;
+    final dy = details.primaryDelta ?? 0.0;
+    final height = MediaQuery.sizeOf(context).height;
+    if (height <= 0.0) {
+      return;
+    }
+    _playerAnim.value += -dy / height;
   }
 
   void _handleDragEnd(DragEndDetails details) {
@@ -94,14 +93,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
       return;
     }
 
-    if (details.primaryVelocity! < -300) {
-      _playerAnim.forward();
-    } else if (details.primaryVelocity! > 300) {
-      _playerAnim.reverse();
+    final velocity = details.primaryVelocity ?? 0.0;
+    if (velocity < -300.0) {
+      unawaited(_playerAnim.forward());
+    } else if (velocity > 300.0) {
+      unawaited(_playerAnim.reverse());
     } else if (_playerAnim.value > 0.5) {
-      _playerAnim.forward();
+      unawaited(_playerAnim.forward());
     } else {
-      _playerAnim.reverse();
+      unawaited(_playerAnim.reverse());
     }
   }
 
@@ -115,7 +115,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final wasPlaying = prev?.valueOrNull?.currentSong != null;
       final isPlaying = next.valueOrNull?.currentSong != null;
       if (wasPlaying && !isPlaying && !_playerAnim.isDismissed) {
-        _playerAnim.reverse();
+        unawaited(_playerAnim.reverse());
+      }
+    });
+
+    ref.listen<PlaybackFailure?>(playbackErrorProvider, (prev, next) {
+      if (next != null && next != prev && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(next.message)),
+          );
       }
     });
 
@@ -126,14 +136,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
         final body = Padding(
           padding: EdgeInsets.only(bottom: hasQueue ? 80.0 : 0.0),
           child: IndexedStack(
-            key: _indexedStackKey,
             index: selectedIndex,
             children: _screens,
           ),
         );
 
-        void onSelect(int i) =>
-            ref.read(selectedNavIndexProvider.notifier).state = i;
+        void onSelect(int i) {
+          ref.read(selectedNavIndexProvider.notifier).state = i;
+        }
 
         final miniPlayer = RepaintBoundary(
           child: AnimatedBuilder(
@@ -223,36 +233,38 @@ class _HomeShellState extends ConsumerState<HomeShell>
           );
         }
 
-        return AnimatedBuilder(
-          animation: _playerAnim,
-          child: scaffold,
-          builder: (context, child) {
-            return PopScope(
-              canPop: _playerAnim.isDismissed,
-              onPopInvokedWithResult: (didPop, result) {
-                if (!didPop && !_playerAnim.isDismissed) {
-                  _playerAnim.reverse();
-                }
-              },
-              child: Stack(
-                children: [
-                  child!,
-                  if (_playerAnim.value > 0)
-                    Transform.translate(
-                      offset: Offset(
-                        0,
-                        constraints.maxHeight * (1 - _playerAnim.value),
-                      ),
-                      child: NowPlayingScreen(
-                        onClose: _togglePlayer,
-                        onVerticalDragUpdate: _handleDragUpdate,
-                        onVerticalDragEnd: _handleDragEnd,
-                      ),
-                    ),
-                ],
+        return Stack(
+          children: [
+            scaffold,
+            AnimatedBuilder(
+              animation: _playerAnim,
+              child: NowPlayingScreen(
+                onClose: _togglePlayer,
+                onVerticalDragUpdate: _handleDragUpdate,
+                onVerticalDragEnd: _handleDragEnd,
               ),
-            );
-          },
+              builder: (context, nowPlayingChild) {
+                if (_playerAnim.value == 0.0) {
+                  return const SizedBox.shrink();
+                }
+                return PopScope(
+                  canPop: false,
+                  onPopInvokedWithResult: (didPop, result) {
+                    if (!didPop && !_playerAnim.isDismissed) {
+                      unawaited(_playerAnim.reverse());
+                    }
+                  },
+                  child: Transform.translate(
+                    offset: Offset(
+                      0,
+                      constraints.maxHeight * (1 - _playerAnim.value),
+                    ),
+                    child: nowPlayingChild,
+                  ),
+                );
+              },
+            ),
+          ],
         );
       },
     );

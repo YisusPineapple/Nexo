@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:nexo/data/sources/audio_file_scanner.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   group('AudioFileScanner', () {
@@ -25,7 +25,6 @@ void main() {
       await File('${nested.path}/song.flac').create();
 
       const scanner = AudioFileScanner();
-      // FIX: Removed await from the stream call, added await to toList()
       final found = await scanner.scan(tempDir.path).toList();
 
       expect(found.length, 2);
@@ -35,6 +34,22 @@ void main() {
       );
     });
 
+    test('skips excluded directories even with a trailing slash', () async {
+      await File(p.join(tempDir.path, 'keep.mp3')).create();
+      final excluded = Directory(p.join(tempDir.path, 'podcasts'))
+        ..createSync();
+      await File(p.join(excluded.path, 'skip.mp3')).create();
+
+      const scanner = AudioFileScanner();
+      final found = await scanner.scan(
+        tempDir.path,
+        excludedPaths: {'${excluded.path}${Platform.pathSeparator}'},
+      ).toList();
+
+      expect(found.length, 1);
+      expect(p.basename(found.single.$1), 'keep.mp3');
+    });
+
     test('formatForPath is case-insensitive on extension', () {
       const scanner = AudioFileScanner();
       expect(scanner.formatForPath('/x/Track.MP3'), AudioFormat.mp3);
@@ -42,7 +57,6 @@ void main() {
 
     test('returns an empty list for a non-existent directory', () async {
       const scanner = AudioFileScanner();
-      // FIX: Removed await from the stream call, added await to toList()
       final found =
           await scanner.scan('${tempDir.path}/does-not-exist').toList();
       expect(found, isEmpty);

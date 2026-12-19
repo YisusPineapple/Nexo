@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../../core/utils/artist_splitter.dart';
 import '../../domain/entities/library_aggregates.dart';
 import '../../domain/entities/queue_source.dart';
+import '../../domain/entities/song.dart';
 import '../providers/library_providers.dart';
 import '../providers/playback_providers.dart';
 import 'library/albums_screen.dart';
@@ -37,12 +39,111 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
   }
 
+  void _clearSearch() {
+    _debounce?.cancel();
+    _searchController.clear();
+    ref.read(globalSearchQueryProvider.notifier).state = '';
+  }
+
+  List<String> _resolveDisplayArtists(List<String> rawArtists, String query) {
+    final normalizedQuery = query.trim().toLowerCase();
+    final seen = <String>{};
+    final result = <String>[];
+
+    for (final raw in rawArtists) {
+      final parts = splitArtists(raw);
+      final candidates = parts.isEmpty ? [raw] : parts;
+      final matchingParts = normalizedQuery.isEmpty
+          ? candidates
+          : candidates
+              .where((p) => p.toLowerCase().contains(normalizedQuery))
+              .toList();
+      final chosen = matchingParts.isNotEmpty ? matchingParts : candidates;
+
+      for (final name in chosen) {
+        final key = normalizeArtist(name);
+        if (key.isNotEmpty && seen.add(key)) {
+          result.add(name);
+        }
+      }
+    }
+    return result;
+  }
+
+  Artist _buildArtistSummary(String artistName, List<Song> songs) {
+    final target = normalizeArtist(artistName);
+    var count = 0;
+    var collabCount = 0;
+    final albums = <String>{};
+    String? coverArtPath;
+
+    for (final song in songs) {
+      final parts = splitArtists(song.trackArtistId.value);
+      if (parts.any((p) => normalizeArtist(p) == target)) {
+        count++;
+        if (parts.length > 1) {
+          collabCount++;
+        }
+        if (song.albumId != null && song.albumId!.value.isNotEmpty) {
+          albums.add(song.albumId!.value);
+        }
+        coverArtPath ??= song.coverArtPath;
+      }
+    }
+
+    return Artist(
+      name: artistName,
+      songCount: count,
+      albumCount: albums.length,
+      collaborationCount: collabCount,
+      coverArtPath: coverArtPath,
+    );
+  }
+
+  Album _buildAlbumSummary(String albumName, List<Song> songs) {
+    Song? firstMatch;
+    String? coverArtPath;
+    var count = 0;
+
+    for (final song in songs) {
+      if (song.albumId?.value == albumName) {
+        firstMatch ??= song;
+        coverArtPath ??= song.coverArtPath;
+        count++;
+      }
+    }
+
+    return Album(
+      id: albumName,
+      name: albumName,
+      artist: firstMatch?.albumArtistId?.value ??
+          firstMatch?.trackArtistId.value ??
+          'Unknown Artist',
+      songCount: count,
+      coverArtPath: coverArtPath,
+    );
+  }
+
+  Future<void> _playSearchSongs(List<Song> songs, int startIndex) async {
+    final error = await ref.read(playbackControllerProvider.notifier).playSongs(
+          queueIdStr: 'search_results',
+          songs: songs,
+          startIndex: startIndex,
+          source: const ManualQueueSource(),
+        );
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = ref.watch(globalSearchQueryProvider);
     final searchAsync = ref.watch(globalSearchResultsProvider);
-    final cacheSize = (150 * MediaQuery.devicePixelRatioOf(context)).round();
+    final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
 
     return Scaffold(
       body: SafeArea(
@@ -50,30 +151,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: TextField(
-                controller: _searchController,
-                onChanged: _onQueryChanged,
-                autofocus: false,
-                decoration: InputDecoration(
-                  hintText: 'Search songs, artists, albums...',
-                  prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass),
-                  suffixIcon: query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(PhosphorIconsRegular.x),
-                          onPressed: () {
-                            _searchController.clear();
-                            _onQueryChanged('');
-                          },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: theme.colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.5),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _searchController,
+                builder: (context, value, _) {
+                  return TextField(
+                    controller: _searchController,
+                    onChanged: _onQueryChanged,
+                    autofocus: false,
+                    decoration: InputDecoration(
+                      hintText: 'Search songs, artists, albums...',
+                      prefixIcon:
+                          const Icon(PhosphorIconsRegular.magnifyingGlass),
+                      suffixIcon: (value.text.isNotEmpty || query.isNotEmpty)
+                          ? IconButton(
+                              icon: const Icon(PhosphorIconsRegular.x),
+                              onPressed: _clearSearch,
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.5),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             Expanded(
@@ -101,11 +205,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   : searchAsync.when(
                       data: (results) {
                         final songs = results.songs;
-                        final artists = results.artists;
+                        final displayArtists =
+                            _resolveDisplayArtists(results.artists, query);
                         final albums = results.albums;
 
                         if (songs.isEmpty &&
-                            artists.isEmpty &&
+                            displayArtists.isEmpty &&
                             albums.isEmpty) {
                           return const Center(child: Text('No results found.'));
                         }
@@ -113,7 +218,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         return ListView(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           children: [
-                            if (artists.isNotEmpty) ...[
+                            if (displayArtists.isNotEmpty) ...[
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
@@ -127,26 +232,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   ),
                                 ),
                               ),
-                              for (final artist in artists)
+                              for (final artistName in displayArtists)
                                 ListTile(
                                   leading: const CircleAvatar(
                                     child: Icon(PhosphorIconsRegular.user),
                                   ),
-                                  title: Text(artist),
+                                  title: Text(artistName),
                                   subtitle: const Text('Artist'),
                                   onTap: () {
-                                    Navigator.of(context)
-                                        .push(MaterialPageRoute(
-                                      builder: (_) => ArtistDetailScreen(
-                                        artist: Artist(
-                                          name: artist,
-                                          songCount: 0,
-                                          albumCount: 0,
-                                          collaborationCount: 0,
-                                          coverArtPath: null,
+                                    final summary =
+                                        _buildArtistSummary(artistName, songs);
+                                    unawaited(
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => ArtistDetailScreen(
+                                            artist: summary,
+                                          ),
                                         ),
                                       ),
-                                    ));
+                                    );
                                   },
                                 ),
                               const Divider(),
@@ -165,7 +269,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   ),
                                 ),
                               ),
-                              for (final album in albums)
+                              for (final albumName in albums)
                                 ListTile(
                                   leading: Container(
                                     width: 48,
@@ -179,30 +283,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                         const Icon(PhosphorIconsRegular.disc),
                                   ),
                                   title: Text(
-                                    album,
+                                    albumName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle: const Text('Album'),
                                   onTap: () {
-                                    final artistName = songs
-                                        .firstWhere(
-                                            (s) => s.albumId?.value == album,
-                                            orElse: () => songs.first)
-                                        .trackArtistId
-                                        .value;
-                                    Navigator.of(context)
-                                        .push(MaterialPageRoute(
-                                      builder: (_) => AlbumDetailScreen(
-                                        album: Album(
-                                          id: album,
-                                          name: album,
-                                          artist: artistName,
-                                          songCount: 0,
-                                          coverArtPath: null,
+                                    final summary =
+                                        _buildAlbumSummary(albumName, songs);
+                                    unawaited(
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => AlbumDetailScreen(
+                                            album: summary,
+                                          ),
                                         ),
                                       ),
-                                    ));
+                                    );
                                   },
                                 ),
                               const Divider(),
@@ -232,16 +329,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                             height: 48,
                                             fit: BoxFit.cover,
                                             cacheWidth: cacheSize,
-                                          )
-                                        : Container(
-                                            width: 48,
-                                            height: 48,
-                                            color: theme.colorScheme
-                                                .surfaceContainerHighest,
-                                            child: const Icon(
-                                              PhosphorIconsRegular.musicNotes,
+                                            errorBuilder: (_, __, ___) =>
+                                                _SearchSongArtFallback(
+                                              theme: theme,
                                             ),
-                                          ),
+                                          )
+                                        : _SearchSongArtFallback(theme: theme),
                                   ),
                                   title: Text(
                                     songs[i].title,
@@ -253,18 +346,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  onTap: () {
-                                    ref
-                                        .read(
-                                          playbackControllerProvider.notifier,
-                                        )
-                                        .playSongs(
-                                          queueIdStr: 'search_results',
-                                          songs: songs,
-                                          startIndex: i,
-                                          source: const ManualQueueSource(),
-                                        );
-                                  },
+                                  onTap: () =>
+                                      unawaited(_playSearchSongs(songs, i)),
                                 ),
                             ],
                           ],
@@ -278,6 +361,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SearchSongArtFallback extends StatelessWidget {
+  const _SearchSongArtFallback({required this.theme});
+
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: const Icon(PhosphorIconsRegular.musicNotes),
     );
   }
 }

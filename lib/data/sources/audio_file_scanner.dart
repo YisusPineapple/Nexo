@@ -1,6 +1,8 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+
 import '../../domain/entities/audio_format.dart';
 
 /// Counters for one directory-walking pass.
@@ -53,14 +55,32 @@ class AudioFileScanner {
         return;
       }
 
+      final normalizedExcluded = _normalizeExcludedPaths(excludedPaths);
       final visited = <String>{};
-      yield* _scanRecursive(dir, excludedPaths, visited);
+      yield* _scanRecursive(dir, normalizedExcluded, visited);
     } finally {
       if (walkWatch != null) {
         walkWatch.stop();
         profile!.elapsedMicroseconds += walkWatch.elapsedMicroseconds;
       }
     }
+  }
+
+  Set<String> _normalizeExcludedPaths(Set<String> rawExcluded) {
+    final normalized = <String>{};
+    for (final raw in rawExcluded) {
+      if (raw.trim().isEmpty) {
+        continue;
+      }
+      final norm = p.normalize(p.absolute(raw));
+      normalized.add(norm);
+      try {
+        normalized.add(p.normalize(Directory(raw).resolveSymbolicLinksSync()));
+      } catch (_) {
+        // Folder may not exist or may be unreadable; keep normalized path.
+      }
+    }
+    return normalized;
   }
 
   Stream<(String path, AudioFormat format)> _scanRecursive(
@@ -71,7 +91,8 @@ class AudioFileScanner {
     if (profile != null) {
       profile!.calls++; // `_scanRecursive` invocation.
     }
-    if (excludedPaths.contains(dir.path)) {
+    final normalizedDirPath = p.normalize(p.absolute(dir.path));
+    if (excludedPaths.contains(normalizedDirPath)) {
       return;
     }
 
@@ -79,8 +100,9 @@ class AudioFileScanner {
       if (profile != null) {
         profile!.calls++; // Directory `resolveSymbolicLinksSync`.
       }
-      final canonicalPath = dir.resolveSymbolicLinksSync();
-      if (visited.contains(canonicalPath)) {
+      final canonicalPath = p.normalize(dir.resolveSymbolicLinksSync());
+      if (excludedPaths.contains(canonicalPath) ||
+          visited.contains(canonicalPath)) {
         return;
       }
       visited.add(canonicalPath);

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+
 import '../../core/error/failures.dart';
 import '../../core/utils/artist_splitter.dart';
 import '../../core/utils/crash_logger.dart';
@@ -450,15 +452,14 @@ List<Artist> _computeArtists(_ArtistIsolateArgs args) {
         );
       }
       final entry = map[key]!;
-      final updatedAlbums = entry.albums.toSet();
-      if (albumId != null) {
-        updatedAlbums.add(albumId);
+      if (albumId != null && albumId.isNotEmpty) {
+        entry.albums.add(albumId);
       }
 
       map[key] = (
         displayName: entry.displayName,
         songCount: entry.songCount + 1,
-        albums: updatedAlbums,
+        albums: entry.albums,
         collabCount: entry.collabCount + (isCollab ? 1 : 0),
         coverArtPath: entry.coverArtPath ?? coverArtPath,
       );
@@ -469,7 +470,7 @@ List<Artist> _computeArtists(_ArtistIsolateArgs args) {
       .map((e) => Artist(
             name: e.displayName,
             songCount: e.songCount,
-            albumCount: e.albums.where((a) => a.isNotEmpty).length,
+            albumCount: e.albums.length,
             collaborationCount: e.collabCount,
             coverArtPath: e.coverArtPath,
           ))
@@ -669,12 +670,13 @@ class SongRepositoryImpl implements SongRepository {
     bool forceFullRescan = false,
   }) async {
     final foldersResult = await _libraryFolderRepository.getIndexedFolders();
-    if (foldersResult.isErr) {
-      return Err(
-        foldersResult.when(ok: (_) => throw Exception(), err: (e) => e),
-      );
+    final List<String> paths;
+    switch (foldersResult) {
+      case Err(error: final e):
+        return Err(e);
+      case Ok(value: final folders):
+        paths = folders.map((f) => f.path).toList();
     }
-    final paths = foldersResult.valueOrNull!.map((f) => f.path).toList();
     return _scanAndPersist(
       paths,
       onProgress: onProgress,
@@ -1523,7 +1525,11 @@ class SongRepositoryImpl implements SongRepository {
 
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByFolder(String folderPath) {
-    final likePattern = '${_escapeLikePattern(folderPath)}%';
+    final normalized = p.normalize(folderPath);
+    final prefix = normalized.endsWith(p.separator)
+        ? normalized
+        : '$normalized${p.separator}';
+    final likePattern = '${_escapeLikePattern(prefix)}%';
     return _db
         .customSelect(
           "SELECT * FROM songs WHERE file_path LIKE ? ESCAPE '\\' ORDER BY file_path",

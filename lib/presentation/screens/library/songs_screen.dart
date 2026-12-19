@@ -63,6 +63,12 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
     });
   }
 
+  void _clearSearch() {
+    _debounce?.cancel();
+    _searchController.clear();
+    ref.read(songSearchQueryProvider.notifier).state = '';
+  }
+
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
     final seconds = (d.inSeconds % 60).toString().padLeft(2, '0');
@@ -95,7 +101,9 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
             isAscending: sort.isAscending,
           );
 
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
 
     final fullList = result.valueOrNull ?? <Song>[song];
     final indexInFull = fullList.indexWhere((s) => s.id == song.id);
@@ -115,11 +123,13 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
   }
 
   void _showContextMenu(Song song) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => SongContextMenu(song: song),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => SongContextMenu(song: song),
+      ),
     );
   }
 
@@ -127,8 +137,12 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(songsWindowProvider);
     final sortConfig = ref.watch(songSortProvider);
-    final sectionsAsync = ref.watch(songsAlphabeticalIndexProvider);
-    final sections = sectionsAsync.valueOrNull ?? const <(String, int)>[];
+    final showAlphabetRail =
+        sortConfig.option == SongSortOption.title && sortConfig.isAscending;
+    final sections = showAlphabetRail
+        ? (ref.watch(songsAlphabeticalIndexProvider).valueOrNull ??
+            const <(String, int)>[])
+        : const <(String, int)>[];
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -141,29 +155,44 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: _onQueryChanged,
-                      decoration: InputDecoration(
-                        hintText: 'Search songs, artists, albums',
-                        prefixIcon:
-                            const Icon(PhosphorIconsRegular.magnifyingGlass),
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.5),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: EdgeInsets.zero,
-                      ),
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _searchController,
+                      builder: (context, value, _) {
+                        return TextField(
+                          controller: _searchController,
+                          onChanged: _onQueryChanged,
+                          decoration: InputDecoration(
+                            hintText: 'Search songs, artists, albums',
+                            prefixIcon: const Icon(
+                              PhosphorIconsRegular.magnifyingGlass,
+                            ),
+                            suffixIcon: value.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(PhosphorIconsRegular.x),
+                                    tooltip: 'Clear search',
+                                    onPressed: _clearSearch,
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.5),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: Icon(sortConfig.isAscending
-                        ? PhosphorIconsRegular.sortAscending
-                        : PhosphorIconsRegular.sortDescending),
+                    icon: Icon(
+                      sortConfig.isAscending
+                          ? PhosphorIconsRegular.sortAscending
+                          : PhosphorIconsRegular.sortDescending,
+                    ),
                     tooltip: 'Toggle Order',
                     onPressed: () {
                       ref.read(songSortProvider.notifier).state = sortConfig
@@ -232,7 +261,9 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
           // synchronously from `itemBuilder` mutates provider state
           // mid-build, which Riverpod forbids.
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted) {
+              return;
+            }
             ref
                 .read(songsWindowProvider.notifier)
                 .loadPage(index ~/ kSongsWindowPageSize);
@@ -243,7 +274,7 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
         return _SongRow(
           song: song,
           durationLabel: _formatDuration(song.duration),
-          onTap: () => _playFromRow(song),
+          onTap: () => unawaited(_playFromRow(song)),
           onShowMenu: () => _showContextMenu(song),
         );
       },
@@ -251,10 +282,7 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
 
     // AlphabeticalScrollView in SQL mode: `sectionIndex` is non-null,
     // so the widget never falls back to computing a per-index section
-    // key from the full list. `sections` may be empty while the
-    // StreamProvider is still loading — the widget simply renders no
-    // rail in that case, and re-renders with the rail when the emission
-    // lands.
+    // key from the full list.
     return AlphabeticalScrollView(
       controller: _scrollController,
       itemExtent: _songRowExtent,
@@ -280,7 +308,7 @@ class _SongRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cacheSize = (150 * MediaQuery.devicePixelRatioOf(context)).round();
+    final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
 
     return ListTile(
       leading: ClipRRect(
@@ -292,13 +320,9 @@ class _SongRow extends StatelessWidget {
                 height: 48,
                 fit: BoxFit.cover,
                 cacheWidth: cacheSize,
+                errorBuilder: (_, __, ___) => _SongRowArtFallback(theme: theme),
               )
-            : Container(
-                width: 48,
-                height: 48,
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: const Icon(PhosphorIconsRegular.musicNotes),
-              ),
+            : _SongRowArtFallback(theme: theme),
       ),
       title: Text(
         song.title,
@@ -315,6 +339,22 @@ class _SongRow extends StatelessWidget {
         onPressed: onShowMenu,
       ),
       onTap: onTap,
+    );
+  }
+}
+
+class _SongRowArtFallback extends StatelessWidget {
+  const _SongRowArtFallback({required this.theme});
+
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: const Icon(PhosphorIconsRegular.musicNotes),
     );
   }
 }

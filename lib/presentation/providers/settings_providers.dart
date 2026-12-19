@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -12,6 +13,7 @@ import '../../domain/entities/playback_speed.dart';
 import '../../domain/usecases/clear_cover_art_cache_usecase.dart';
 import '../../domain/usecases/update_playback_settings_usecase.dart';
 import '../../domain/usecases/use_case.dart';
+import 'for_you_provider.dart';
 import 'library_providers.dart';
 import 'repository_providers.dart';
 
@@ -37,12 +39,11 @@ class SettingsController {
     Duration duration, {
     required bool isAutoDuration,
   }) async {
-    final currentAsync = _ref.read(playbackSettingsProvider);
-    if (currentAsync is! AsyncData) {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull;
+    if (current == null) {
       return;
     }
 
-    final current = currentAsync.value!;
     final newCrossfadeResult = CrossfadeConfig.create(
       mode: mode,
       duration: duration,
@@ -63,12 +64,11 @@ class SettingsController {
   }
 
   Future<void> updateSpeed(double multiplier, bool pitchCorrection) async {
-    final currentAsync = _ref.read(playbackSettingsProvider);
-    if (currentAsync is! AsyncData) {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull;
+    if (current == null) {
       return;
     }
 
-    final current = currentAsync.value!;
     final newSpeedResult = PlaybackSpeed.create(
       multiplier: multiplier,
       pitchCorrectionEnabled: pitchCorrection,
@@ -124,6 +124,13 @@ class SettingsController {
     final result = await useCase.call(const NoParams());
     if (result.isOk) {
       _ref.invalidate(sortedSongsProvider);
+      _ref.invalidate(forYouControllerProvider);
+      try {
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+      } catch (_) {
+        // Binding may not be initialized in headless unit tests.
+      }
     }
     return result.when(
       ok: (_) => null,

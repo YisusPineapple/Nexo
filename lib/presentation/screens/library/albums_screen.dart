@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
+import '../../../domain/entities/song.dart';
 import '../../../domain/value_objects/album_id.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
@@ -33,8 +35,8 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
     final albumsAsync = ref.watch(albumsProvider);
     final sortConfig = ref.watch(albumSortProvider);
     final theme = Theme.of(context);
-    final cacheGridSize =
-        (300 * MediaQuery.devicePixelRatioOf(context)).round();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
 
     return Scaffold(
       body: SafeArea(
@@ -54,9 +56,11 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: Icon(sortConfig.isAscending
-                        ? PhosphorIconsRegular.sortAscending
-                        : PhosphorIconsRegular.sortDescending),
+                    icon: Icon(
+                      sortConfig.isAscending
+                          ? PhosphorIconsRegular.sortAscending
+                          : PhosphorIconsRegular.sortDescending,
+                    ),
                     tooltip: 'Toggle Order',
                     onPressed: () {
                       ref.read(albumSortProvider.notifier).state = sortConfig
@@ -73,8 +77,9 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                     itemBuilder: (context) => [
                       for (final option in AlbumSortOption.values)
                         PopupMenuItem(
-                            value: option,
-                            child: Text('Sort by ${option.name}')),
+                          value: option,
+                          child: Text('Sort by ${option.name}'),
+                        ),
                     ],
                   ),
                 ],
@@ -88,14 +93,13 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                   }
 
                   final crossAxisCount =
-                      (MediaQuery.of(context).size.width / 160)
-                          .floor()
-                          .clamp(2, 10);
-                  final screenWidth = MediaQuery.of(context).size.width;
+                      (screenWidth / 160).floor().clamp(2, 10);
                   final availableWidth =
                       screenWidth - 32 - ((crossAxisCount - 1) * 16);
                   final itemWidth = availableWidth / crossAxisCount;
                   final itemHeight = (itemWidth / 0.65) + 16;
+                  final cacheGridSize =
+                      (itemWidth.clamp(120.0, 240.0) * dpr).round();
 
                   return AlphabeticalScrollView(
                     controller: _scrollController,
@@ -124,10 +128,13 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                       itemBuilder: (context, index) {
                         final album = albums[index];
                         return SoftCard(
-                          onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      AlbumDetailScreen(album: album))),
+                          onTap: () => unawaited(
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AlbumDetailScreen(album: album),
+                              ),
+                            ),
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -137,11 +144,20 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                                   color:
                                       theme.colorScheme.surfaceContainerHighest,
                                   child: album.coverArtPath != null
-                                      ? Image.file(File(album.coverArtPath!),
+                                      ? Image.file(
+                                          File(album.coverArtPath!),
                                           fit: BoxFit.cover,
-                                          cacheWidth: cacheGridSize)
-                                      : const Icon(PhosphorIconsRegular.disc,
-                                          size: 48),
+                                          cacheWidth: cacheGridSize,
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(
+                                            PhosphorIconsRegular.disc,
+                                            size: 48,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          PhosphorIconsRegular.disc,
+                                          size: 48,
+                                        ),
                                 ),
                               ),
                               Padding(
@@ -149,20 +165,26 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(album.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.bold)),
+                                    Text(
+                                      album.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                                     const SizedBox(height: 2),
-                                    Text(album.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                                color: theme.colorScheme
-                                                    .onSurfaceVariant)),
+                                    Text(
+                                      album.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -186,6 +208,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
 
 class AlbumDetailScreen extends ConsumerStatefulWidget {
   const AlbumDetailScreen({super.key, required this.album});
+
   final Album album;
 
   @override
@@ -201,12 +224,34 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     super.dispose();
   }
 
+  Future<void> _playAlbumSongs(List<Song> songs, int startIndex) async {
+    if (songs.isEmpty) {
+      return;
+    }
+    final error = await ref.read(playbackControllerProvider.notifier).playSongs(
+          queueIdStr: 'album_${widget.album.id}',
+          songs: songs,
+          startIndex: startIndex,
+          source: AlbumQueueSource(
+            albumId: AlbumId(widget.album.id),
+            albumName: widget.album.name,
+          ),
+        );
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final songsAsync = ref.watch(albumSongsProvider(widget.album.id));
     final theme = Theme.of(context);
-    final cacheHeaderSize =
-        (600 * MediaQuery.devicePixelRatioOf(context)).round();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final headerLogicalWidth =
+        MediaQuery.sizeOf(context).width.clamp(240.0, 480.0);
+    final cacheHeaderSize = (headerLogicalWidth * dpr).round();
 
     return Scaffold(
       body: songsAsync.when(
@@ -233,8 +278,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     ),
                   ),
                   flexibleSpace: FlexibleSpaceBar(
-                    titlePadding:
-                        const EdgeInsets.only(left: 64, right: 16, bottom: 16),
+                    titlePadding: const EdgeInsets.only(
+                      left: 64,
+                      right: 16,
+                      bottom: 16,
+                    ),
                     title: Text(
                       widget.album.name,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -258,16 +306,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                             File(widget.album.coverArtPath!),
                             fit: BoxFit.cover,
                             cacheWidth: cacheHeaderSize,
+                            errorBuilder: (_, __, ___) =>
+                                _AlbumHeaderFallback(theme: theme),
                           )
                         else
-                          Container(
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: Icon(
-                              PhosphorIconsRegular.disc,
-                              size: 100,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
+                          _AlbumHeaderFallback(theme: theme),
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -314,20 +357,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                           ),
                         ),
                         FloatingActionButton(
-                          onPressed: () {
-                            if (songs.isNotEmpty) {
-                              ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .playSongs(
-                                    queueIdStr: 'album_${widget.album.id}',
-                                    songs: songs,
-                                    startIndex: 0,
-                                    source: AlbumQueueSource(
-                                        albumId: AlbumId(widget.album.id),
-                                        albumName: widget.album.name),
-                                  );
-                            }
-                          },
+                          onPressed: () => unawaited(_playAlbumSongs(songs, 0)),
                           elevation: 0,
                           child: const Icon(PhosphorIconsFill.play),
                         ),
@@ -335,7 +365,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                     ),
                   ),
                 ),
-                SliverList(
+                SliverFixedExtentList(
+                  itemExtent: 72.0,
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       final song = songs[index];
@@ -352,20 +383,17 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                             ),
                           ),
                         ),
-                        title: Text(song.title,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(song.trackArtistId.value,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        onTap: () => ref
-                            .read(playbackControllerProvider.notifier)
-                            .playSongs(
-                              queueIdStr: 'album_${widget.album.id}',
-                              songs: songs,
-                              startIndex: index,
-                              source: AlbumQueueSource(
-                                  albumId: AlbumId(widget.album.id),
-                                  albumName: widget.album.name),
-                            ),
+                        title: Text(
+                          song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          song.trackArtistId.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => unawaited(_playAlbumSongs(songs, index)),
                       );
                     },
                     childCount: songs.length,
@@ -378,6 +406,24 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+
+class _AlbumHeaderFallback extends StatelessWidget {
+  const _AlbumHeaderFallback({required this.theme});
+
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Icon(
+        PhosphorIconsRegular.disc,
+        size: 100,
+        color: theme.colorScheme.onSurfaceVariant,
       ),
     );
   }

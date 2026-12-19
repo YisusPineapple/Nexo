@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
-import '../../domain/entities/song.dart';
-import '../../domain/entities/queue_source.dart';
+
 import '../../domain/entities/item_interaction.dart';
+import '../../domain/entities/queue_source.dart';
+import '../../domain/entities/song.dart';
 import '../providers/playback_providers.dart';
 import '../providers/user_metrics_providers.dart';
 import 'add_to_playlist_dialog.dart';
@@ -17,98 +19,171 @@ class SongContextMenu extends ConsumerWidget {
 
   void _showSongInfo(BuildContext context) {
     final cacheInfoSize =
-        (320 * MediaQuery.devicePixelRatioOf(context)).round();
+        (160 * MediaQuery.devicePixelRatioOf(context)).round();
     Navigator.pop(context);
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        title: const Text('Song Info', textAlign: TextAlign.center),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (song.coverArtPath != null)
-                Center(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 20,
-                          offset: const Offset(0, 10),
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          title: const Text('Song Info', textAlign: TextAlign.center),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (song.coverArtPath != null)
+                  Center(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.1),
+                            blurRadius: 20,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.file(
+                        File(song.coverArtPath!),
+                        width: 160,
+                        height: 160,
+                        fit: BoxFit.cover,
+                        cacheWidth: cacheInfoSize,
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 160,
+                          height: 160,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          child: const Icon(
+                            PhosphorIconsRegular.musicNotes,
+                            size: 48,
+                          ),
                         ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.file(
-                      File(song.coverArtPath!),
-                      width: 160,
-                      height: 160,
-                      fit: BoxFit.cover,
-                      cacheWidth: cacheInfoSize,
+                      ),
                     ),
                   ),
-                ),
-              const SizedBox(height: 24),
-              _InfoRow(label: 'Title', value: song.title),
-              _InfoRow(label: 'Artist', value: song.trackArtistId.value),
-              if (song.albumArtistId != null)
+                const SizedBox(height: 24),
+                _InfoRow(label: 'Title', value: song.title),
+                _InfoRow(label: 'Artist', value: song.trackArtistId.value),
+                if (song.albumArtistId != null)
+                  _InfoRow(
+                    label: 'Album Artist',
+                    value: song.albumArtistId!.value,
+                  ),
                 _InfoRow(
-                    label: 'Album Artist', value: song.albumArtistId!.value),
-              _InfoRow(label: 'Album', value: song.albumId?.value ?? 'Unknown'),
-              if (song.trackNumber != null)
-                _InfoRow(
-                  label: 'Track',
-                  value: song.trackTotal != null
-                      ? '${song.trackNumber} / ${song.trackTotal}'
-                      : '${song.trackNumber}',
+                  label: 'Album',
+                  value: song.albumId?.value ?? 'Unknown',
                 ),
-              if (song.discNumber != null)
+                if (song.trackNumber != null)
+                  _InfoRow(
+                    label: 'Track',
+                    value: song.trackTotal != null
+                        ? '${song.trackNumber} / ${song.trackTotal}'
+                        : '${song.trackNumber}',
+                  ),
+                if (song.discNumber != null)
+                  _InfoRow(
+                    label: 'Disc',
+                    value: song.discTotal != null
+                        ? '${song.discNumber} / ${song.discTotal}'
+                        : '${song.discNumber}',
+                  ),
+                if (song.year != null)
+                  _InfoRow(label: 'Year', value: '${song.year}'),
+                if (song.genreNames.isNotEmpty)
+                  _InfoRow(
+                    label: 'Genres',
+                    value: song.genreNames.join(', '),
+                  ),
+                if (song.composer != null)
+                  _InfoRow(label: 'Composer', value: song.composer!),
+                if (song.publisher != null)
+                  _InfoRow(
+                    label: 'Label / Publisher',
+                    value: song.publisher!,
+                  ),
+                if (song.copyright != null)
+                  _InfoRow(label: 'Copyright', value: song.copyright!),
+                if (song.isrc != null)
+                  _InfoRow(label: 'ISRC', value: song.isrc!),
+                if (song.upc != null)
+                  _InfoRow(label: 'UPC / Barcode', value: song.upc!),
+                if (song.isExplicit != null)
+                  _InfoRow(
+                    label: 'Advisory',
+                    value: song.isExplicit! ? 'Explicit' : 'Clean',
+                  ),
+                if (song.comment != null)
+                  _InfoRow(label: 'Comment', value: song.comment!),
                 _InfoRow(
-                  label: 'Disc',
-                  value: song.discTotal != null
-                      ? '${song.discNumber} / ${song.discTotal}'
-                      : '${song.discNumber}',
+                  label: 'Format',
+                  value: song.format.name.toUpperCase(),
                 ),
-              if (song.year != null)
-                _InfoRow(label: 'Year', value: '${song.year}'),
-              if (song.genreNames.isNotEmpty)
-                _InfoRow(label: 'Genres', value: song.genreNames.join(', ')),
-              if (song.composer != null)
-                _InfoRow(label: 'Composer', value: song.composer!),
-              if (song.publisher != null)
-                _InfoRow(label: 'Label / Publisher', value: song.publisher!),
-              if (song.copyright != null)
-                _InfoRow(label: 'Copyright', value: song.copyright!),
-              if (song.isrc != null) _InfoRow(label: 'ISRC', value: song.isrc!),
-              if (song.upc != null)
-                _InfoRow(label: 'UPC / Barcode', value: song.upc!),
-              if (song.isExplicit != null)
                 _InfoRow(
-                  label: 'Advisory',
-                  value: song.isExplicit! ? 'Explicit' : 'Clean',
+                  label: 'Size',
+                  value:
+                      '${(song.fileSizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB',
                 ),
-              if (song.comment != null)
-                _InfoRow(label: 'Comment', value: song.comment!),
-              _InfoRow(label: 'Format', value: song.format.name.toUpperCase()),
-              _InfoRow(
-                label: 'Size',
-                value:
-                    '${(song.fileSizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB',
-              ),
-              _InfoRow(label: 'File Path', value: song.filePath),
-            ],
+                _InfoRow(label: 'File Path', value: song.filePath),
+              ],
+            ),
           ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+      ),
+    );
+  }
+
+  Future<void> _enqueueOrStart(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool playNext,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final notifier = ref.read(playbackControllerProvider.notifier);
+    final hasActiveQueue =
+        ref.read(playbackControllerProvider).valueOrNull != null;
+
+    if (!hasActiveQueue) {
+      final error = await notifier.playSongs(
+        queueIdStr: 'manual_${DateTime.now().millisecondsSinceEpoch}',
+        songs: [song],
+        startIndex: 0,
+        source: const ManualQueueSource(),
+      );
+      if (context.mounted) {
+        Navigator.pop(context);
+      }
+      if (error != null) {
+        messenger.showSnackBar(SnackBar(content: Text(error)));
+      }
+      return;
+    }
+
+    if (playNext) {
+      await notifier.addSongNext(song);
+    } else {
+      await notifier.addSongLast(song);
+    }
+
+    if (context.mounted) {
+      Navigator.pop(context);
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          playNext ? 'Added to play next' : 'Added to end of queue',
+        ),
       ),
     );
   }
@@ -117,11 +192,24 @@ class SongContextMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cacheHeaderSize =
-        (150 * MediaQuery.devicePixelRatioOf(context)).round();
+        (56 * MediaQuery.devicePixelRatioOf(context)).round();
 
     final interactionAsync = ref.watch(itemInteractionProvider(
-        (id: song.id.value.toString(), type: ItemType.song)));
+      (id: song.id.value.toString(), type: ItemType.song),
+    ));
     final interaction = interactionAsync.valueOrNull;
+
+    Widget headerFallback() {
+      return Container(
+        width: 56,
+        height: 56,
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: Icon(
+          PhosphorIconsRegular.musicNotes,
+          color: theme.colorScheme.primary,
+        ),
+      );
+    }
 
     return SafeArea(
       child: Container(
@@ -176,14 +264,9 @@ class SongContextMenu extends ConsumerWidget {
                             height: 56,
                             fit: BoxFit.cover,
                             cacheWidth: cacheHeaderSize,
+                            errorBuilder: (_, __, ___) => headerFallback(),
                           )
-                        : Container(
-                            width: 56,
-                            height: 56,
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: Icon(PhosphorIconsRegular.musicNotes,
-                                color: theme.colorScheme.primary),
-                          ),
+                        : headerFallback(),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -220,14 +303,16 @@ class SongContextMenu extends ConsumerWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                     onPressed: () async {
-                      unawaited(ref
-                          .read(userMetricsControllerProvider)
-                          .toggleInteraction(
-                            song.id.value.toString(),
-                            ItemType.song,
-                            InteractionType.dislike,
-                          ));
-                      await Future.delayed(const Duration(milliseconds: 400));
+                      unawaited(
+                        ref
+                            .read(userMetricsControllerProvider)
+                            .toggleInteraction(
+                              song.id.value.toString(),
+                              ItemType.song,
+                              InteractionType.dislike,
+                            ),
+                      );
+                      await Future.delayed(const Duration(milliseconds: 300));
                       if (context.mounted) {
                         Navigator.pop(context);
                       }
@@ -243,14 +328,16 @@ class SongContextMenu extends ConsumerWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                     onPressed: () async {
-                      unawaited(ref
-                          .read(userMetricsControllerProvider)
-                          .toggleInteraction(
-                            song.id.value.toString(),
-                            ItemType.song,
-                            InteractionType.like,
-                          ));
-                      await Future.delayed(const Duration(milliseconds: 400));
+                      unawaited(
+                        ref
+                            .read(userMetricsControllerProvider)
+                            .toggleInteraction(
+                              song.id.value.toString(),
+                              ItemType.song,
+                              InteractionType.like,
+                            ),
+                      );
+                      await Future.delayed(const Duration(milliseconds: 300));
                       if (context.mounted) {
                         Navigator.pop(context);
                       }
@@ -260,7 +347,9 @@ class SongContextMenu extends ConsumerWidget {
               ),
             ),
             Divider(
-                height: 1, color: theme.colorScheme.surfaceContainerHighest),
+              height: 1,
+              color: theme.colorScheme.surfaceContainerHighest,
+            ),
             Padding(
               padding:
                   const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
@@ -269,28 +358,15 @@ class SongContextMenu extends ConsumerWidget {
                   _ActionTile(
                     icon: PhosphorIconsRegular.skipForward,
                     label: 'Play next',
-                    onTap: () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .addSongNext(song);
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Added to play next')),
-                      );
-                    },
+                    onTap: () => unawaited(
+                        _enqueueOrStart(context, ref, playNext: true)),
                   ),
                   _ActionTile(
                     icon: PhosphorIconsRegular.queue,
                     label: 'Add to queue',
-                    onTap: () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .addSongLast(song);
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Added to end of queue')),
-                      );
-                    },
+                    onTap: () => unawaited(
+                      _enqueueOrStart(context, ref, playNext: false),
+                    ),
                   ),
                   _ActionTile(
                     icon: PhosphorIconsRegular.plusSquare,
@@ -313,8 +389,10 @@ class SongContextMenu extends ConsumerWidget {
                               .showSnackBar(SnackBar(content: Text(error)));
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('Opened in new tab')));
+                            const SnackBar(
+                              content: Text('Opened in new tab'),
+                            ),
+                          );
                         }
                       }
                     },
@@ -324,10 +402,12 @@ class SongContextMenu extends ConsumerWidget {
                     label: 'Add to playlist',
                     onTap: () {
                       Navigator.pop(context);
-                      showDialog(
-                        context: context,
-                        builder: (_) =>
-                            AddToPlaylistDialog(songId: song.id.value),
+                      unawaited(
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) =>
+                              AddToPlaylistDialog(songId: song.id.value),
+                        ),
                       );
                     },
                   ),

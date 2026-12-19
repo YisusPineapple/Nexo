@@ -32,7 +32,9 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
       final playlists = <Playlist>[];
       for (final row in rows) {
         final result = _playlistMapper.toEntity(row);
-        if (result.isOk) playlists.add(result.valueOrNull!);
+        if (result.isOk) {
+          playlists.add(result.valueOrNull!);
+        }
       }
       return Ok(playlists);
     } catch (e) {
@@ -91,7 +93,9 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
             ..orderBy([(t) => OrderingTerm.asc(t.position)]))
           .get();
 
-      if (refs.isEmpty) return const Ok([]);
+      if (refs.isEmpty) {
+        return const Ok([]);
+      }
 
       final songIds = refs.map((r) => r.songId).toList();
       final songRows =
@@ -103,7 +107,9 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
         final row = songMap[ref.songId];
         if (row != null) {
           final songResult = _songMapper.toEntity(row);
-          if (songResult.isOk) songs.add(songResult.valueOrNull!);
+          if (songResult.isOk) {
+            songs.add(songResult.valueOrNull!);
+          }
         }
       }
       return Ok(songs);
@@ -119,14 +125,17 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
   ) async {
     try {
       await _db.transaction(() async {
-        final count = await (_db.select(_db.playlistSongs)
-              ..where((t) => t.playlistId.equals(playlistId.value)))
-            .get()
-            .then((rows) => rows.length);
+        final row = await _db.customSelect(
+          'SELECT COALESCE(MAX(position), -1) + 1 AS next_pos '
+          'FROM playlist_songs WHERE playlist_id = ?',
+          variables: [Variable.withString(playlistId.value)],
+          readsFrom: {_db.playlistSongs},
+        ).getSingle();
+        final nextPos = row.read<int>('next_pos');
         await _db.into(_db.playlistSongs).insert(
               PlaylistSongsCompanion.insert(
                 playlistId: playlistId.value,
-                position: count,
+                position: nextPos,
                 songId: songId.value,
               ),
             );
@@ -144,26 +153,43 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
   ) async {
     try {
       await _db.transaction(() async {
-        await (_db.delete(_db.playlistSongs)
+        final deleted = await (_db.delete(_db.playlistSongs)
               ..where((t) =>
                   t.playlistId.equals(playlistId.value) &
                   t.position.equals(position)))
             .go();
+        if (deleted == 0) {
+          return;
+        }
 
         final remaining = await (_db.select(_db.playlistSongs)
-              ..where((t) => t.playlistId.equals(playlistId.value))
+              ..where((t) =>
+                  t.playlistId.equals(playlistId.value) &
+                  t.position.isBiggerThanValue(position))
               ..orderBy([(t) => OrderingTerm.asc(t.position)]))
             .get();
-
-        for (var i = 0; i < remaining.length; i++) {
-          if (remaining[i].position != i) {
-            await (_db.update(_db.playlistSongs)
-                  ..where((t) =>
-                      t.playlistId.equals(playlistId.value) &
-                      t.position.equals(remaining[i].position)))
-                .write(PlaylistSongsCompanion(position: Value(i)));
-          }
+        if (remaining.isEmpty) {
+          return;
         }
+
+        await (_db.delete(_db.playlistSongs)
+              ..where((t) =>
+                  t.playlistId.equals(playlistId.value) &
+                  t.position.isBiggerThanValue(position)))
+            .go();
+
+        await _db.batch((batch) {
+          for (var i = 0; i < remaining.length; i++) {
+            batch.insert(
+              _db.playlistSongs,
+              PlaylistSongsCompanion.insert(
+                playlistId: playlistId.value,
+                position: position + i,
+                songId: remaining[i].songId,
+              ),
+            );
+          }
+        });
       });
       return const Ok(null);
     } catch (e) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -48,9 +50,11 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
             return SoftCard(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => FolderDetailScreen(folder: folder),
+                unawaited(
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => FolderDetailScreen(folder: folder),
+                    ),
                   ),
                 );
               },
@@ -64,8 +68,10 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                       color: theme.colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(PhosphorIconsFill.folder,
-                        color: theme.colorScheme.primary),
+                    child: Icon(
+                      PhosphorIconsFill.folder,
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -73,17 +79,21 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(folder.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          folder.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         const SizedBox(height: 2),
-                        Text(folder.path,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant)),
+                        Text(
+                          folder.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -138,17 +148,26 @@ class FolderDetailScreen extends ConsumerWidget {
       body: songsAsync.when(
         data: (songs) {
           return ListView.builder(
+            itemExtent: 72.0,
             itemCount: songs.length,
             itemBuilder: (context, index) {
               final song = songs[index];
               return ListTile(
                 leading: const Icon(PhosphorIconsRegular.fileAudio),
-                title: Text(song.title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(song.trackArtistId.value,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () {
-                  ref.read(playbackControllerProvider.notifier).playSongs(
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  song.trackArtistId.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () async {
+                  final error = await ref
+                      .read(playbackControllerProvider.notifier)
+                      .playSongs(
                         queueIdStr: 'folder_${folder.path}',
                         songs: songs,
                         startIndex: index,
@@ -157,6 +176,11 @@ class FolderDetailScreen extends ConsumerWidget {
                           folderName: folder.name,
                         ),
                       );
+                  if (error != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(error)),
+                    );
+                  }
                 },
               );
             },

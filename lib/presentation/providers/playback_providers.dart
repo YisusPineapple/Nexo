@@ -83,16 +83,14 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     handler.onQueueAdvanced = queueCallbacks.onAdvanced;
     handler.onQueueEnded = queueCallbacks.onEnded;
 
-    final errorSub =
-        ref.read(audioPlayerRepositoryProvider).errorStream.listen((failure) {
+    final audioRepo = ref.read(audioPlayerRepositoryProvider);
+
+    final errorSub = audioRepo.errorStream.listen((failure) {
       unawaited(_handleEngineError(failure));
     });
     ref.onDispose(() => unawaited(errorSub.cancel()));
 
-    final playingSub = ref
-        .read(audioPlayerRepositoryProvider)
-        .playingStream
-        .listen((isPlaying) {
+    final playingSub = audioRepo.playingStream.listen((isPlaying) {
       if (isPlaying) {
         _consecutiveDecodeErrors = 0;
         ref.read(playbackErrorProvider.notifier).state = null;
@@ -100,50 +98,41 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     });
     ref.onDispose(() => unawaited(playingSub.cancel()));
 
-    ref.listen(
-      StreamProvider(
-          (ref) => ref.watch(audioPlayerRepositoryProvider).completedStream),
-      (_, next) {
-        if (next.hasValue && state.valueOrNull != null) {
-          final currentSong = state.valueOrNull!.currentSong;
-          if (currentSong != null) {
-            final logUseCase =
-                LogSongPlayUseCase(ref.read(userMetricsRepositoryProvider));
-            unawaited(logUseCase.call(currentSong.id));
-            ref.invalidate(forYouControllerProvider);
-          }
-        }
-      },
-    );
+    final completedSub = audioRepo.completedStream.listen((_) {
+      final currentQueue = state.valueOrNull;
+      final currentSong = currentQueue?.currentSong;
+      if (currentSong != null) {
+        final logUseCase =
+            LogSongPlayUseCase(ref.read(userMetricsRepositoryProvider));
+        unawaited(logUseCase.call(currentSong.id));
+        ref.invalidate(forYouControllerProvider);
+      }
+    });
+    ref.onDispose(() => unawaited(completedSub.cancel()));
 
     ref.listen(
       appPreferencesProvider.select((prefs) => prefs.performanceProfile),
       (prev, next) {
-        ref.read(audioPlayerRepositoryProvider).setPerformanceProfile(next);
+        unawaited(
+          ref.read(audioPlayerRepositoryProvider).setPerformanceProfile(next),
+        );
       },
       fireImmediately: true,
     );
 
     if (queue != null) {
-      await ref.read(audioPlayerRepositoryProvider).updateQueue(
-            queue.songs,
-            currentIndex: queue.currentIndex,
-            repeatMode: queue.repeatMode,
-          );
+      await audioRepo.updateQueue(
+        queue.songs,
+        currentIndex: queue.currentIndex,
+        repeatMode: queue.repeatMode,
+      );
     }
 
     final timer = Timer.periodic(const Duration(seconds: 15), (_) async {
       final isPlaying = ref.read(playingStreamProvider).valueOrNull ?? false;
       final currentQueue = state.valueOrNull;
       if (isPlaying && currentQueue != null) {
-        final pos =
-            ref.read(positionStreamProvider).valueOrNull ?? Duration.zero;
-        final repo = ref.read(playbackRepositoryProvider);
-        await repo.updateQueuePosition(currentQueue.id, pos);
-        await repo.saveActiveSession((
-          activeQueueId: currentQueue.id,
-          position: pos,
-        ));
+        await _persistCurrentPosition(currentQueue);
       }
     });
     ref.onDispose(() {
@@ -151,6 +140,16 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     });
 
     return queue;
+  }
+
+  Future<void> _persistCurrentPosition(PlaybackQueue currentQueue) async {
+    final pos = ref.read(positionStreamProvider).valueOrNull ?? Duration.zero;
+    final repo = ref.read(playbackRepositoryProvider);
+    await repo.updateQueuePosition(currentQueue.id, pos);
+    await repo.saveActiveSession((
+      activeQueueId: currentQueue.id,
+      position: pos,
+    ));
   }
 
   Future<void> _handleEngineError(PlaybackFailure failure) {
@@ -311,6 +310,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     bool openAsNewTab = false,
   }) async {
     _resetErrorTracking();
+    final previousSongId = state.valueOrNull?.currentSong?.id;
     final queueId = QueueId(queueIdStr);
     final queueResult = PlaybackQueue.create(
       id: queueId,
@@ -322,29 +322,55 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       return queueResult.when(ok: (_) => null, err: (e) => e.message);
     }
 
+    final initialQueue = queueResult.valueOrNull!;
     final useCase = OpenQueueUseCase(
       ref.read(playbackRepositoryProvider),
       ref.read(audioPlayerRepositoryProvider),
     );
     final result = await useCase.call((
-      queue: queueResult.valueOrNull!,
+      queue: initialQueue,
       asNewTab: openAsNewTab,
     ));
     if (result.isErr) {
       return result.when(ok: (_) => null, err: (e) => e.message);
     }
 
-    final sessionResult =
-        await ref.read(playbackRepositoryProvider).getLastSession();
-    final effectiveQueueId =
-        sessionResult.valueOrNull?.activeQueueId ?? queueId;
+    final effectiveQueueId = openAsNewTab
+        ? queueId
+        : (state.valueOrNull?.id ??
+            (await ref.read(playbackRepositoryProvider).getLastSession())
+                .valueOrNull
+                ?.activeQueueId ??
+            queueId);
 
+    final effectiveQueue = initialQueue.withId(effectiveQueueId);
+    state = AsyncData(effectiveQueue);
     ref.invalidate(queueManagerControllerProvider);
-    await playQueue(effectiveQueueId);
+
+    final audioRepo = ref.read(audioPlayerRepositoryProvider);
+    if (previousSongId != null &&
+        previousSongId == effectiveQueue.currentSong?.id) {
+      await audioRepo.seekTo(Duration.zero);
+    }
+
+    final resumeResult = await audioRepo.resume();
+    if (resumeResult.isErr) {
+      final err = resumeResult.when(ok: (_) => null, err: (e) => e);
+      if (err is PlaybackFailure) {
+        ref.read(playbackErrorProvider.notifier).state = err;
+      }
+      return err?.message;
+    }
+
     return null;
   }
 
   Future<void> switchQueue(QueueId id) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue != null) {
+      await _persistCurrentPosition(currentQueue);
+    }
+
     final useCase = SwitchQueueUseCase(
       ref.read(playbackRepositoryProvider),
       ref.read(audioPlayerRepositoryProvider),
@@ -408,6 +434,10 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     final repo = ref.read(audioPlayerRepositoryProvider);
     if (isPlaying) {
       await repo.pause();
+      final currentQueue = state.valueOrNull;
+      if (currentQueue != null) {
+        await _persistCurrentPosition(currentQueue);
+      }
     } else {
       await repo.resume();
     }
@@ -435,12 +465,24 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       return;
     }
     _resetErrorTracking();
+    final wasSameSong = currentQueue.currentIndex == index;
     final updated = currentQueue.withCurrentIndex(index);
     if (updated.isOk) {
-      await ref
-          .read(playbackRepositoryProvider)
-          .saveQueue(updated.valueOrNull!);
-      await playQueue(currentQueue.id);
+      final newQueue = updated.valueOrNull!;
+      await ref.read(playbackRepositoryProvider).saveQueue(newQueue);
+      await _setQueueState(newQueue);
+
+      final audioRepo = ref.read(audioPlayerRepositoryProvider);
+      if (wasSameSong) {
+        await audioRepo.seekTo(Duration.zero);
+      }
+      final resumeResult = await audioRepo.resume();
+      if (resumeResult.isErr) {
+        final err = resumeResult.when(ok: (_) => null, err: (e) => e);
+        if (err is PlaybackFailure) {
+          ref.read(playbackErrorProvider.notifier).state = err;
+        }
+      }
     }
   }
 

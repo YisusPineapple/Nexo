@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -56,9 +57,11 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: Icon(sortConfig.isAscending
-                        ? PhosphorIconsRegular.sortAscending
-                        : PhosphorIconsRegular.sortDescending),
+                    icon: Icon(
+                      sortConfig.isAscending
+                          ? PhosphorIconsRegular.sortAscending
+                          : PhosphorIconsRegular.sortDescending,
+                    ),
                     tooltip: 'Toggle Order',
                     onPressed: () {
                       ref.read(artistSortProvider.notifier).state = sortConfig
@@ -75,8 +78,9 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                     itemBuilder: (context) => [
                       for (final option in ArtistSortOption.values)
                         PopupMenuItem(
-                            value: option,
-                            child: Text('Sort by ${option.name}')),
+                          value: option,
+                          child: Text('Sort by ${option.name}'),
+                        ),
                     ],
                   ),
                 ],
@@ -97,56 +101,77 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                       final artist = artists[index];
                       return SoftCard(
                         margin: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 6),
-                        onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    ArtistDetailScreen(artist: artist))),
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        onTap: () => unawaited(
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  ArtistDetailScreen(artist: artist),
+                            ),
+                          ),
+                        ),
                         padding: const EdgeInsets.all(12.0),
                         child: Row(
                           children: [
                             _ArtistAvatar(
-                                name: artist.name,
-                                coverArtPath: artist.coverArtPath),
+                              name: artist.name,
+                              coverArtPath: artist.coverArtPath,
+                            ),
                             const SizedBox(width: 16),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(artist.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600)),
+                                  Text(
+                                    artist.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                   const SizedBox(height: 4),
                                   Row(
                                     children: [
-                                      Text('${artist.songCount} songs',
-                                          style: theme.textTheme.bodySmall),
+                                      Text(
+                                        '${artist.songCount} songs',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
                                       if (artist.albumCount > 0) ...[
-                                        Text(' • ',
-                                            style: theme.textTheme.bodySmall),
-                                        Text('${artist.albumCount} albums',
-                                            style: theme.textTheme.bodySmall)
+                                        Text(
+                                          ' • ',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        Text(
+                                          '${artist.albumCount} albums',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
                                       ],
                                       if (artist.collaborationCount > 0) ...[
-                                        Text(' • ',
-                                            style: theme.textTheme.bodySmall),
                                         Text(
-                                            '${artist.collaborationCount} collabs',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                    color: theme
-                                                        .colorScheme.primary))
+                                          ' • ',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        Text(
+                                          '${artist.collaborationCount} collabs',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                            color: theme.colorScheme.primary,
+                                          ),
+                                        ),
                                       ],
                                     ],
                                   ),
                                 ],
                               ),
                             ),
-                            const Icon(PhosphorIconsRegular.caretRight,
-                                size: 16),
+                            const Icon(
+                              PhosphorIconsRegular.caretRight,
+                              size: 16,
+                            ),
                           ],
                         ),
                       );
@@ -182,6 +207,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
 
 class _ArtistAvatar extends StatelessWidget {
   const _ArtistAvatar({required this.name, this.coverArtPath});
+
   final String name;
   final String? coverArtPath;
 
@@ -189,28 +215,47 @@ class _ArtistAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cacheAvatarSize =
-        (150 * MediaQuery.devicePixelRatioOf(context)).round();
+        (56 * MediaQuery.devicePixelRatioOf(context)).round();
 
-    return CircleAvatar(
-      radius: 28,
-      backgroundColor: theme.colorScheme.primaryContainer,
-      backgroundImage: coverArtPath != null
-          ? ResizeImage(FileImage(File(coverArtPath!)), width: cacheAvatarSize)
-              as ImageProvider
-          : null,
-      child: coverArtPath == null
-          ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
-              style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.onPrimaryContainer))
-          : null,
+    Widget fallback() {
+      return Container(
+        width: 56,
+        height: 56,
+        color: theme.colorScheme.primaryContainer,
+        alignment: Alignment.center,
+        child: Text(
+          name.isNotEmpty ? name[0].toUpperCase() : '?',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.onPrimaryContainer,
+          ),
+        ),
+      );
+    }
+
+    return ClipOval(
+      child: SizedBox(
+        width: 56,
+        height: 56,
+        child: coverArtPath != null
+            ? Image.file(
+                File(coverArtPath!),
+                width: 56,
+                height: 56,
+                fit: BoxFit.cover,
+                cacheWidth: cacheAvatarSize,
+                errorBuilder: (_, __, ___) => fallback(),
+              )
+            : fallback(),
+      ),
     );
   }
 }
 
 class ArtistDetailScreen extends ConsumerStatefulWidget {
   const ArtistDetailScreen({super.key, required this.artist});
+
   final Artist artist;
 
   @override
@@ -226,12 +271,53 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
     super.dispose();
   }
 
+  Future<void> _playArtistSongs({
+    required String queueIdPrefix,
+    required List<Song> songs,
+    required int startIndex,
+    bool openAsNewTab = false,
+  }) async {
+    if (songs.isEmpty) {
+      return;
+    }
+    final queueIdStr = openAsNewTab
+        ? '${queueIdPrefix}_${widget.artist.name}_${DateTime.now().millisecondsSinceEpoch}'
+        : '${queueIdPrefix}_${widget.artist.name}';
+
+    final error = await ref.read(playbackControllerProvider.notifier).playSongs(
+          queueIdStr: queueIdStr,
+          songs: songs,
+          startIndex: startIndex,
+          source: ArtistQueueSource(
+            artistId: ArtistId(widget.artist.name),
+            artistName: widget.artist.name,
+          ),
+          openAsNewTab: openAsNewTab,
+        );
+
+    if (!mounted) {
+      return;
+    }
+
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    } else if (openAsNewTab) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Opened in new tab')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final songsAsync = ref.watch(multiArtistSongsProvider(widget.artist.name));
     final theme = Theme.of(context);
-    final cacheHeaderSize =
-        (600 * MediaQuery.devicePixelRatioOf(context)).round();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final headerLogicalWidth =
+        MediaQuery.sizeOf(context).width.clamp(240.0, 480.0);
+    final cacheHeaderSize = (headerLogicalWidth * dpr).round();
 
     return Scaffold(
       body: songsAsync.when(
@@ -245,9 +331,9 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
 
           for (final song in songs) {
             final artists = splitArtists(song.trackArtistId.value);
-            final isTargetArtist = artists
-                .any((name) => normalizeArtist(name) == normalizedTarget);
-            if (artists.length == 1 || isTargetArtist) {
+            final isMainArtist = artists.length <= 1 ||
+                normalizeArtist(artists.first) == normalizedTarget;
+            if (isMainArtist) {
               mainSongs.add(song);
             } else {
               collabSongs.add(song);
@@ -276,8 +362,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                     ),
                   ),
                   flexibleSpace: FlexibleSpaceBar(
-                    titlePadding:
-                        const EdgeInsets.only(left: 64, right: 16, bottom: 16),
+                    titlePadding: const EdgeInsets.only(
+                      left: 64,
+                      right: 16,
+                      bottom: 16,
+                    ),
                     title: Text(
                       widget.artist.name,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -301,16 +390,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                             File(widget.artist.coverArtPath!),
                             fit: BoxFit.cover,
                             cacheWidth: cacheHeaderSize,
+                            errorBuilder: (_, __, ___) =>
+                                _ArtistHeaderFallback(theme: theme),
                           )
                         else
-                          Container(
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: Icon(
-                              PhosphorIconsRegular.user,
-                              size: 100,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
+                          _ArtistHeaderFallback(theme: theme),
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -337,7 +421,9 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${widget.artist.songCount} songs • ${widget.artist.albumCount} albums • ${widget.artist.collaborationCount} collabs',
+                          '${widget.artist.songCount} songs • '
+                          '${widget.artist.albumCount} albums • '
+                          '${widget.artist.collaborationCount} collabs',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -347,46 +433,27 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                           children: [
                             Expanded(
                               child: FilledButton.icon(
-                                onPressed: () => ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .playSongs(
-                                        queueIdStr:
-                                            'artist_${widget.artist.name}',
-                                        songs: songs,
-                                        startIndex: 0,
-                                        source: ArtistQueueSource(
-                                            artistId:
-                                                ArtistId(widget.artist.name),
-                                            artistName: widget.artist.name)),
+                                onPressed: () => unawaited(
+                                  _playArtistSongs(
+                                    queueIdPrefix: 'artist',
+                                    songs: songs,
+                                    startIndex: 0,
+                                  ),
+                                ),
                                 icon: const Icon(PhosphorIconsFill.play),
                                 label: const Text('Play All'),
                               ),
                             ),
                             const SizedBox(width: 8),
                             IconButton.filledTonal(
-                              onPressed: () async {
-                                final error = await ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .playSongs(
-                                      queueIdStr:
-                                          'artist_${widget.artist.name}_${DateTime.now().millisecondsSinceEpoch}',
-                                      songs: songs,
-                                      startIndex: 0,
-                                      source: ArtistQueueSource(
-                                          artistId:
-                                              ArtistId(widget.artist.name),
-                                          artistName: widget.artist.name),
-                                      openAsNewTab: true,
-                                    );
-                                if (error != null && context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(error)));
-                                } else if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                          content: Text('Opened in new tab')));
-                                }
-                              },
+                              onPressed: () => unawaited(
+                                _playArtistSongs(
+                                  queueIdPrefix: 'artist',
+                                  songs: songs,
+                                  startIndex: 0,
+                                  openAsNewTab: true,
+                                ),
+                              ),
                               icon: const Icon(PhosphorIconsRegular.plusSquare),
                               tooltip: 'Play in new tab',
                             ),
@@ -398,53 +465,63 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                 ),
                 if (mainSongs.isNotEmpty) ...[
                   SliverToBoxAdapter(
-                      child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                          child: Text('As main artist',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.primary)))),
-                  SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                          (context, index) => _SongTile(
-                              song: mainSongs[index],
-                              onTap: () => ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .playSongs(
-                                      queueIdStr:
-                                          'artist_main_${widget.artist.name}',
-                                      songs: mainSongs,
-                                      startIndex: index,
-                                      source: ArtistQueueSource(
-                                          artistId:
-                                              ArtistId(widget.artist.name),
-                                          artistName: widget.artist.name))),
-                          childCount: mainSongs.length)),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Text(
+                        'As main artist',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverFixedExtentList(
+                    itemExtent: 72.0,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => _SongTile(
+                        song: mainSongs[index],
+                        onTap: () => unawaited(
+                          _playArtistSongs(
+                            queueIdPrefix: 'artist_main',
+                            songs: mainSongs,
+                            startIndex: index,
+                          ),
+                        ),
+                      ),
+                      childCount: mainSongs.length,
+                    ),
+                  ),
                 ],
                 if (collabSongs.isNotEmpty) ...[
                   SliverToBoxAdapter(
-                      child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                          child: Text('Collaborations',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.primary)))),
-                  SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                          (context, index) => _SongTile(
-                              song: collabSongs[index],
-                              onTap: () => ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .playSongs(
-                                      queueIdStr:
-                                          'artist_collab_${widget.artist.name}',
-                                      songs: collabSongs,
-                                      startIndex: index,
-                                      source: ArtistQueueSource(
-                                          artistId:
-                                              ArtistId(widget.artist.name),
-                                          artistName: widget.artist.name))),
-                          childCount: collabSongs.length)),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text(
+                        'Collaborations',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverFixedExtentList(
+                    itemExtent: 72.0,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => _SongTile(
+                        song: collabSongs[index],
+                        onTap: () => unawaited(
+                          _playArtistSongs(
+                            queueIdPrefix: 'artist_collab',
+                            songs: collabSongs,
+                            startIndex: index,
+                          ),
+                        ),
+                      ),
+                      childCount: collabSongs.length,
+                    ),
+                  ),
                 ],
                 const SliverToBoxAdapter(child: SizedBox(height: 32)),
               ],
@@ -458,8 +535,27 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
   }
 }
 
+class _ArtistHeaderFallback extends StatelessWidget {
+  const _ArtistHeaderFallback({required this.theme});
+
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Icon(
+        PhosphorIconsRegular.user,
+        size: 100,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
 class _SongTile extends StatelessWidget {
   const _SongTile({required this.song, required this.onTap});
+
   final Song song;
   final VoidCallback onTap;
 
@@ -467,30 +563,41 @@ class _SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cacheSongItemSize =
-        (96 * MediaQuery.devicePixelRatioOf(context)).round();
+        (48 * MediaQuery.devicePixelRatioOf(context)).round();
+
+    Widget fallback() {
+      return Container(
+        width: 48,
+        height: 48,
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: const Icon(PhosphorIconsRegular.musicNotes, size: 20),
+      );
+    }
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: song.coverArtPath != null
-            ? Image.file(File(song.coverArtPath!),
+            ? Image.file(
+                File(song.coverArtPath!),
                 width: 48,
                 height: 48,
                 fit: BoxFit.cover,
-                cacheWidth: cacheSongItemSize)
-            : Container(
-                width: 48,
-                height: 48,
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: const Icon(PhosphorIconsRegular.musicNotes, size: 20)),
+                cacheWidth: cacheSongItemSize,
+                errorBuilder: (_, __, ___) => fallback(),
+              )
+            : fallback(),
       ),
       title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(song.trackArtistId.value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      subtitle: Text(
+        song.trackArtistId.value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
       onTap: onTap,
     );
   }

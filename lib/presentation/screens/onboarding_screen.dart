@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,7 +23,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
-    _checkInitialPermissions();
+    unawaited(_checkInitialPermissions());
   }
 
   @override
@@ -33,52 +34,74 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _checkInitialPermissions() async {
     if (!Platform.isAndroid && !Platform.isIOS) {
-      setState(() => _hasPermissions = true);
+      if (mounted) {
+        setState(() => _hasPermissions = true);
+      }
       return;
     }
-    
+
     final audioStatus = await Permission.audio.status;
     final storageStatus = await Permission.storage.status;
-    
+
+    if (!mounted) {
+      return;
+    }
     if (audioStatus.isGranted || storageStatus.isGranted) {
       setState(() => _hasPermissions = true);
     }
   }
 
   void _nextPage() {
-    _pageController.nextPage(
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeInOut,
+    unawaited(
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      ),
     );
   }
 
   Future<void> _requestPermissions() async {
     if (Platform.isAndroid) {
-      // FIX: Request notification permission for Android 13+ foreground service
       await Permission.notification.request();
 
-      // Android 13+ uses Permission.audio, older versions use Permission.storage
       final audioStatus = await Permission.audio.request();
       if (audioStatus.isGranted) {
-        setState(() => _hasPermissions = true);
-        _nextPage();
+        if (mounted) {
+          setState(() => _hasPermissions = true);
+          _nextPage();
+        }
         return;
       }
-      
+
       final storageStatus = await Permission.storage.request();
       if (storageStatus.isGranted) {
-        setState(() => _hasPermissions = true);
-        _nextPage();
+        if (mounted) {
+          setState(() => _hasPermissions = true);
+          _nextPage();
+        }
         return;
       }
-      
+
       if (mounted) {
+        final permanentlyDenied = audioStatus.isPermanentlyDenied ||
+            storageStatus.isPermanentlyDenied;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Storage permission is required to find your music.')),
+          SnackBar(
+            content: const Text(
+              'Storage permission is required to find your music.',
+            ),
+            action: permanentlyDenied
+                ? SnackBarAction(
+                    label: 'Settings',
+                    onPressed: () {
+                      unawaited(openAppSettings());
+                    },
+                  )
+                : null,
+          ),
         );
       }
     } else {
-      // Desktop platforms don't need this specific runtime permission flow
       setState(() => _hasPermissions = true);
       _nextPage();
     }
@@ -95,13 +118,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             _WelcomePage(onNext: _nextPage),
             _PermissionsPage(
               hasPermissions: _hasPermissions,
-              onRequest: _requestPermissions,
+              onRequest: () => unawaited(_requestPermissions()),
               onNext: _nextPage,
             ),
             _PerformancePage(onNext: _nextPage),
             _ThemePage(
               onFinish: () {
-                ref.read(appPreferencesProvider.notifier).completeOnboarding();
+                unawaited(
+                  ref
+                      .read(appPreferencesProvider.notifier)
+                      .completeOnboarding(),
+                );
               },
             ),
           ],
@@ -124,17 +151,23 @@ class _WelcomePage extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Spacer(),
-          Icon(PhosphorIconsFill.speakerHifi, size: 100, color: theme.colorScheme.primary),
+          Icon(
+            PhosphorIconsFill.speakerHifi,
+            size: 100,
+            color: theme.colorScheme.primary,
+          ),
           const SizedBox(height: 32),
           Text(
             'Welcome to Nexo',
-            style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.displaySmall
+                ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
           Text(
             'Your local music oasis.\nOffline, fast, and tailored for your hardware.',
-            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.titleMedium
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
           const Spacer(),
@@ -171,16 +204,22 @@ class _PermissionsPage extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Spacer(),
-          Icon(PhosphorIconsRegular.folderLock, size: 80, color: theme.colorScheme.primary),
+          Icon(
+            PhosphorIconsRegular.folderLock,
+            size: 80,
+            color: theme.colorScheme.primary,
+          ),
           const SizedBox(height: 32),
           Text(
             'Library Access',
-            style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.headlineMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
           Text(
             'Nexo needs access to your storage to find and play your local music files. We never collect telemetry or modify your files.',
-            style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
           const Spacer(),
@@ -214,12 +253,14 @@ class _PerformancePage extends ConsumerWidget {
           const SizedBox(height: 32),
           Text(
             'Performance Profile',
-            style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.headlineMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Text(
             'Tailor Nexo to your device\'s capabilities.',
-            style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
           Expanded(
@@ -229,32 +270,53 @@ class _PerformancePage extends ConsumerWidget {
                   title: 'Vivo',
                   subtitle: 'Full animations, blur effects, high-res covers.',
                   icon: PhosphorIconsFill.sparkle,
-                  isSelected: prefs.performanceProfile == PerformanceProfile.vivo,
-                  onTap: () => ref.read(appPreferencesProvider.notifier).updateProfile(PerformanceProfile.vivo),
+                  isSelected:
+                      prefs.performanceProfile == PerformanceProfile.vivo,
+                  onTap: () => unawaited(
+                    ref
+                        .read(appPreferencesProvider.notifier)
+                        .updateProfile(PerformanceProfile.vivo),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _ProfileCard(
                   title: 'Balanced',
                   subtitle: 'Standard animations, medium covers. Recommended.',
                   icon: PhosphorIconsFill.scales,
-                  isSelected: prefs.performanceProfile == PerformanceProfile.balanced,
-                  onTap: () => ref.read(appPreferencesProvider.notifier).updateProfile(PerformanceProfile.balanced),
+                  isSelected:
+                      prefs.performanceProfile == PerformanceProfile.balanced,
+                  onTap: () => unawaited(
+                    ref
+                        .read(appPreferencesProvider.notifier)
+                        .updateProfile(PerformanceProfile.balanced),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _ProfileCard(
                   title: 'Eco',
-                  subtitle: 'No animations, low-res covers. Best for older hardware.',
+                  subtitle:
+                      'No animations, low-res covers. Best for older hardware.',
                   icon: PhosphorIconsFill.leaf,
-                  isSelected: prefs.performanceProfile == PerformanceProfile.eco,
-                  onTap: () => ref.read(appPreferencesProvider.notifier).updateProfile(PerformanceProfile.eco),
+                  isSelected:
+                      prefs.performanceProfile == PerformanceProfile.eco,
+                  onTap: () => unawaited(
+                    ref
+                        .read(appPreferencesProvider.notifier)
+                        .updateProfile(PerformanceProfile.eco),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _ProfileCard(
                   title: 'Custom',
                   subtitle: 'Tweak individual settings later.',
                   icon: PhosphorIconsFill.slidersHorizontal,
-                  isSelected: prefs.performanceProfile == PerformanceProfile.custom,
-                  onTap: () => ref.read(appPreferencesProvider.notifier).updateProfile(PerformanceProfile.custom),
+                  isSelected:
+                      prefs.performanceProfile == PerformanceProfile.custom,
+                  onTap: () => unawaited(
+                    ref
+                        .read(appPreferencesProvider.notifier)
+                        .updateProfile(PerformanceProfile.custom),
+                  ),
                 ),
               ],
             ),
@@ -292,7 +354,9 @@ class _ProfileCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       elevation: isSelected ? 2 : 0,
-      color: isSelected ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
+      color: isSelected
+          ? theme.colorScheme.primaryContainer
+          : theme.colorScheme.surfaceContainerHighest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
@@ -307,7 +371,13 @@ class _ProfileCard extends StatelessWidget {
           padding: const EdgeInsets.all(16.0),
           child: Row(
             children: [
-              Icon(icon, size: 32, color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant),
+              Icon(
+                icon,
+                size: 32,
+                color: isSelected
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -317,14 +387,18 @@ class _ProfileCard extends StatelessWidget {
                       title,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: isSelected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface,
+                        color: isSelected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: isSelected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurfaceVariant,
+                        color: isSelected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -355,20 +429,23 @@ class _ThemePage extends ConsumerWidget {
           const SizedBox(height: 32),
           Text(
             'Choose Theme',
-            style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.headlineMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Text(
             'How do you want Nexo to look?',
-            style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 32),
-          
           RadioGroup<AppThemeMode>(
-            groupValue: prefs.themeMode, 
+            groupValue: prefs.themeMode,
             onChanged: (val) {
               if (val != null) {
-                ref.read(appPreferencesProvider.notifier).updateTheme(val);
+                unawaited(
+                  ref.read(appPreferencesProvider.notifier).updateTheme(val),
+                );
               }
             },
             child: const Column(
@@ -392,7 +469,6 @@ class _ThemePage extends ConsumerWidget {
               ],
             ),
           ),
-          
           const Spacer(),
           SizedBox(
             width: double.infinity,

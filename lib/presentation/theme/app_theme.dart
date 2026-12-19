@@ -1,5 +1,20 @@
 import 'package:flutter/material.dart';
 
+class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _InstantPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
+  }
+}
+
 /// Defines the "Warm" visual identity of Nexo.
 /// Replaces the generic Material defaults with a terracotta/cream palette
 /// that feels human, cozy, and less clinical.
@@ -11,13 +26,15 @@ class AppTheme {
   static const Color _surfaceLight = Color(0xFFFDFBF7); // Creamy off-white
   static const Color _surfaceDark = Color(0xFF201511); // Espresso dark
 
-  // Smooth page transitions for a premium feel without heavy GPU cost
+  // Keep lightweight transitions on mobile and zero-cost instant transitions
+  // on desktop (Linux/Windows) to avoid full-screen alpha SaveLayer overhead on
+  // older GPUs.
   static const _pageTransitions = PageTransitionsTheme(
     builders: <TargetPlatform, PageTransitionsBuilder>{
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
       TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+      TargetPlatform.linux: _InstantPageTransitionsBuilder(),
+      TargetPlatform.windows: _InstantPageTransitionsBuilder(),
     },
   );
 

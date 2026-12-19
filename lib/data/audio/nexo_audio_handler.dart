@@ -153,12 +153,15 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   })  : _playerA = playerA,
         _playerB = playerB;
 
+  static const int _mediaQueueWindowRadius = 50;
+
   final NexoAudioPlayerPort _playerA;
   final NexoAudioPlayerPort _playerB;
 
   bool _isPlayerAActive = true;
   List<Song> _queue = [];
   int _currentIndex = 0;
+  int _mediaQueueWindowStart = 0;
   RepeatMode _repeatMode = RepeatMode.off;
   int? _currentLoadedSongId;
   double _currentSpeed = 1.0;
@@ -332,6 +335,11 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       processingState = AudioProcessingState.ready;
     }
 
+    final windowLength = queue.value.length;
+    final int? windowQueueIndex = windowLength == 0
+        ? null
+        : (_currentIndex - _mediaQueueWindowStart).clamp(0, windowLength - 1);
+
     playbackState.add(playbackState.value.copyWith(
       controls: [
         MediaControl.skipToPrevious,
@@ -347,7 +355,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       updatePosition: _activePlayer.position,
       bufferedPosition: _activePlayer.bufferedPosition,
       speed: _activePlayer.speed,
-      queueIndex: _currentIndex,
+      queueIndex: windowQueueIndex,
     ));
   }
 
@@ -464,7 +472,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
       await targetPlayer.setFilePath(song.filePath,
           initialPosition: startAt + startTrim);
-      if (startTrim > Duration.zero || endTrim > Duration.zero) {
+      if ((startTrim > Duration.zero || endTrim > Duration.zero) &&
+          effectiveEnd > startTrim) {
         await targetPlayer.setClip(start: startTrim, end: effectiveEnd);
       }
 
@@ -533,21 +542,50 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     return null;
   }
 
+  MediaItem _toMediaItem(Song song) {
+    return MediaItem(
+      id: song.id.value.toString(),
+      title: song.title,
+      artist: song.trackArtistId.value,
+      album: song.albumId?.value ?? 'Nexo Audio',
+      duration: song.duration,
+      artUri: _getArtUri(song.coverArtPath),
+    );
+  }
+
+  Future<void> _updateMediaSessionWindow() async {
+    if (_queue.isEmpty || _currentIndex < 0 || _currentIndex >= _queue.length) {
+      _mediaQueueWindowStart = 0;
+      await updateQueue(const []);
+      return;
+    }
+
+    final start = max(0, _currentIndex - _mediaQueueWindowRadius);
+    final end = min(_queue.length, _currentIndex + _mediaQueueWindowRadius + 1);
+    _mediaQueueWindowStart = start;
+
+    final windowItems = <MediaItem>[
+      for (var i = start; i < end; i++) _toMediaItem(_queue[i]),
+    ];
+    await updateQueue(windowItems);
+  }
+
+  Future<void> _refreshMediaSessionWindowIfNeeded() async {
+    if (_queue.isEmpty || _currentIndex < 0 || _currentIndex >= _queue.length) {
+      return;
+    }
+    final currentWindowLength = queue.value.length;
+    if (currentWindowLength == 0 ||
+        _currentIndex < _mediaQueueWindowStart ||
+        _currentIndex >= _mediaQueueWindowStart + currentWindowLength) {
+      await _updateMediaSessionWindow();
+    }
+  }
+
   Future<void> syncQueue(
       List<Song> songs, int currentIndex, RepeatMode repeatMode) async {
     _queue = songs;
     _repeatMode = repeatMode;
-
-    final items = _queue
-        .map((song) => MediaItem(
-              id: song.id.value.toString(),
-              title: song.title,
-              artist: song.trackArtistId.value,
-              album: song.albumId?.value ?? 'Nexo Audio',
-              duration: song.duration,
-              artUri: _getArtUri(song.coverArtPath),
-            ))
-        .toList();
 
     if (_queue.isEmpty || currentIndex < 0 || currentIndex >= _queue.length) {
       // ADR-001 §10.4: empty, negative, or out-of-range indices latch ended.
@@ -557,7 +595,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await _stopPlayerIfNeeded(_inactivePlayer);
       _currentLoadedSongId = null;
       _currentIndex = _queue.isEmpty ? 0 : _queue.length - 1;
-      await updateQueue(items);
+      await _updateMediaSessionWindow();
       mediaItem.add(null);
       playbackState.add(playbackState.value.copyWith(
         controls: [
@@ -567,7 +605,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         ],
         processingState: AudioProcessingState.idle,
         playing: false,
-        queueIndex: _currentIndex,
+        queueIndex: null,
       ));
       return;
     }
@@ -578,8 +616,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final isSameSong = _currentLoadedSongId == newCurrentSong.id.value;
     _currentIndex = currentIndex;
 
-    await updateQueue(items);
-    mediaItem.add(items[_currentIndex]);
+    await _updateMediaSessionWindow();
+    mediaItem.add(_toMediaItem(newCurrentSong));
 
     if (!isSameSong) {
       playbackState.add(playbackState.value.copyWith(
@@ -595,7 +633,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         playbackState.add(playbackState.value.copyWith(
           processingState: AudioProcessingState.idle,
           playing: false,
-          queueIndex: _currentIndex,
+          queueIndex: (_currentIndex - _mediaQueueWindowStart)
+              .clamp(0, max(0, queue.value.length - 1)),
         ));
         rethrow;
       }
@@ -615,15 +654,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _abortCrossfade();
     _queue = [song];
     _currentIndex = 0;
+    _mediaQueueWindowStart = 0;
 
-    final item = MediaItem(
-      id: song.id.value.toString(),
-      title: song.title,
-      artist: song.trackArtistId.value,
-      album: song.albumId?.value ?? 'Nexo Audio',
-      duration: song.duration,
-      artUri: _getArtUri(song.coverArtPath),
-    );
+    final item = _toMediaItem(song);
     await updateQueue([item]);
     mediaItem.add(item);
 
@@ -640,7 +673,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       playbackState.add(playbackState.value.copyWith(
         processingState: AudioProcessingState.idle,
         playing: false,
-        queueIndex: _currentIndex,
+        queueIndex: 0,
       ));
       rethrow;
     }
@@ -762,11 +795,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final double smooth = t * t * (3 - 2 * t);
       final double angle = smooth * (pi / 2);
 
-      final double volA = cos(angle) * (_isPlayerAActive ? _gainA : _gainB);
-      final double volB = sin(angle) * (_isPlayerAActive ? _gainB : _gainA);
+      final double volActive =
+          cos(angle) * (_isPlayerAActive ? _gainA : _gainB);
+      final double volIncoming =
+          sin(angle) * (_isPlayerAActive ? _gainB : _gainA);
 
-      _fire(_activePlayer.setVolume(volA));
-      _fire(_inactivePlayer.setVolume(volB));
+      _fire(_activePlayer.setVolume(volActive));
+      _fire(_inactivePlayer.setVolume(volIncoming));
     });
   }
 
@@ -795,19 +830,20 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
 
-    _fire(_stopPlayerIfNeeded(_activePlayer));
-    _fire(_inactivePlayer.setVolume(_isPlayerAActive ? _gainB : _gainA));
-
+    final outgoingPlayer = _activePlayer;
     _currentIndex = nextIndex;
     _isPlayerAActive = !_isPlayerAActive;
     _switchActivePlayer();
 
-    _currentLoadedSongId = _queue[_currentIndex].id.value;
-    if (_currentIndex >= 0 && _currentIndex < queue.value.length) {
-      mediaItem.add(queue.value[_currentIndex]);
-    }
+    _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
+    _fire(_stopPlayerIfNeeded(outgoingPlayer));
+
+    final currentSong = _queue[_currentIndex];
+    _currentLoadedSongId = currentSong.id.value;
+    mediaItem.add(_toMediaItem(currentSong));
     onQueueAdvanced?.call(_currentIndex);
 
+    _fire(_refreshMediaSessionWindowIfNeeded());
     final nextNextIndex = _getNextIndex();
     _fire(_preloadInactiveSlot(nextNextIndex));
   }
@@ -843,7 +879,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
 
     final targetSong = _queue[nextIndex];
+    final outgoingPlayer = _activePlayer;
     final incomingPlayer = _inactivePlayer;
+
     if (incomingPlayer.processingState == ja.ProcessingState.idle) {
       try {
         await _loadSongIntoPlayer(incomingPlayer, targetSong);
@@ -854,14 +892,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           error: e,
           stackTrace: st,
         );
-        await _stopPlayerIfNeeded(_activePlayer);
+        await _stopPlayerIfNeeded(outgoingPlayer);
         await _stopPlayerIfNeeded(incomingPlayer);
         _currentIndex = nextIndex;
         _currentLoadedSongId = null;
-        if (_currentIndex >= 0 && _currentIndex < queue.value.length) {
-          mediaItem.add(queue.value[_currentIndex]);
-        }
+        mediaItem.add(_toMediaItem(targetSong));
         onQueueAdvanced?.call(_currentIndex);
+        _fire(_refreshMediaSessionWindowIfNeeded());
         _emitError(_classifyPlaybackError(
           e,
           song: targetSong,
@@ -879,11 +916,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
     _fire(_activePlayer.play());
 
-    if (_currentIndex < _queue.length && _currentIndex < queue.value.length) {
-      mediaItem.add(queue.value[_currentIndex]);
-    }
+    await _stopPlayerIfNeeded(outgoingPlayer);
+
+    mediaItem.add(_toMediaItem(targetSong));
     onQueueAdvanced?.call(_currentIndex);
 
+    _fire(_refreshMediaSessionWindowIfNeeded());
     final nextNextIndex = _getNextIndex();
     _fire(_preloadInactiveSlot(nextNextIndex));
   }
@@ -907,7 +945,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         if (!_sleepTimerController.isClosed) {
           _sleepTimerController.add(null);
         }
-        pause();
+        _fire(pause());
       } else if (!_sleepTimerController.isClosed) {
         _sleepTimerController.add(remaining);
       }
@@ -964,6 +1002,37 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
     _isSkipping = true;
     try {
+      final nextIndex = _getNextIndex();
+      final wasCrossfading = _isTransitioning || _frozenProgress > 0.0;
+      if (wasCrossfading &&
+          nextIndex != null &&
+          _inactivePlayer.processingState != ja.ProcessingState.idle) {
+        _crossfadeTimer?.cancel();
+        _crossfadeTimer = null;
+        _isTransitioning = false;
+        _frozenProgress = 0.0;
+        _crossfadeProgress = 0.0;
+
+        final outgoingPlayer = _activePlayer;
+        _currentIndex = nextIndex;
+        _isPlayerAActive = !_isPlayerAActive;
+        _switchActivePlayer();
+
+        final targetSong = _queue[_currentIndex];
+        _currentLoadedSongId = targetSong.id.value;
+        await _activePlayer.seek(Duration.zero);
+        await _activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB);
+        await _activePlayer.play();
+        await _stopPlayerIfNeeded(outgoingPlayer);
+
+        mediaItem.add(_toMediaItem(targetSong));
+        onQueueAdvanced?.call(_currentIndex);
+
+        _fire(_refreshMediaSessionWindowIfNeeded());
+        _fire(_preloadInactiveSlot(_getNextIndex()));
+        return;
+      }
+
       await _abortCrossfade();
       await _instantSkip();
     } finally {
@@ -987,8 +1056,11 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final prevIndex = _getPreviousIndex();
       if (prevIndex != null && prevIndex != _currentIndex) {
         final targetSong = _queue[prevIndex];
+        final outgoingPlayer = _activePlayer;
+        final incomingPlayer = _inactivePlayer;
+
         try {
-          await _loadSongIntoPlayer(_inactivePlayer, targetSong);
+          await _loadSongIntoPlayer(incomingPlayer, targetSong);
         } catch (e, st) {
           developer.log(
             'Load failed in advanceToPrevious for "${targetSong.title}": $e',
@@ -996,14 +1068,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
             error: e,
             stackTrace: st,
           );
-          await _stopPlayerIfNeeded(_activePlayer);
-          await _stopPlayerIfNeeded(_inactivePlayer);
+          await _stopPlayerIfNeeded(outgoingPlayer);
+          await _stopPlayerIfNeeded(incomingPlayer);
           _currentIndex = prevIndex;
           _currentLoadedSongId = null;
-          if (_currentIndex >= 0 && _currentIndex < queue.value.length) {
-            mediaItem.add(queue.value[_currentIndex]);
-          }
+          mediaItem.add(_toMediaItem(targetSong));
           onQueueAdvanced?.call(_currentIndex);
+          _fire(_refreshMediaSessionWindowIfNeeded());
           _emitError(_classifyPlaybackError(
             e,
             song: targetSong,
@@ -1011,17 +1082,20 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           ));
           return;
         }
+
         _currentIndex = prevIndex;
         _isPlayerAActive = !_isPlayerAActive;
         _switchActivePlayer();
         _currentLoadedSongId = targetSong.id.value;
         _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
         _fire(_activePlayer.play());
-        if (_currentIndex < queue.value.length) {
-          mediaItem.add(queue.value[_currentIndex]);
-        }
+
+        await _stopPlayerIfNeeded(outgoingPlayer);
+
+        mediaItem.add(_toMediaItem(targetSong));
         onQueueAdvanced?.call(_currentIndex);
 
+        _fire(_refreshMediaSessionWindowIfNeeded());
         final nextIndex = _getNextIndex();
         _fire(_preloadInactiveSlot(nextIndex));
       } else {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,7 +23,16 @@ class QueueScreen extends ConsumerWidget {
     }
 
     final theme = Theme.of(context);
-    final cacheSize = (150 * MediaQuery.devicePixelRatioOf(context)).round();
+    final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
+
+    Widget fallback() {
+      return Container(
+        width: 48,
+        height: 48,
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: const Icon(PhosphorIconsRegular.musicNotes),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -46,9 +56,11 @@ class QueueScreen extends ConsumerWidget {
             child: ReorderableListView.builder(
               itemCount: queue.songs.length,
               onReorderItem: (int oldIndex, int newIndex) {
-                ref
-                    .read(playbackControllerProvider.notifier)
-                    .reorderQueue(oldIndex, newIndex);
+                unawaited(
+                  ref
+                      .read(playbackControllerProvider.notifier)
+                      .reorderQueue(oldIndex, newIndex),
+                );
               },
               itemBuilder: (context, index) {
                 final song = queue.songs[index];
@@ -68,13 +80,9 @@ class QueueScreen extends ConsumerWidget {
                             height: 48,
                             fit: BoxFit.cover,
                             cacheWidth: cacheSize,
+                            errorBuilder: (_, __, ___) => fallback(),
                           )
-                        : Container(
-                            width: 48,
-                            height: 48,
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: const Icon(PhosphorIconsRegular.musicNotes),
-                          ),
+                        : fallback(),
                   ),
                   title: Text(
                     song.title,
@@ -93,13 +101,17 @@ class QueueScreen extends ConsumerWidget {
                   ),
                   trailing: ReorderableDragStartListener(
                     index: index,
-                    child: const Icon(PhosphorIconsRegular.dotsSixVertical,
-                        size: 28),
+                    child: const Icon(
+                      PhosphorIconsRegular.dotsSixVertical,
+                      size: 28,
+                    ),
                   ),
                   onTap: () {
-                    ref
-                        .read(playbackControllerProvider.notifier)
-                        .skipToIndex(index);
+                    unawaited(
+                      ref
+                          .read(playbackControllerProvider.notifier)
+                          .skipToIndex(index),
+                    );
                   },
                 );
               },

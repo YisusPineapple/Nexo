@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,9 +37,8 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
           return const Center(child: Text('No genres found.'));
         }
 
-        final crossAxisCount =
-            (MediaQuery.of(context).size.width / 180).floor().clamp(2, 8);
-        final screenWidth = MediaQuery.of(context).size.width;
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        final crossAxisCount = (screenWidth / 180).floor().clamp(2, 8);
         final availableWidth = screenWidth - 32 - ((crossAxisCount - 1) * 16);
         final itemWidth = availableWidth / crossAxisCount;
         final itemHeight = (itemWidth / 2.2) + 16;
@@ -62,9 +63,11 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
               final genre = genres[index];
               return SoftCard(
                 onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => GenreDetailScreen(genre: genre),
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => GenreDetailScreen(genre: genre),
+                      ),
                     ),
                   );
                 },
@@ -74,10 +77,9 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min, // FIX: Prevent overflow
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
-                      // FIX: Allow text to truncate safely
                       child: Text(
                         genre.name,
                         maxLines: 1,
@@ -123,21 +125,35 @@ class GenreDetailScreen extends ConsumerWidget {
       body: songsAsync.when(
         data: (songs) {
           return ListView.builder(
+            itemExtent: 72.0,
             itemCount: songs.length,
             itemBuilder: (context, index) {
               final song = songs[index];
               return ListTile(
-                title: Text(song.title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(song.trackArtistId.value,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () {
-                  ref.read(playbackControllerProvider.notifier).playSongs(
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  song.trackArtistId.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () async {
+                  final error = await ref
+                      .read(playbackControllerProvider.notifier)
+                      .playSongs(
                         queueIdStr: 'genre_${genre.name}',
                         songs: songs,
                         startIndex: index,
                         source: GenreQueueSource(genreName: genre.name),
                       );
+                  if (error != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(error)),
+                    );
+                  }
                 },
               );
             },

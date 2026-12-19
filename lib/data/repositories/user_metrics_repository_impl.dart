@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 
 import '../../core/error/failures.dart';
+import '../../core/utils/crash_logger.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/song.dart';
@@ -72,7 +73,9 @@ class UserMetricsRepositoryImpl implements UserMetricsRepository {
                 t.itemId.equals(itemId) & t.itemType.equals(itemType.name)))
           .getSingleOrNull();
 
-      if (row == null) return const Ok(null);
+      if (row == null) {
+        return const Ok(null);
+      }
       return Ok(row.interaction == 1
           ? InteractionType.like
           : InteractionType.dislike);
@@ -110,11 +113,11 @@ class UserMetricsRepositoryImpl implements UserMetricsRepository {
     try {
       final songIds = await _getSongIdsFromCustomQuery(
         '''
-        SELECT song_id, COUNT(*) as play_count
+        SELECT song_id, COUNT(*) as play_count, MAX(timestamp_utc_ms) as last_played
         FROM playback_history
         WHERE song_id IN (SELECT id FROM songs WHERE is_missing = 0)
         GROUP BY song_id
-        ORDER BY play_count DESC
+        ORDER BY play_count DESC, last_played DESC
         LIMIT ?;
         ''',
         [limit],
@@ -212,26 +215,38 @@ class UserMetricsRepositoryImpl implements UserMetricsRepository {
     return results.map((r) => r.data['song_id'] as int).toList();
   }
 
-  /// Fetches full [SongRow]s by a list of IDs and maps them to Domain [Song]s.
-  /// Skips any row that fails to map (e.g., corrupted data) instead of failing
-  /// the entire list.
+  /// Fetches full non-missing [SongRow]s by [ids] and preserves the caller's
+  /// exact ordering. Skips rows that no longer exist or fail to map.
   Future<Result<List<Song>, Failure>> _fetchSongsByIds(
-      Iterable<int> ids) async {
-    if (ids.isEmpty) return const Ok([]);
+    Iterable<int> ids,
+  ) async {
+    final orderedIds = ids.toList();
+    if (orderedIds.isEmpty) {
+      return const Ok([]);
+    }
 
-    final rows =
-        await (_db.select(_db.songs)..where((t) => t.id.isIn(ids))).get();
+    final rows = await (_db.select(_db.songs)
+          ..where((t) => t.id.isIn(orderedIds) & t.isMissing.equals(false)))
+        .get();
+
+    final rowById = <int, SongRow>{
+      for (final row in rows) row.id: row,
+    };
 
     final songs = <Song>[];
-    for (final row in rows) {
+    for (final id in orderedIds) {
+      final row = rowById[id];
+      if (row == null) {
+        continue;
+      }
       final result = _songMapper.toEntity(row);
       if (result.isOk) {
         songs.add(result.valueOrNull!);
       } else {
-        // Log the error but continue processing other songs
-        // (in a real app you might use a logger)
-        // ignore: avoid_print
-        print('Skipping invalid song row: $result');
+        CrashLogger.logEvent(
+          'user_metrics',
+          'Skipping invalid song row id=$id',
+        );
       }
     }
     return Ok(songs);
