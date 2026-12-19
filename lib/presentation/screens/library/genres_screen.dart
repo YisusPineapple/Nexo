@@ -10,6 +10,9 @@ import '../../providers/playback_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
 import '../../widgets/soft_card.dart';
 
+const double _genreCardHeight = 88.0;
+const double _genreGridSpacing = 16.0;
+
 class GenresScreen extends ConsumerStatefulWidget {
   const GenresScreen({super.key});
 
@@ -38,15 +41,12 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
         }
 
         final screenWidth = MediaQuery.sizeOf(context).width;
-        final crossAxisCount = (screenWidth / 180).floor().clamp(2, 8);
-        final availableWidth = screenWidth - 32 - ((crossAxisCount - 1) * 16);
-        final itemWidth = availableWidth / crossAxisCount;
-        final itemHeight = (itemWidth / 2.2) + 16;
+        final crossAxisCount = (screenWidth / 190).floor().clamp(2, 6);
 
         return AlphabeticalScrollView(
           controller: _scrollController,
           itemCount: genres.length,
-          itemExtent: itemHeight,
+          itemExtent: _genreCardHeight + _genreGridSpacing,
           crossAxisCount: crossAxisCount,
           labelBuilder: (index) => genres[index].name,
           child: GridView.builder(
@@ -54,13 +54,15 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
             padding: const EdgeInsets.all(16),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              childAspectRatio: 2.2,
+              crossAxisSpacing: _genreGridSpacing,
+              mainAxisSpacing: _genreGridSpacing,
+              mainAxisExtent: _genreCardHeight,
             ),
             itemCount: genres.length,
             itemBuilder: (context, index) {
               final genre = genres[index];
+              final countLabel =
+                  genre.songCount == 1 ? '1 song' : '${genre.songCount} songs';
               return SoftCard(
                 onTap: () {
                   unawaited(
@@ -73,26 +75,26 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
                 },
                 color:
                     theme.colorScheme.primaryContainer.withValues(alpha: 0.8),
-                padding: const EdgeInsets.all(16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        genre.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    Text(
+                      genre.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${genre.songCount} songs',
+                      countLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onPrimaryContainer
                             .withValues(alpha: 0.8),

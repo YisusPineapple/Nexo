@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../core/error/failures.dart';
 import '../../core/utils/result.dart';
 import '../entities/playlist.dart';
+import '../entities/song.dart';
 import '../repositories/playlist_repository.dart';
 import '../repositories/song_repository.dart';
 import '../value_objects/playlist_id.dart';
@@ -107,12 +108,12 @@ final class ExportPlaylistUseCase
     }
 
     final songsResult = await _repository.getPlaylistSongs(params.id);
-    final songs = switch (songsResult) {
-      Err(error: final e) => <Object>[e],
-      Ok(value: final v) => v,
-    };
-    if (songsResult is Err) {
-      return Err((songsResult as Err).error);
+    final List<Song> songs;
+    switch (songsResult) {
+      case Err(error: final e):
+        return Err(e);
+      case Ok(value: final v):
+        songs = v;
     }
 
     try {
@@ -121,8 +122,7 @@ final class ExportPlaylistUseCase
       final buffer = StringBuffer();
       buffer.writeln('#EXTM3U');
 
-      final songList = songsResult.valueOrNull!;
-      for (final song in songList) {
+      for (final song in songs) {
         buffer.writeln(
           '#EXTINF:${song.duration.inSeconds},${song.trackArtistId.value} - ${song.title}',
         );
@@ -131,10 +131,6 @@ final class ExportPlaylistUseCase
           from: params.exportDirectory,
         );
         buffer.writeln(relativePath);
-      }
-
-      if (songs.isEmpty) {
-        // Explicit keep so analyzer sees no dead code
       }
 
       await file.writeAsString(buffer.toString());
@@ -162,7 +158,7 @@ final class ImportPlaylistUseCase implements UseCase<void, String> {
       final m3uDir = p.dirname(m3uFilePath);
 
       final allSongsResult = await _songRepo.getAllSongs();
-      final List<dynamic> allSongs;
+      final List<Song> allSongs;
       switch (allSongsResult) {
         case Err(error: final e):
           return Err(e);
@@ -171,8 +167,7 @@ final class ImportPlaylistUseCase implements UseCase<void, String> {
       }
 
       final pathMap = <String, SongId>{
-        for (final s in allSongs)
-          p.normalize(s.filePath as String): s.id as SongId,
+        for (final s in allSongs) p.normalize(s.filePath): s.id,
       };
 
       final matchedSongIds = <SongId>[];

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
@@ -55,13 +56,14 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell>
     with SingleTickerProviderStateMixin {
   late final AnimationController _playerAnim;
+  double _lastDragDeltaY = 0.0;
 
   @override
   void initState() {
     super.initState();
     _playerAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 280),
     );
   }
 
@@ -85,19 +87,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (height <= 0.0) {
       return;
     }
+    _lastDragDeltaY = dy;
     _playerAnim.value += -dy / height;
   }
 
   void _handleDragEnd(DragEndDetails details) {
+    final lastDelta = _lastDragDeltaY;
+    _lastDragDeltaY = 0.0;
+
     if (_playerAnim.isDismissed || _playerAnim.isCompleted) {
       return;
     }
 
     final velocity = details.primaryVelocity ?? 0.0;
-    if (velocity < -300.0) {
+    if (velocity < -180.0) {
       unawaited(_playerAnim.forward());
-    } else if (velocity > 300.0) {
+    } else if (velocity > 180.0) {
       unawaited(_playerAnim.reverse());
+    } else if (lastDelta > 0.0 && _playerAnim.value < 0.85) {
+      unawaited(_playerAnim.reverse());
+    } else if (lastDelta < 0.0 && _playerAnim.value > 0.15) {
+      unawaited(_playerAnim.forward());
     } else if (_playerAnim.value > 0.5) {
       unawaited(_playerAnim.forward());
     } else {
@@ -254,12 +264,24 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       unawaited(_playerAnim.reverse());
                     }
                   },
-                  child: Transform.translate(
-                    offset: Offset(
-                      0,
-                      constraints.maxHeight * (1 - _playerAnim.value),
+                  child: CallbackShortcuts(
+                    bindings: <ShortcutActivator, VoidCallback>{
+                      const SingleActivator(LogicalKeyboardKey.escape): () {
+                        if (!_playerAnim.isDismissed) {
+                          unawaited(_playerAnim.reverse());
+                        }
+                      },
+                    },
+                    child: Focus(
+                      autofocus: true,
+                      child: Transform.translate(
+                        offset: Offset(
+                          0,
+                          constraints.maxHeight * (1 - _playerAnim.value),
+                        ),
+                        child: nowPlayingChild,
+                      ),
                     ),
-                    child: nowPlayingChild,
                   ),
                 );
               },

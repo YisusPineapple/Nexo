@@ -113,9 +113,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          leading: IconButton(
-            icon: const Icon(PhosphorIconsRegular.caretDown),
-            onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+          leading: Padding(
+            padding: const EdgeInsets.all(6.0),
+            child: IconButton.filledTonal(
+              icon: const Icon(PhosphorIconsRegular.caretDown, size: 20),
+              tooltip: 'Minimize (Esc)',
+              onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+            ),
           ),
         ),
         body: const Center(child: Text('No active playback')),
@@ -135,9 +139,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       child: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(PhosphorIconsRegular.caretDown),
-          onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+        leading: Padding(
+          padding: const EdgeInsets.all(6.0),
+          child: IconButton.filledTonal(
+            icon: const Icon(PhosphorIconsRegular.caretDown, size: 20),
+            tooltip: 'Minimize (Esc)',
+            onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+          ),
         ),
         title: Text(
           'Now Playing',
@@ -533,7 +541,13 @@ class _PlaybackProgress extends ConsumerStatefulWidget {
 }
 
 class _PlaybackProgressState extends ConsumerState<_PlaybackProgress> {
-  double? _dragValueMs;
+  final ValueNotifier<double?> _dragValueMs = ValueNotifier<double?>(null);
+
+  @override
+  void dispose() {
+    _dragValueMs.dispose();
+    super.dispose();
+  }
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
@@ -554,76 +568,82 @@ class _PlaybackProgressState extends ConsumerState<_PlaybackProgress> {
 
     final maxMs = effectiveDuration.inMilliseconds.toDouble();
     final canSeek = maxMs > 0.0;
-    final displayMs =
-        (_dragValueMs ?? position.inMilliseconds.toDouble()).clamp(0.0, maxMs);
-    final displayDuration = Duration(milliseconds: displayMs.round());
 
-    return Column(
-      children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 6,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
-            activeTrackColor: theme.colorScheme.primary,
-            inactiveTrackColor:
-                theme.colorScheme.primary.withValues(alpha: 0.2),
-            thumbColor: theme.colorScheme.primary,
-          ),
-          child: Slider(
-            value: displayMs,
-            max: canSeek ? maxMs : 1.0,
-            onChangeStart: canSeek
-                ? (value) {
-                    setState(() {
-                      _dragValueMs = value;
-                    });
-                  }
-                : null,
-            onChanged: canSeek
-                ? (value) {
-                    setState(() {
-                      _dragValueMs = value;
-                    });
-                  }
-                : null,
-            onChangeEnd: canSeek
-                ? (value) {
-                    setState(() {
-                      _dragValueMs = null;
-                    });
-                    unawaited(
-                      ref.read(playbackControllerProvider.notifier).seekTo(
-                            Duration(milliseconds: value.round()),
-                          ),
-                    );
-                  }
-                : null,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return RepaintBoundary(
+      child: ValueListenableBuilder<double?>(
+        valueListenable: _dragValueMs,
+        builder: (context, dragMs, _) {
+          final displayMs =
+              (dragMs ?? position.inMilliseconds.toDouble()).clamp(0.0, maxMs);
+          final displayDuration = Duration(milliseconds: displayMs.round());
+
+          return Column(
             children: [
-              Text(
-                _formatDuration(displayDuration),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 6,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 8),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 16),
+                  activeTrackColor: theme.colorScheme.primary,
+                  inactiveTrackColor:
+                      theme.colorScheme.primary.withValues(alpha: 0.2),
+                  thumbColor: theme.colorScheme.primary,
+                ),
+                child: Slider(
+                  value: displayMs,
+                  max: canSeek ? maxMs : 1.0,
+                  onChangeStart: canSeek
+                      ? (value) {
+                          _dragValueMs.value = value;
+                        }
+                      : null,
+                  onChanged: canSeek
+                      ? (value) {
+                          _dragValueMs.value = value;
+                        }
+                      : null,
+                  onChangeEnd: canSeek
+                      ? (value) {
+                          _dragValueMs.value = null;
+                          unawaited(
+                            ref
+                                .read(playbackControllerProvider.notifier)
+                                .seekTo(
+                                  Duration(milliseconds: value.round()),
+                                ),
+                          );
+                        }
+                      : null,
                 ),
               ),
-              Text(
-                _formatDuration(effectiveDuration),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _formatDuration(displayDuration),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      _formatDuration(effectiveDuration),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-          ),
-        ),
-      ],
+          );
+        },
+      ),
     );
   }
 }
@@ -1072,7 +1092,7 @@ class _OffsetControls extends ConsumerWidget {
                 if (current > -5000) {
                   ref
                       .read(lyricOffsetProvider.notifier)
-                      .updateOffset((current - 100).clamp(-5000, 5000));
+                      .updateOffset((current - 1000).clamp(-5000, 5000));
                 }
               },
             ),

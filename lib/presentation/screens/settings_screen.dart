@@ -64,8 +64,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  double? _crossfadeDragSec;
-  double? _speedDragMultiplier;
   bool _isBackupRunning = false;
 
   Future<void> _triggerLibraryScan(
@@ -499,13 +497,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           final persistedCrossfadeSec = settings.crossfade.duration.inSeconds
               .toDouble()
               .clamp(0.0, maxCrossfadeSeconds);
-          final displayCrossfadeSec =
-              (_crossfadeDragSec ?? persistedCrossfadeSec)
-                  .clamp(0.0, maxCrossfadeSeconds);
-
           final persistedSpeed = settings.speed.multiplier.clamp(0.5, 2.0);
-          final displaySpeed =
-              (_speedDragMultiplier ?? persistedSpeed).clamp(0.5, 2.0);
 
           return ListView(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -551,9 +543,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .toList(),
                       onChanged: (mode) {
                         if (mode != null) {
-                          setState(() {
-                            _crossfadeDragSec = null;
-                          });
                           unawaited(
                             controller.updateCrossfade(
                               mode,
@@ -565,51 +554,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       },
                     ),
                   ),
-                  if (effectiveMode == CrossfadeMode.fixed) ...[
+                  if (effectiveMode == CrossfadeMode.fixed)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Crossfade Duration: ${displayCrossfadeSec.round()}s '
-                            '${isEco ? '(Eco Limit: 4s)' : ''}',
-                          ),
-                          Slider(
-                            value: displayCrossfadeSec,
-                            min: 0,
-                            max: maxCrossfadeSeconds,
-                            divisions: maxCrossfadeSeconds.toInt(),
-                            label: '${displayCrossfadeSec.round()}s',
-                            onChangeStart: (val) {
-                              setState(() {
-                                _crossfadeDragSec = val;
-                              });
-                            },
-                            onChanged: (val) {
-                              setState(() {
-                                _crossfadeDragSec = val;
-                              });
-                            },
-                            onChangeEnd: (val) async {
-                              final rounded = val.round();
-                              await controller.updateCrossfade(
-                                CrossfadeMode.fixed,
-                                Duration(seconds: rounded),
-                                isAutoDuration: false,
-                              );
-                              if (mounted) {
-                                setState(() {
-                                  _crossfadeDragSec = null;
-                                });
-                              }
-                            },
-                          ),
-                        ],
+                      child: _SmoothSliderControl(
+                        key: ValueKey(
+                            'crossfade_${maxCrossfadeSeconds.toInt()}'),
+                        value: persistedCrossfadeSec,
+                        min: 0.0,
+                        max: maxCrossfadeSeconds,
+                        labelBuilder: (val) =>
+                            'Crossfade Duration: ${val.round()}s'
+                            '${isEco ? ' (Eco Limit: 4s)' : ''}',
+                        snapValue: (val) => val.round().toDouble(),
+                        onCommit: (val) => controller.updateCrossfade(
+                          CrossfadeMode.fixed,
+                          Duration(seconds: val.round()),
+                          isAutoDuration: false,
+                        ),
                       ),
                     ),
-                  ],
-                  if (effectiveMode == CrossfadeMode.intelligent) ...[
+                  if (effectiveMode == CrossfadeMode.intelligent)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
                       child: Text(
@@ -624,42 +589,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ),
-                  ],
                   const _GroupDivider(),
-                  ListTile(
-                    leading: const Icon(PhosphorIconsRegular.gauge),
-                    title: const Text('Playback Speed'),
-                    subtitle: Text('${displaySpeed.toStringAsFixed(2)}x'),
+                  const ListTile(
+                    leading: Icon(PhosphorIconsRegular.gauge),
+                    title: Text('Playback Speed'),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
-                    child: Slider(
-                      value: displaySpeed,
+                    child: _SmoothSliderControl(
+                      key: const ValueKey('playback_speed_slider'),
+                      value: persistedSpeed,
                       min: 0.5,
                       max: 2.0,
-                      divisions: 15,
-                      label: '${displaySpeed.toStringAsFixed(2)}x',
-                      onChangeStart: (val) {
-                        setState(() {
-                          _speedDragMultiplier = val;
-                        });
-                      },
-                      onChanged: (val) {
-                        setState(() {
-                          _speedDragMultiplier = val;
-                        });
-                      },
-                      onChangeEnd: (val) async {
-                        await controller.updateSpeed(
-                          val,
-                          settings.speed.pitchCorrectionEnabled,
-                        );
-                        if (mounted) {
-                          setState(() {
-                            _speedDragMultiplier = null;
-                          });
-                        }
-                      },
+                      labelBuilder: (val) => '${val.toStringAsFixed(2)}x',
+                      snapValue: (val) => (val * 10).round() / 10.0,
+                      onCommit: (val) => controller.updateSpeed(
+                        val,
+                        settings.speed.pitchCorrectionEnabled,
+                      ),
                     ),
                   ),
                   SwitchListTile(
@@ -670,7 +617,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     value: settings.speed.pitchCorrectionEnabled,
                     onChanged: (val) => unawaited(
-                      controller.updateSpeed(displaySpeed, val),
+                      controller.updateSpeed(persistedSpeed, val),
                     ),
                   ),
                 ],
@@ -880,9 +827,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .toList(),
                       onChanged: (profile) {
                         if (profile != null) {
-                          setState(() {
-                            _crossfadeDragSec = null;
-                          });
                           unawaited(
                             ref
                                 .read(appPreferencesProvider.notifier)
@@ -1113,6 +1057,85 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+
+/// Isolated continuous slider widget backed by a [ValueNotifier] inside a
+/// [RepaintBoundary] so dragging tracks the pointer 1:1 without rebuilding the
+/// entire [SettingsScreen] list or triggering discrete M3 tooltip animations.
+class _SmoothSliderControl extends StatefulWidget {
+  const _SmoothSliderControl({
+    super.key,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.labelBuilder,
+    required this.onCommit,
+    this.snapValue,
+  });
+
+  final double value;
+  final double min;
+  final double max;
+  final String Function(double value) labelBuilder;
+  final Future<void> Function(double value) onCommit;
+  final double Function(double value)? snapValue;
+
+  @override
+  State<_SmoothSliderControl> createState() => _SmoothSliderControlState();
+}
+
+class _SmoothSliderControlState extends State<_SmoothSliderControl> {
+  final ValueNotifier<double?> _dragValue = ValueNotifier<double?>(null);
+
+  @override
+  void dispose() {
+    _dragValue.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ValueListenableBuilder<double?>(
+        valueListenable: _dragValue,
+        builder: (context, dragVal, _) {
+          final current =
+              (dragVal ?? widget.value).clamp(widget.min, widget.max);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.labelBuilder(current)),
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 16),
+                ),
+                child: Slider(
+                  value: current,
+                  min: widget.min,
+                  max: widget.max,
+                  onChangeStart: (val) {
+                    _dragValue.value = val;
+                  },
+                  onChanged: (val) {
+                    _dragValue.value = val;
+                  },
+                  onChangeEnd: (val) async {
+                    final snapped = widget.snapValue?.call(val) ?? val;
+                    _dragValue.value = snapped;
+                    await widget.onCommit(snapped);
+                    if (mounted) {
+                      _dragValue.value = null;
+                    }
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
