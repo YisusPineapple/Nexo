@@ -8,9 +8,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `2950c0f` (last verified commit with `flutter analyze` + `flutter test` recorded; move after verifying this commit).
+- **Code anchor:** `a889d8a` (last verified commit with `flutter analyze` + `flutter test` recorded; move after verifying this commit).
 - **Check the anchor before relying on it:**
-  `git diff --stat 2950c0f..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat a889d8a..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -20,10 +20,10 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on `2950c0f`).
-- **`flutter test`:** 397 passed, 1 skipped (verified on `2950c0f`). The
-  skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
-  `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (verified on `a889d8a`, `2026-12-20`).
+- **`flutter test`:** 399 passed, 1 skipped (verified on `a889d8a`,
+  `2026-12-20`). The skipped entry is the opt-in benchmark file
+  (`@Tags(['benchmark'])`, see `dart_test.yaml`).
 
 ## 2. Minimum reading
 
@@ -38,10 +38,8 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **Verify & commit crossfade-pause fix + `-0.1s` offset check:**
-   - Run `flutter analyze && flutter test` over the crossfade-pause fix (`nexo_audio_handler.dart` + `nexo_audio_handler_test.dart`) and confirm `Delay -0.1s` uses `- 100` in `now_playing_screen.dart`.
+1. **Count and surface failed files during scan** (`_workerIsolateEntry` in `song_repository_impl.dart`, log via `CrashLogger` without sensitive paths).
 2. **Next hygiene & platform steps (ordered):**
-   - Count and surface failed files during scan (`_workerIsolateEntry` in `song_repository_impl.dart`, log via `CrashLogger` without sensitive paths).
    - Measure `MALLOC_ARENA_MAX=2 ./nexo` `smaps_rollup` on Linux Pentium E5800 and evaluate **ADR-004** (realistic active-playback vs boot RAM ceilings on Android 2 GB / Pentium 4 GB).
    - Linux runner icon & `"Nexo"` window title (`linux/runner/my_application.cc`, `linux/CMakeLists.txt`).
    - CI release gates (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
@@ -68,6 +66,21 @@ Active queue, in order:
 
 ## 5. Backlog (not blocking)
 
+- **Crossfade pause: pending evidence and coverage.** The fix in `5a11e6b` /
+  `a889d8a` passes analyze and tests, but three items stay pending:
+  (a) the regression check that the second pause test fails with the
+  `_isCrossfadePaused` / `_frozenProgress` guards removed from
+  `_checkCrossfadeTrigger` (`AGENTS.md` §6) has not been run;
+  (b) no test pauses after at least one crossfade timer tick (so
+  `_frozenProgress > 0.0` is not exercised) and no test resumes with `play()`
+  after a mid-crossfade pause;
+  (c) no physical-device check of pausing and resuming during a crossfade
+  (`AGENTS.md` §10).
+- **Crossfade resume duration (unverified observation).** `play()` after a
+  mid-crossfade pause calls `_startCrossfade(_getActualCrossfadeDuration())`,
+  i.e. the full crossfade length, not the remaining time the original
+  crossfade was started with. Confirm on a device or with a test whether the
+  outgoing track can end before the fade completes.
 - **Linux window icon & lowercase `"nexo"` title.** Taskbar and Alt-Tab show
   generic icon and `"nexo"`; requires `linux/runner/my_application.cc` and
   `linux/CMakeLists.txt`.
@@ -98,13 +111,17 @@ Active queue, in order:
   allowing targeted tool diffs, verify `repomix` ignores `*.g.dart` / `pubspec.lock`,
   add `dart format` check in CI, and check `setup-java` v5 / Node 24 CI warnings.
 - **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
-  Carried over as non-blocking backlog items.
+  Carried over as non-blocking backlog items. The `flutter test` output on
+  `a889d8a` still prints the Drift "multiple `AppDatabase` instances" warning
+  in `song_repository_impl_test.dart`, `song_repository_selective_upsert_test.dart`
+  and `backup_repository_impl_test.dart`.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
 ## 6. Closed
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Crossfade pause re-trigger fix + lyrics `-0.1s` offset check | `5a11e6b`, `a889d8a` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 399 passed, 1 skipped on `a889d8a` with a clean tree. New tests in `nexo_audio_handler_test.dart`: pause during crossfade freezes both players even if `positionStream` emits mid-pause, and a position tick after pause does not re-trigger crossfade. `now_playing_screen.dart` `Delay -0.1s` uses `current - 100` (checked in code). Pending items listed in section 5. |
 | Android physical verification (interruption focus, preload dedup, image cache) | `2950c0f`..`f38b302` (`2026-12-20`) | TECNO KJ5 verified wired/BT headphone disconnect, call, alarm, and competing app audio focus pauses (`AGENTS.md` §3); `img_cache_mb` dropped from `24.7 MB` to `5.1–9.9 MB`; `[audio.preload]` fired once (`id=2259 format=aiff`). |
 | PC polish & CI Gradle cache | `f38b302` (CI #152) | Genres `mainAxisExtent: 88.0`, 1:1 `ValueNotifier` sliders (`Settings` & `NowPlaying`), `Esc` + short drag minimize, Gradle `modules-2` + `wrapper` cache green across Android/Linux/Windows. |
 | Audio latency, MediaSession window, UI/RAM fixes, playlists & licenses | `2950c0f` | Eliminated double load/sync in `PlaybackController`, added ±50 `MediaItem` window + outgoing stop in `NexoAudioHandler`, offloaded Android `MediaExtractor` + cached MIME set, rebuilt `MiniPlayer` (swipe L/R/down, no `X`), fixed *For You* order + test, fixed Collaborations & Search split-artist/StateError, fixed `cacheWidth` + `errorBuilder`, instant desktop transitions, backup `DialogRoute`/`PopScope`, `clearCoverArtCache` invalidation of `ForYou`/`imageCache`, GPLv3 About/Licenses, playlist import `Err` propagation + SQL compaction + tests, scanner `excludedPaths` normalization + tests, removed dead `lib/presentation/utils/artist_splitter.dart` (retained `lib/core/utils/artist_splitter.dart`) & `lib/domain/entities/excluded_folder.dart`. `flutter analyze` 0 issues; `flutter test` 397 passed, 1 skipped. |
