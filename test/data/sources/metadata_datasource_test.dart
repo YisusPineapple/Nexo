@@ -216,6 +216,20 @@ void main() {
       expect(meta.coverArtBytes, isNull);
     });
 
+    test('corrupt MP3 invokes onError callback with phase amr.readAllMetadata',
+        () async {
+      final errors = <(String phase, Object error)>[];
+      final instrumented = MetadataDatasource(
+        onError: (phase, error) => errors.add((phase, error)),
+      );
+
+      final meta = await instrumented.read(_fixture('07_corrupt.mp3'));
+
+      expect(meta.title, isNull);
+      expect(errors.length, 1);
+      expect(errors.single.$1, 'amr.readAllMetadata');
+    });
+
     test('format mp3 skips ReplayGain pass', () async {
       final meta = await datasource.read(
         _fixture('03_mp3_with_rg_tags.mp3'),
@@ -271,6 +285,27 @@ void main() {
         cacheDir.listSync().map((e) => p.basename(e.path)).toList(),
         ['blocked.jpg'],
       );
+    });
+
+    test('a failed write invokes onError callback with phase cacheCoverArt',
+        () async {
+      final cacheDir =
+          await Directory.systemTemp.createTemp('nexo_cache_cover_');
+      addTearDown(() => cacheDir.delete(recursive: true));
+      Directory(p.join(cacheDir.path, 'blocked.jpg')).createSync();
+      final errors = <(String phase, Object error)>[];
+
+      final path = await MetadataDatasource(
+        onError: (phase, error) => errors.add((phase, error)),
+      ).cacheCoverArt(
+        coverBytes: Uint8List.fromList([1, 2, 3]),
+        cacheDirectory: cacheDir.path,
+        coverId: 'blocked',
+      );
+
+      expect(path, isNull);
+      expect(errors.length, 1);
+      expect(errors.single.$1, 'cacheCoverArt');
     });
   });
 }

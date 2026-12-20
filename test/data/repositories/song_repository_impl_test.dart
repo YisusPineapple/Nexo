@@ -84,6 +84,7 @@ String _sectionKeyFor(String title) {
 }
 
 const _t9FixtureMp3 = 'test/fixtures/t9_amr/02_mp3_no_rg.mp3';
+const _t9CorruptMp3 = 'test/fixtures/t9_amr/07_corrupt.mp3';
 
 Future<void> _waitFor(
   bool Function() predicate, {
@@ -835,6 +836,230 @@ void main() {
         expect(emissions.length, lessThan(10),
             reason: 'Batching must coalesce re-emissions on watchSongsWindow: '
                 'got ${emissions.length} emissions (unbatched would be ~200)');
+      } finally {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
+  });
+
+  group('scan failed file counting and safe logging', () {
+    test('counts and logs missing file failures without sensitive paths',
+        () async {
+      final tmpDir = await Directory.systemTemp.createTemp('nexo_scan_err_');
+      const missingName = 'secret_private_track_name.mp3';
+      final missingPath = p.join(tmpDir.path, missingName);
+      final loggedEvents = <(String category, String message)>[];
+
+      try {
+        await seedSong(
+          artist: 'Unknown Artist',
+          albumId: null,
+          title: 'missing',
+          path: missingPath,
+        );
+
+        final testRepo = SongRepositoryImpl(
+          db,
+          coverArtCacheDirectory: tmpDir.path,
+          libraryFolderRepository: FakeLibraryFolderRepository(),
+          scanLogEvent: (category, message) {
+            loggedEvents.add((category, message));
+          },
+        );
+
+        final result = await testRepo.refreshFallbackMetadata();
+        expect(result.isOk, isTrue);
+
+        final errorEvents =
+            loggedEvents.where((event) => event.$1 == 'scan_errors').toList();
+        expect(errorEvents.length, 1);
+
+        final message = errorEvents.single.$2;
+        expect(message, contains('pass=t9_recovery'));
+        expect(message, contains('failed_files=1'));
+        expect(message, contains('FileNotFound:mp3=1'));
+        expect(message, isNot(contains(missingPath)));
+        expect(message, isNot(contains(tmpDir.path)));
+        expect(message, isNot(contains(missingName)));
+      } finally {
+        if (await tmpDir.exists()) {
+          await tmpDir.delete(recursive: true);
+        }
+      }
+    });
+
+    test('keeps processing valid files when another file fails in the pass',
+        () async {
+      final fixture = File(_t9FixtureMp3);
+      expect(
+        fixture.existsSync(),
+        isTrue,
+        reason: 'Missing T9 fixture $_t9FixtureMp3. '
+            'Run tool/generate_t9_fixtures.sh.',
+      );
+
+      final tmpDir = await Directory.systemTemp.createTemp('nexo_scan_mix_');
+      const missingName = 'unreadable_or_missing_secret.mp3';
+      final missingPath = p.join(tmpDir.path, missingName);
+      final validPath = p.join(tmpDir.path, '02_mp3_no_rg.mp3');
+      final loggedEvents = <(String category, String message)>[];
+      final progress = <(int current, int total)>[];
+
+      try {
+        await fixture.copy(validPath);
+        await seedSong(
+          artist: 'Unknown Artist',
+          albumId: null,
+          title: 'missing',
+          path: missingPath,
+        );
+        await seedSong(
+          artist: 'Unknown Artist',
+          albumId: null,
+          title: '02_mp3_no_rg',
+          path: validPath,
+        );
+
+        final testRepo = SongRepositoryImpl(
+          db,
+          coverArtCacheDirectory: tmpDir.path,
+          libraryFolderRepository: FakeLibraryFolderRepository(),
+          scanLogEvent: (category, message) {
+            loggedEvents.add((category, message));
+          },
+        );
+
+        final result = await testRepo.refreshFallbackMetadata(
+          onProgress: (current, total) {
+            progress.add((current, total));
+          },
+        );
+        expect(result.isOk, isTrue);
+        expect(progress.last, (2, 2));
+
+        final validRow = await (db.select(db.songs)
+              ..where((t) => t.filePath.equals(validPath)))
+            .getSingle();
+        expect(validRow.trackArtistId, 'T9 Fixture Artist');
+
+        final errorEvents =
+            loggedEvents.where((event) => event.$1 == 'scan_errors').toList();
+        expect(errorEvents.length, 1);
+        expect(errorEvents.single.$2, contains('failed_files=1'));
+        expect(errorEvents.single.$2, contains('FileNotFound:mp3=1'));
+        expect(errorEvents.single.$2, isNot(contains(missingPath)));
+        expect(errorEvents.single.$2, isNot(contains(missingName)));
+      } finally {
+        if (await tmpDir.exists()) {
+          await tmpDir.delete(recursive: true);
+        }
+      }
+    });
+
+    test('does not count skipped unchanged files as failures', () async {
+      final rawTempDir =
+          await Directory.systemTemp.createTemp('nexo_scan_skip_');
+      final tempDir = Directory(rawTempDir.resolveSymbolicLinksSync());
+      final loggedEvents = <(String category, String message)>[];
+
+      try {
+        final file = File(p.join(tempDir.path, 'unchanged.mp3'));
+        await file.writeAsBytes(const [1, 2, 3, 4]);
+        final normalizedPath = p.normalize(file.resolveSymbolicLinksSync());
+        final stat = await file.stat();
+
+        await db.into(db.songs).insert(
+              SongsCompanion.insert(
+                title: 'Unchanged',
+                trackArtistId: 'Artist',
+                durationMs: 1000,
+                filePath: normalizedPath,
+                format: AudioFormat.mp3,
+                fileSizeBytes: stat.size,
+                fileModifiedUtcMs:
+                    Value(stat.modified.toUtc().millisecondsSinceEpoch),
+                genreNames: const [],
+                dateAddedUtcMs: 0,
+                sectionKey: const Value('U'),
+                hasNoCover: const Value(true),
+              ),
+            );
+
+        final testRepo = SongRepositoryImpl(
+          db,
+          coverArtCacheDirectory: tempDir.path,
+          libraryFolderRepository: FakeLibraryFolderRepository(),
+          scanLogEvent: (category, message) {
+            loggedEvents.add((category, message));
+          },
+        );
+
+        final result = await testRepo.indexDirectories([tempDir.path]);
+        expect(result.isOk, isTrue);
+        expect(
+          loggedEvents.where((event) => event.$1 == 'scan_errors'),
+          isEmpty,
+        );
+      } finally {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
+
+    test(
+        'counts and logs corrupt metadata failures without sensitive paths '
+        'while keeping fallback row', () async {
+      final corruptFixture = File(_t9CorruptMp3);
+      expect(
+        corruptFixture.existsSync(),
+        isTrue,
+        reason: 'Missing T9 fixture $_t9CorruptMp3. '
+            'Run tool/generate_t9_fixtures.sh.',
+      );
+
+      final rawTempDir =
+          await Directory.systemTemp.createTemp('nexo_scan_corrupt_');
+      final tempDir = Directory(rawTempDir.resolveSymbolicLinksSync());
+      const corruptName = 'private_corrupt_track.mp3';
+      final corruptPath = p.join(tempDir.path, corruptName);
+      final loggedEvents = <(String category, String message)>[];
+
+      try {
+        await corruptFixture.copy(corruptPath);
+        final normalizedCorruptPath =
+            p.normalize(File(corruptPath).resolveSymbolicLinksSync());
+
+        final testRepo = SongRepositoryImpl(
+          db,
+          coverArtCacheDirectory: tempDir.path,
+          libraryFolderRepository: FakeLibraryFolderRepository(),
+          scanLogEvent: (category, message) {
+            loggedEvents.add((category, message));
+          },
+        );
+
+        final result = await testRepo.indexDirectories([tempDir.path]);
+        expect(result.isOk, isTrue);
+
+        final row = await (db.select(db.songs)
+              ..where((t) => t.filePath.equals(normalizedCorruptPath)))
+            .getSingle();
+        expect(row.trackArtistId, 'Unknown Artist');
+
+        final errorEvents =
+            loggedEvents.where((event) => event.$1 == 'scan_errors').toList();
+        expect(errorEvents.length, 1);
+
+        final message = errorEvents.single.$2;
+        expect(message, contains('pass=scan'));
+        expect(message, contains('failed_files=1'));
+        expect(message, contains('MetadataParserException:mp3=1'));
+        expect(message, isNot(contains(corruptPath)));
+        expect(message, isNot(contains(tempDir.path)));
+        expect(message, isNot(contains(corruptName)));
       } finally {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);

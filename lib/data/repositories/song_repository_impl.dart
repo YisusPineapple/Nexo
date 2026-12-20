@@ -53,6 +53,14 @@ typedef ScanWorkerSpawner = Future<void> Function(
   SendPort sendPort,
 );
 
+/// Seam for capturing structured scan log events without mutating global
+/// `CrashLogger` state in tests.
+@visibleForTesting
+typedef ScanLogEventCallback = void Function(
+  String category,
+  String message,
+);
+
 typedef _PendingUpsert = ({Song song, bool updateCover});
 
 sealed class _IndexingMessage {
@@ -87,6 +95,16 @@ final class _IndexingProfile extends _IndexingMessage {
   final int cacheCoverArtCalls;
 }
 
+final class _IndexingFailureSummary extends _IndexingMessage {
+  const _IndexingFailureSummary({
+    required this.failedCount,
+    required this.errorBreakdown,
+  });
+
+  final int failedCount;
+  final Map<String, int> errorBreakdown;
+}
+
 final class _IndexingDone extends _IndexingMessage {
   const _IndexingDone();
 }
@@ -94,6 +112,30 @@ final class _IndexingDone extends _IndexingMessage {
 final class _IndexingFailed extends _IndexingMessage {
   const _IndexingFailed(this.message);
   final String message;
+}
+
+sealed class _BuildSongResult {
+  const _BuildSongResult();
+}
+
+final class _BuildSongSkipped extends _BuildSongResult {
+  const _BuildSongSkipped();
+}
+
+final class _BuildSongSucceeded extends _BuildSongResult {
+  const _BuildSongSucceeded({
+    required this.song,
+    required this.updateCover,
+  });
+
+  final Song song;
+  final bool updateCover;
+}
+
+final class _BuildSongFailed extends _BuildSongResult {
+  const _BuildSongFailed(this.errorKey);
+
+  final String errorKey;
 }
 
 class _WorkerTimingAccumulator {
@@ -121,6 +163,23 @@ class _WorkerTimingAccumulator {
       readAllMetadataCalls: readAllMetadataCalls,
       cacheCoverArtMicroseconds: cacheCoverArtMicroseconds,
       cacheCoverArtCalls: cacheCoverArtCalls,
+    );
+  }
+}
+
+class _WorkerFailureAccumulator {
+  int failedCount = 0;
+  final Map<String, int> errorBreakdown = <String, int>{};
+
+  void record(String errorKey) {
+    failedCount++;
+    errorBreakdown[errorKey] = (errorBreakdown[errorKey] ?? 0) + 1;
+  }
+
+  _IndexingFailureSummary snapshot() {
+    return _IndexingFailureSummary(
+      failedCount: failedCount,
+      errorBreakdown: Map<String, int>.from(errorBreakdown),
     );
   }
 }
@@ -185,10 +244,11 @@ class _ScanProfile {
     String pass, {
     required int wallMilliseconds,
     required int workers,
+    required ScanLogEventCallback logEvent,
   }) {
     for (final phase in phases) {
       final totals = _totals[phase]!;
-      CrashLogger.logEvent(
+      logEvent(
         'scan_profile',
         'pasada=$pass fase=$phase '
             'ms_acumulados=${(totals.microseconds / 1000).toStringAsFixed(3)} '
@@ -196,10 +256,38 @@ class _ScanProfile {
             'archivos_procesados=${totals.filesProcessed}',
       );
     }
-    CrashLogger.logEvent(
+    logEvent(
       'scan_profile',
       'pasada=$pass fase=total '
           'wall_ms=$wallMilliseconds workers=$workers',
+    );
+  }
+}
+
+class _ScanFailureTotals {
+  int failedCount = 0;
+  final Map<String, int> errorBreakdown = <String, int>{};
+
+  void add(_IndexingFailureSummary summary) {
+    failedCount += summary.failedCount;
+    summary.errorBreakdown.forEach((key, count) {
+      errorBreakdown[key] = (errorBreakdown[key] ?? 0) + count;
+    });
+  }
+
+  void log(
+    String pass, {
+    required ScanLogEventCallback logEvent,
+  }) {
+    if (failedCount == 0) {
+      return;
+    }
+    final sortedEntries = errorBreakdown.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final breakdown = sortedEntries.map((e) => '${e.key}=${e.value}').join(',');
+    logEvent(
+      'scan_errors',
+      'pass=$pass failed_files=$failedCount breakdown=$breakdown',
     );
   }
 }
@@ -214,6 +302,16 @@ class _WorkerArgs {
   final List<ScanWorkerFileInput> files;
   final String coverArtCacheDirectory;
   final SendPort sendPort;
+}
+
+String _describeSafeError(Object error, AudioFormat format) {
+  if (error is FileSystemException) {
+    final errorCode = error.osError?.errorCode;
+    if (errorCode != null) {
+      return '${error.runtimeType}(errno=$errorCode):${format.name}';
+    }
+  }
+  return '${error.runtimeType}:${format.name}';
 }
 
 String _computeSectionKey(String raw) {
@@ -242,14 +340,26 @@ String _computeSectionKey(String raw) {
 
 Future<void> _workerIsolateEntry(_WorkerArgs args) async {
   final workerTiming = _WorkerTimingAccumulator();
-  final metadataReader = MetadataDatasource(onTiming: workerTiming.record);
+  final workerFailures = _WorkerFailureAccumulator();
+  AudioFormat? activeFormat;
+  final metadataReader = MetadataDatasource(
+    onTiming: workerTiming.record,
+    onError: (phase, error) {
+      final currentFormat = activeFormat;
+      if (phase == 'amr.readAllMetadata' && currentFormat != null) {
+        workerFailures.record(_describeSafeError(error, currentFormat));
+      }
+    },
+  );
   late final _IndexingMessage completionMessage;
 
   try {
     for (final item in args.files) {
-      ({Song song, bool updateCover})? built;
+      Song? song;
+      bool updateCover = false;
+      activeFormat = item.format;
       try {
-        built = await _buildSong(
+        final result = await _buildSong(
           item.path,
           item.format,
           metadataReader: metadataReader,
@@ -258,27 +368,51 @@ Future<void> _workerIsolateEntry(_WorkerArgs args) async {
           existingFileModifiedUtcMs: item.existingFileModifiedUtcMs,
           needsCoverIfSameSize: item.needsCoverIfSameSize,
           skipUnchanged: item.skipUnchanged,
+          onNonFatalError: (error, format) {
+            workerFailures.record(_describeSafeError(error, format));
+          },
         );
-      } catch (_) {}
+        switch (result) {
+          case _BuildSongSkipped():
+            break;
+          case _BuildSongSucceeded(
+              song: final builtSong,
+              updateCover: final builtUpdateCover,
+            ):
+            song = builtSong;
+            updateCover = builtUpdateCover;
+          case _BuildSongFailed(:final errorKey):
+            workerFailures.record(errorKey);
+        }
+      } catch (e) {
+        workerFailures.record(_describeSafeError(e, item.format));
+      } finally {
+        activeFormat = null;
+      }
 
       args.sendPort.send(_IndexingProgress(
         0,
         0,
-        built?.song,
-        updateCover: built?.updateCover ?? false,
+        song,
+        updateCover: updateCover,
       ));
       await Future.delayed(const Duration(milliseconds: 10));
     }
     completionMessage = const _IndexingDone();
   } catch (e) {
-    completionMessage = _IndexingFailed(e.toString());
+    completionMessage = _IndexingFailed(
+      'Scan worker failed (${e.runtimeType}).',
+    );
   }
 
   args.sendPort.send(workerTiming.snapshot());
+  if (workerFailures.failedCount > 0) {
+    args.sendPort.send(workerFailures.snapshot());
+  }
   args.sendPort.send(completionMessage);
 }
 
-Future<({Song song, bool updateCover})?> _buildSong(
+Future<_BuildSongResult> _buildSong(
   String path,
   AudioFormat format, {
   required MetadataDatasource metadataReader,
@@ -287,9 +421,16 @@ Future<({Song song, bool updateCover})?> _buildSong(
   required int? existingFileModifiedUtcMs,
   required bool needsCoverIfSameSize,
   required bool skipUnchanged,
+  void Function(Object error, AudioFormat format)? onNonFatalError,
 }) async {
   final file = File(path);
   final stat = await file.stat();
+  if (stat.type == FileSystemEntityType.notFound) {
+    return _BuildSongFailed('FileNotFound:${format.name}');
+  }
+  if (stat.type != FileSystemEntityType.file) {
+    return _BuildSongFailed('NotAFile:${format.name}');
+  }
   final DateTime modifiedUtc = stat.modified.toUtc();
   final int fileModifiedUtcMs = modifiedUtc.millisecondsSinceEpoch;
 
@@ -300,7 +441,7 @@ Future<({Song song, bool updateCover})?> _buildSong(
       existingFileModifiedUtcMs == fileModifiedUtcMs;
 
   if (skipUnchanged && isUnchanged && !needsCoverIfSameSize) {
-    return null;
+    return const _BuildSongSkipped();
   }
 
   final bool extractCover = existingFileSizeBytes == null ||
@@ -371,10 +512,11 @@ Future<({Song song, bool updateCover})?> _buildSong(
       );
     }
   } catch (e) {
-    debugPrint('Metadata read failed for $path: $e');
+    onNonFatalError?.call(e, format);
+    debugPrint('Metadata read failed (${_describeSafeError(e, format)}).');
   }
 
-  final song = Song.create(
+  final songResult = Song.create(
     id: placeholderId,
     title: title,
     trackArtistId: ArtistId(artist),
@@ -404,12 +546,15 @@ Future<({Song song, bool updateCover})?> _buildSong(
     upc: upc,
     comment: comment,
     isExplicit: isExplicit,
-  ).valueOrNull;
+  );
 
-  if (song == null) {
-    return null;
-  }
-  return (song: song, updateCover: extractCover);
+  return switch (songResult) {
+    Ok(value: final song) =>
+      _BuildSongSucceeded(song: song, updateCover: extractCover),
+    Err(error: final failure) => _BuildSongFailed(
+        'SongValidation(${failure.runtimeType}):${format.name}',
+      ),
+  };
 }
 
 typedef _ArtistIsolateArgs = ({
@@ -549,16 +694,19 @@ class SongRepositoryImpl implements SongRepository {
     required LibraryFolderRepository libraryFolderRepository,
     SongMapper mapper = const SongMapper(),
     @visibleForTesting ScanWorkerSpawner? scanWorkerSpawner,
+    @visibleForTesting ScanLogEventCallback? scanLogEvent,
   })  : _coverArtCacheDirectory = coverArtCacheDirectory,
         _libraryFolderRepository = libraryFolderRepository,
         _mapper = mapper,
-        _scanWorkerSpawner = scanWorkerSpawner;
+        _scanWorkerSpawner = scanWorkerSpawner,
+        _scanLogEvent = scanLogEvent ?? CrashLogger.logEvent;
 
   final AppDatabase _db;
   final String _coverArtCacheDirectory;
   final LibraryFolderRepository _libraryFolderRepository;
   final SongMapper _mapper;
   final ScanWorkerSpawner? _scanWorkerSpawner;
+  final ScanLogEventCallback _scanLogEvent;
 
   PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
   bool _isScanning = false;
@@ -743,6 +891,7 @@ class SongRepositoryImpl implements SongRepository {
         'scan',
         wallMilliseconds: wallWatch.elapsedMilliseconds,
         workers: 0,
+        logEvent: _scanLogEvent,
       );
       return const Ok(null);
     }
@@ -851,6 +1000,7 @@ class SongRepositoryImpl implements SongRepository {
     final completer = Completer<Result<void, Failure>>();
     final batchSongs = <_PendingUpsert>[];
     final ports = <ReceivePort>[];
+    final failureTotals = _ScanFailureTotals();
     int activeWorkers = effectiveWorkerCount;
     int processedCount = 0;
     final totalCount = workerInputs.length;
@@ -923,7 +1073,9 @@ class SongRepositoryImpl implements SongRepository {
           pass,
           wallMilliseconds: passWallWatch.elapsedMilliseconds,
           workers: effectiveWorkerCount,
+          logEvent: _scanLogEvent,
         );
+        failureTotals.log(pass, logEvent: _scanLogEvent);
         completer.complete(result);
       }
     }
@@ -972,6 +1124,8 @@ class SongRepositoryImpl implements SongRepository {
           switch (rawMessage) {
             case final _IndexingProfile profileMessage:
               profile.addWorkerProfile(profileMessage);
+            case final _IndexingFailureSummary failureSummary:
+              failureTotals.add(failureSummary);
             case _IndexingProgress(:final song, :final updateCover):
               handleProgressSong(song, updateCover: updateCover);
             case final Song song:

@@ -92,6 +92,13 @@ typedef MetadataTimingCallback = void Function(
   int elapsedMicroseconds,
 );
 
+/// Reports an error caught during a metadata operation without aborting
+/// fallback handling.
+typedef MetadataErrorCallback = void Function(
+  String phase,
+  Object error,
+);
+
 /// Single source of truth for audio-file metadata on every platform.
 ///
 /// Uses `audio_metadata_reader`'s `readAllMetadata` in one single file read so
@@ -99,10 +106,17 @@ typedef MetadataTimingCallback = void Function(
 /// publisher, copyright, ISRC, UPC, comment, explicit, embedded lyrics),
 /// ReplayGain, and cover art are all parsed without opening the file twice.
 class MetadataDatasource {
-  const MetadataDatasource({this.onTiming});
+  const MetadataDatasource({
+    this.onTiming,
+    this.onError,
+  });
 
   /// Optional instrumentation callback, invoked after each measured phase.
   final MetadataTimingCallback? onTiming;
+
+  /// Optional error callback, invoked when a metadata read or cover cache
+  /// write fails and falls back cleanly.
+  final MetadataErrorCallback? onError;
 
   Future<ExtractedMetadata> read(
     File file, {
@@ -307,7 +321,8 @@ class MetadataDatasource {
 
       return ExtractedMetadata.empty();
     } catch (e) {
-      debugPrint('audio_metadata_reader read failed for ${file.path}: $e');
+      debugPrint('audio_metadata_reader read failed (${e.runtimeType}).');
+      onError?.call('amr.readAllMetadata', e);
       return ExtractedMetadata.empty();
     }
   }
@@ -352,7 +367,10 @@ class MetadataDatasource {
         await tempFile.rename(outPath);
         return outPath;
       } catch (e) {
-        debugPrint('Failed to write cover art for $coverId: $e');
+        debugPrint(
+          'Failed to write cover art for $coverId (${e.runtimeType}).',
+        );
+        onError?.call('cacheCoverArt', e);
         await _deleteIfExists(tempFile);
         return null;
       }
