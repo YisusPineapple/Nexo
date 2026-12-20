@@ -174,6 +174,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Timer? _crossfadeTimer;
   bool _isTransitioning = false;
   bool _isSkipping = false;
+  bool _isPausing = false;
+  bool _isCrossfadePaused = false;
 
   // ADR-001 §10.4: latches the end-of-queue episode.
   bool _isEnded = false;
@@ -640,7 +642,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       }
       _isPlayerAActive = true;
       _switchActivePlayer();
-    } else if (_isTransitioning || _frozenProgress > 0.0) {
+    } else if (_isTransitioning ||
+        _isCrossfadePaused ||
+        _frozenProgress > 0.0) {
       await _abortCrossfade();
     }
 
@@ -737,6 +741,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void _checkCrossfadeTrigger(Duration pos) {
     if (_isTransitioning ||
+        _isPausing ||
+        _isCrossfadePaused ||
         _frozenProgress > 0.0 ||
         _isEnded ||
         !_activePlayer.playing ||
@@ -770,13 +776,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
     _isTransitioning = true;
+    _isCrossfadePaused = false;
 
     final startTime = DateTime.now();
     final startProgress = _frozenProgress > 0.0 ? _frozenProgress : 0.0;
     _frozenProgress = 0.0;
 
-    _fire(_activePlayer.play());
-    _fire(_inactivePlayer.play());
+    if (!_activePlayer.playing) {
+      _fire(_activePlayer.play());
+    }
+    if (!_inactivePlayer.playing) {
+      _fire(_inactivePlayer.play());
+    }
 
     final tickRate = _performanceProfile == PerformanceProfile.eco
         ? const Duration(milliseconds: 50)
@@ -814,6 +825,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void _completeCrossfade() {
     _isTransitioning = false;
+    _isCrossfadePaused = false;
     _frozenProgress = 0.0;
     if (_crossfadeTimer != null) {
       _crossfadeTimer!.cancel();
@@ -857,12 +869,14 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// volume 0.0 in the background. When not transitioning, leave any ready
   /// preloaded [_inactivePlayer] untouched for gapless playback.
   Future<void> _abortCrossfade() async {
-    final wasCrossfading = _isTransitioning || _frozenProgress > 0.0;
+    final wasCrossfading =
+        _isTransitioning || _isCrossfadePaused || _frozenProgress > 0.0;
     if (_crossfadeTimer != null) {
       _crossfadeTimer!.cancel();
       _crossfadeTimer = null;
     }
     _isTransitioning = false;
+    _isCrossfadePaused = false;
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
     _fire(_playerA.setVolume(_isPlayerAActive ? _gainA : 0.0));
@@ -961,7 +975,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (_isEnded) {
       return;
     }
-    if (_frozenProgress > 0.0) {
+    if (_isCrossfadePaused || _frozenProgress > 0.0) {
+      _isCrossfadePaused = false;
       final crossfadeDur = _getActualCrossfadeDuration();
       _startCrossfade(crossfadeDur);
     } else {
@@ -971,25 +986,32 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> pause() async {
-    if (_isTransitioning) {
-      _frozenProgress = _crossfadeProgress;
-      if (_crossfadeTimer != null) {
-        _crossfadeTimer!.cancel();
-        _crossfadeTimer = null;
+    _isPausing = true;
+    try {
+      if (_isTransitioning) {
+        _isCrossfadePaused = true;
+        _frozenProgress = _crossfadeProgress;
+        if (_crossfadeTimer != null) {
+          _crossfadeTimer!.cancel();
+          _crossfadeTimer = null;
+        }
+        _isTransitioning = false;
+        await Future.wait([
+          _activePlayer.pause(),
+          _inactivePlayer.pause(),
+        ]);
+      } else {
+        await _activePlayer.pause();
       }
-      _isTransitioning = false;
-      await Future.wait([
-        _activePlayer.pause(),
-        _inactivePlayer.pause(),
-      ]);
-    } else {
-      await _activePlayer.pause();
+    } finally {
+      _isPausing = false;
     }
   }
 
   @override
   Future<void> seek(Duration position) async {
-    final wasCrossfading = _isTransitioning || _frozenProgress > 0.0;
+    final wasCrossfading =
+        _isTransitioning || _isCrossfadePaused || _frozenProgress > 0.0;
     await _abortCrossfade();
     await _activePlayer.seek(position);
     if (wasCrossfading) {
@@ -1009,13 +1031,15 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _isSkipping = true;
     try {
       final nextIndex = _getNextIndex();
-      final wasCrossfading = _isTransitioning || _frozenProgress > 0.0;
+      final wasCrossfading =
+          _isTransitioning || _isCrossfadePaused || _frozenProgress > 0.0;
       if (wasCrossfading &&
           nextIndex != null &&
           _inactivePlayer.processingState != ja.ProcessingState.idle) {
         _crossfadeTimer?.cancel();
         _crossfadeTimer = null;
         _isTransitioning = false;
+        _isCrossfadePaused = false;
         _frozenProgress = 0.0;
         _crossfadeProgress = 0.0;
 

@@ -8,7 +8,7 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `2950c0f` (last verified & pushed commit before PC polish fixes).
+- **Code anchor:** `2950c0f` (last verified commit with `flutter analyze` + `flutter test` recorded; move after verifying this commit).
 - **Check the anchor before relying on it:**
   `git diff --stat 2950c0f..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
@@ -38,23 +38,14 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **Full physical verification pass after `2950c0f` + PC polish commit:**
-   - **TECNO KJ5 (Android 13):** playback tap latency (double-load fix),
-     `pss_mb` during scroll/playback with real `cacheWidth` + `errorBuilder`,
-     `MiniPlayer` swipe left/right/down (no `X`), `Clear Cover Art Cache`
-     clearing *For You*, headphone disconnect / call interruption during
-     crossfade, and 30 s screencasts (N1, Fase 1b, T2).
-   - **Pentium E5800 (Linux):** Genres card layout, 1:1 smooth sliders
-     (Settings & Now Playing), `Minimize (Esc)` UX, instant desktop navigation,
-     and memory breakdown (`cat /proc/$(pidof nexo)/smaps_rollup` /
-     `pmap -x $(pidof nexo)` during playback).
-2. **Next backlog items after device pass:**
-   - Linux runner icon & `"Nexo"` window title (`linux/runner/my_application.cc`,
-     `linux/CMakeLists.txt`).
-   - `audio_session` unified interruption handling (`AGENTS.md §3`).
-   - Orphan / removed-folder reconciliation policy (`is_missing = 1` vs delete).
-   - `T5` (SQL pagination for `multiArtistSongsProvider` and
-     `genreSongsProvider`) and Desktop MPRIS/SMTC media controls.
+1. **Verify & commit crossfade-pause fix + `-0.1s` offset check:**
+   - Run `flutter analyze && flutter test` over the crossfade-pause fix (`nexo_audio_handler.dart` + `nexo_audio_handler_test.dart`) and confirm `Delay -0.1s` uses `- 100` in `now_playing_screen.dart`.
+2. **Next hygiene & platform steps (ordered):**
+   - Count and surface failed files during scan (`_workerIsolateEntry` in `song_repository_impl.dart`, log via `CrashLogger` without sensitive paths).
+   - Measure `MALLOC_ARENA_MAX=2 ./nexo` `smaps_rollup` on Linux Pentium E5800 and evaluate **ADR-004** (realistic active-playback vs boot RAM ceilings on Android 2 GB / Pentium 4 GB).
+   - Linux runner icon & `"Nexo"` window title (`linux/runner/my_application.cc`, `linux/CMakeLists.txt`).
+   - CI release gates (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
+   - `T5` (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
 
 ## 4. Gates and blockers
 
@@ -62,49 +53,51 @@ Active queue, in order:
   release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
   (`AGENTS.md` §7), bundle verbatim `LICENSE` + `OFL.txt` texts, verify
   `media_kit` native FFmpeg/mpv license flags, and verify the published release.
-- **Android 120 MB RAM ceiling (`AGENTS.md` §1):** measured on TECNO KJ5 prior
-  to `2950c0f`: boot `pss_mb = 89.2–93.6 MB` (within ceiling); active playback
-  and T2 scroll reached `160.8–248.8 MB` (`img_cache_mb = 24.7 MB` with 72
-  oversized thumbnails). Re-measure after `2950c0f` `cacheWidth` fixes.
-- **Desktop 250 MB RAM ceiling (`AGENTS.md` §1):** Pentium E5800 prior to
-  `2950c0f` booted at `132.1–139.0 MB` RSS (`5`-song test library); active
-  playback sat at `281.8–370.8 MB` (`img_cache_mb = 0.7 MB`) and spiked to
-  `410.5 MB` when browsing Albums/Artists/Now Playing. Requires `smaps_rollup`
-  / `pmap` profiling to isolate `libmpv` × 2 vs GL driver / Dart heap.
+- **Android 120 MB RAM ceiling (`AGENTS.md` §1):** measured on TECNO KJ5
+  (`2026-12-20`): boot `pss_mb = 92.9 MB` (within ceiling); `img_cache_mb`
+  dropped from `24.7 MB` to `5.1–9.9 MB` after `2950c0f`; active playback
+  `pss_mb = 156.7–178.5 MB` (rapid library browsing peak `280.7 MB`, settling
+  at `216–231 MB`). Requires **ADR-004** to decide boot vs active playback
+  targets.
+- **Desktop 250 MB RAM ceiling (`AGENTS.md` §1):** Pentium E5800 (`2026-12-19`)
+  booted at `136.3 MB` RSS; active playback plateaued at `465.2 MB` (`2.9 MB`
+  `img_cache`). `smaps_rollup` + `pmap -x` showed `Rss = 473 MB`,
+  `Pss_Anon = 301 MB` (15 glibc arenas + dual `libmpv` + Dart), and
+  `Pss_File = 114 MB` (including `libnvidia-*` + `nvidiactl` >54 MB). Needs
+  `MALLOC_ARENA_MAX=2` `smaps_rollup` measurement and **ADR-004**.
 
 ## 5. Backlog (not blocking)
 
 - **Linux window icon & lowercase `"nexo"` title.** Taskbar and Alt-Tab show
-  generic icon and `"nexo"`; requires inspecting `linux/runner/my_application.cc`
-  and `linux/CMakeLists.txt`.
+  generic icon and `"nexo"`; requires `linux/runner/my_application.cc` and
+  `linux/CMakeLists.txt`.
 - **Desktop media controls / notifications (MPRIS on Linux, SMTC on Windows).**
   `AudioService.init` only wraps Android/iOS; evaluate dependency per
   `AGENTS.md` §7.
-- **Unified `audio_session` handling (`AGENTS.md` §3).** Explicitly handle
-  `AUDIOFOCUS_LOSS`, `AUDIOFOCUS_LOSS_TRANSIENT`, and
-  `ACTION_AUDIO_BECOMING_NOISY` inside `NexoAudioHandler` and freeze
-  `_crossfadeTimer` on interruption.
 - **N1 / T2 / Fase 1b device screencasts.** Pending 30-second screencasts
   (`AGENTS.md` §6, §10).
 - **T7 platform format-decode audit.** Standalone AC4 containers and full
-  cross-platform matrix pending device pass (`CHIHIRO.mp4` verified on KJ5).
+  cross-platform matrix pending device pass (`CHIHIRO.mp4` and `id=2259 format=aiff`
+  verified on TECNO KJ5).
 - **T5.** SQL query + pagination for `multiArtistSongsProvider` and
   `genreSongsProvider` (detail screens already migrated to
   `SliverFixedExtentList` / `itemExtent: 72.0` in `2950c0f`).
-- **Regression test for `watchSongsByFolder` prefix boundary.** Add unit test
-  in `test/data/repositories/song_repository_impl_test.dart` for `/music/Pop`
-  vs `/music/Pop Rock/`.
+- **Configurable *For You* scrobble threshold** (Last.fm-style e.g. `50%` / `4 min`
+  vs full completion) + pluralization polish (`1 song` / `1 album` / `1 collab`).
+- **Genres / Artist UX polish.** `maxLines: 2` / `Tooltip` for long genres, hide
+  `AlphabeticalScrollView` rail on non-scrollable lists, side-by-side desktop
+  header for Artist/Album details, and custom About/UI redesign.
+- **Regression test for `watchSongsByFolder` prefix boundary** (`/music/Pop` vs
+  `/music/Pop Rock/`) in `test/data/repositories/song_repository_impl_test.dart`.
 - **Remove unused `share_plus` dependency** from `pubspec.yaml` + `pubspec.lock`.
-- **Bundle full verbatim license texts** (`LICENSE` GPLv3 and Outfit `OFL.txt`)
-  inside `assets/licenses/` or release archives.
+- **Bundle full verbatim license texts** (`LICENSE` GPLv3 and Outfit `OFL.txt`).
 - **Renamed, moved, deleted, and removed-folder songs.** Confirm policy
   (`is_missing = 1` + filtering vs transactional delete) and align docstrings
   in `song_id.dart` and `songs_table.dart`.
-- **Sync `ARCHITECTURE.md` §2.1, §2.3, §2.6.** Update stale notes on preload
-  isolation, `HandlePlaybackErrorUseCase` wiring, and `albumArtist` extraction.
-- **UI visual redesign + real Equalizer DSP.** Replace generic Material 3 look
-  and wire `EqualizerScreen` (currently marked `UI preview`) to real audio DSP.
-- **T6 / T8 / T9.1 / Engine refactor / CI maintenance / Drift test warnings.**
+- **Process / CLI hygiene:** amend `AGENTS.md` §5 & `CONVENTIONS.md` if
+  allowing targeted tool diffs, verify `repomix` ignores `*.g.dart` / `pubspec.lock`,
+  add `dart format` check in CI, and check `setup-java` v5 / Node 24 CI warnings.
+- **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
   Carried over as non-blocking backlog items.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
@@ -112,7 +105,9 @@ Active queue, in order:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
-| Audio latency, MediaSession window, UI/RAM fixes, playlists & licenses | `2950c0f` | Eliminated double load/sync in `PlaybackController`, added ±50 `MediaItem` window + outgoing stop in `NexoAudioHandler`, offloaded Android `MediaExtractor` + cached MIME set, rebuilt `MiniPlayer` (swipe L/R/down, no `X`), fixed *For You* order + test, fixed Collaborations & Search split-artist/StateError, fixed `cacheWidth` + `errorBuilder`, instant desktop transitions, backup `DialogRoute`/`PopScope`, `clearCoverArtCache` invalidation of `ForYou`/`imageCache`, GPLv3 About/Licenses, playlist import `Err` propagation + SQL compaction + tests, scanner `excludedPaths` normalization + tests, removed dead `artist_splitter.dart` & `excluded_folder.dart`. `flutter analyze` 0 issues; `flutter test` 397 passed, 1 skipped. |
+| Android physical verification (interruption focus, preload dedup, image cache) | `2950c0f`..`f38b302` (`2026-12-20`) | TECNO KJ5 verified wired/BT headphone disconnect, call, alarm, and competing app audio focus pauses (`AGENTS.md` §3); `img_cache_mb` dropped from `24.7 MB` to `5.1–9.9 MB`; `[audio.preload]` fired once (`id=2259 format=aiff`). |
+| PC polish & CI Gradle cache | `f38b302` (CI #152) | Genres `mainAxisExtent: 88.0`, 1:1 `ValueNotifier` sliders (`Settings` & `NowPlaying`), `Esc` + short drag minimize, Gradle `modules-2` + `wrapper` cache green across Android/Linux/Windows. |
+| Audio latency, MediaSession window, UI/RAM fixes, playlists & licenses | `2950c0f` | Eliminated double load/sync in `PlaybackController`, added ±50 `MediaItem` window + outgoing stop in `NexoAudioHandler`, offloaded Android `MediaExtractor` + cached MIME set, rebuilt `MiniPlayer` (swipe L/R/down, no `X`), fixed *For You* order + test, fixed Collaborations & Search split-artist/StateError, fixed `cacheWidth` + `errorBuilder`, instant desktop transitions, backup `DialogRoute`/`PopScope`, `clearCoverArtCache` invalidation of `ForYou`/`imageCache`, GPLv3 About/Licenses, playlist import `Err` propagation + SQL compaction + tests, scanner `excludedPaths` normalization + tests, removed dead `lib/presentation/utils/artist_splitter.dart` (retained `lib/core/utils/artist_splitter.dart`) & `lib/domain/entities/excluded_folder.dart`. `flutter analyze` 0 issues; `flutter test` 397 passed, 1 skipped. |
 | Smart Scan v2 + RAM caps + startup auto-scan removal | `0060d42`, `d908a3d`, `d7b6d9e` | Android boot `pss_mb = 89.2–93.6 MB`; isolated folder-add verified in `339 ms` (2 files). |
 | T7 (engine policy, Paso B, container codec gate) | `ae93832`, `d095e45`, `6a79570`, `9b4b008` | Verified on TECNO KJ5 (`[audio.capabilities] unsupported=[eac3, ac4]`, `[audio.preload]` isolation on `id=2516 format=aac`, SnackBar & auto-skip on `CHIHIRO.mp4`). |
 | ADR-002: engine failure policy | `a19a54a` | Ratified in `docs/decisions/ADR_002_engine_failure_policy.md`. |

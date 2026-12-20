@@ -1092,7 +1092,7 @@ class _OffsetControls extends ConsumerWidget {
                 if (current > -5000) {
                   ref
                       .read(lyricOffsetProvider.notifier)
-                      .updateOffset((current - 1000).clamp(-5000, 5000));
+                      .updateOffset((current - 100).clamp(-5000, 5000));
                 }
               },
             ),
