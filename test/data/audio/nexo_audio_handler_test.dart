@@ -39,6 +39,7 @@ final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
 
   final Set<String> failPaths = <String>{};
   Object Function(String path)? failureFactory;
+  Future<void> Function()? onBeforePause;
 
   final List<double> volumes = <double>[];
   int playCount = 0;
@@ -170,6 +171,9 @@ final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
   @override
   Future<void> pause() async {
     pauseCount++;
+    if (onBeforePause != null) {
+      await onBeforePause!();
+    }
     _playing = false;
     if (!_playingController.isClosed) {
       _playingController.add(false);
@@ -579,6 +583,65 @@ void main() {
       expect(playerB.volumes.last, 1.0);
       expect(playerA.loadedFilePath, '/music/3.mp3');
       expect(playerA.volumes.last, 0.0);
+    });
+
+    test(
+        'Pause during active crossfade freezes both players even if '
+        'positionStream emits mid-pause', () async {
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerA.playing, isTrue);
+      expect(playerB.playing, isTrue);
+
+      playerA.onBeforePause = () async {
+        playerA.emitPosition(const Duration(milliseconds: 19910));
+        await pumpEventQueue();
+      };
+
+      await handler.pause();
+      await pumpEventQueue();
+
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+      expect(playerA.playCount, 1);
+      expect(playerB.playCount, 1);
+    });
+
+    test(
+        'positionStream tick after pause during crossfade does not re-trigger '
+        'crossfade or resume either player', () async {
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19880));
+      await pumpEventQueue();
+      expect(playerB.playing, isTrue);
+
+      await handler.pause();
+      playerA.emitPosition(const Duration(milliseconds: 19930));
+      await pumpEventQueue();
+
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+      expect(playerA.playCount, 1);
+      expect(playerB.playCount, 1);
     });
 
     test(

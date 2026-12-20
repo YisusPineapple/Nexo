@@ -53,15 +53,22 @@ needs a code change.
   (`AGENTS.md` §3).
 - Crossfade runs on a periodic timer. Outgoing and incoming volumes follow a
   sine and cosine curve over a smoothstep progress. Pausing mid-transition
-  freezes the progress in `_frozenProgress`.
+  freezes the progress in `_frozenProgress`, and `_checkCrossfadeTrigger` guards
+  against `_frozenProgress > 0.0` or `!_activePlayer.playing` so late position
+  ticks cannot re-trigger playback while paused.
 - In auto modes, the crossfade length comes from the detected leading and
   trailing silence, between 2 and 8 seconds. It is capped at 30% of the shorter
   track, and at 4 seconds in the Eco profile.
 - Gain follows ReplayGain (track gain, then album gain) against a -14 dB target.
   The factor is clamped to 1.0, so playback is only ever attenuated.
 - Only true digital silence is trimmed. Quiet passages are left alone.
-- The next track is preloaded inside `syncQueue()` and after each transition. A
-  failed preload is not isolated today. See T7 in `STATUS.md`.
+- The next track is preloaded inside `syncQueue()` and after each transition.
+  Per ADR-002 Decision 1, failed preloads on `_inactivePlayer` are isolated in
+  `try/catch`, logged locally via `CrashLogger`, and leave the inactive slot
+  idle without aborting the active track.
+- To keep Android `MediaSession` IPC under Binder limits for large libraries,
+  `NexoAudioHandler` sends a sliding `±50`-item `MediaItem` window around
+  `_currentIndex` to `AudioService` while preserving the full `_queue` in Dart.
 
 ### 2.2 Reactivity and pagination
 
@@ -108,10 +115,12 @@ needs a code change.
   second event never reads a stale value (ADR-001 §10.3).
 - A failed save is logged without sensitive data, and it never blocks
   `stopEngine()` (ADR-001 §4).
-- Intended rule: a decode failure skips to the next track, and an engine error is
-  surfaced without retrying. `HandlePlaybackErrorUseCase` implements that rule.
-  It is not referenced from presentation code today. Whether it gets wired in or
-  deleted is an open question (ADR-002, `STATUS.md`).
+- Error recovery follows ADR-002 Option 5A: a `decodeError` skips to the next
+  track (bounded by a `min(5, queue.length)` consecutive-failure circuit breaker
+  and halted under `RepeatMode.one`), while an `engineError` stops playback
+  and surfaces immediately. `HandlePlaybackErrorUseCase` implements this rule
+  and is wired into `PlaybackController._handleEngineError` via
+  `AudioPlayerRepository.errorStream` and `_advanceQueue`.
 
 ### 2.4 Song identity
 
@@ -161,9 +170,9 @@ needs a code change.
   once per install, guarded by the marker `metadata_recovery.t9.done`, which is
   written only when a pass succeeds. A successful pass also starts cover
   extraction.
-- `ExtractedMetadata.albumArtist` is always null, because the reader does not
-  expose `ALBUMARTIST`. A future change that exposes it should fill this field,
-  not add a second reader.
+- `ExtractedMetadata.albumArtist` is populated from Vorbis (`ALBUMARTIST` /
+  `ALBUM ARTIST`), MP3 (`bandOrOrchestra`), and APE (`albumArtist`), and stays
+  null for MP4/RIFF containers where `audio_metadata_reader` does not expose it.
 - Accepted limitations, for now:
   - The recovery predicate also matches album-less tracks that are not yet
     flagged `hasNoCover`. The one-time pass re-parses them once.

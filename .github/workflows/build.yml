@@ -270,4 +270,4 @@ jobs:
             release-assets/nexo-android-split-apks/app-arm64-v8a-release.apk
             release-assets/nexo-android-split-apks/app-x86_64-release.apk
             release-assets/nexo-linux-x64/nexo-linux-x64.tar.gz
-            release-assets/nexo-windows-x64/nexo-windows-x64.zip
+            release-assets/nexo-windows-x64/nexo-windows-x64.zipD

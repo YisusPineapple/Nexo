@@ -736,7 +736,11 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   void _checkCrossfadeTrigger(Duration pos) {
-    if (_isTransitioning || _config.mode == CrossfadeMode.disabled) {
+    if (_isTransitioning ||
+        _frozenProgress > 0.0 ||
+        _isEnded ||
+        !_activePlayer.playing ||
+        _config.mode == CrossfadeMode.disabled) {
       return;
     }
     final nextIndex = _getNextIndex();
@@ -974,8 +978,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _crossfadeTimer = null;
       }
       _isTransitioning = false;
-      await _activePlayer.pause();
-      await _inactivePlayer.pause();
+      await Future.wait([
+        _activePlayer.pause(),
+        _inactivePlayer.pause(),
+      ]);
     } else {
       await _activePlayer.pause();
     }
@@ -1138,6 +1144,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> setPitch(double pitch) async {
+    if (_currentPitch == pitch) {
+      return;
+    }
     _currentPitch = pitch;
     await _activePlayer.setPitch(pitch);
   }
