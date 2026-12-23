@@ -19,6 +19,38 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// Loads the bundled PNG icon next to the executable and applies it to the
+// application window (and as default for secondary dialogs).
+static void apply_application_icon(GtkWindow* window) {
+  g_autoptr(GError) error = nullptr;
+  g_autofree gchar* exe_path = g_file_read_link("/proc/self/exe", &error);
+  if (exe_path == nullptr) {
+    g_warning("Failed to resolve executable path for icon: %s",
+              error != nullptr ? error->message : "unknown error");
+    return;
+  }
+
+  g_autofree gchar* exe_dir = g_path_get_dirname(exe_path);
+  g_autofree gchar* icon_path =
+      g_build_filename(exe_dir, "data", "nexo.png", nullptr);
+  if (!g_file_test(icon_path, G_FILE_TEST_IS_REGULAR)) {
+    g_warning("Application icon not found at %s", icon_path);
+    return;
+  }
+
+  g_autoptr(GError) icon_error = nullptr;
+  g_autoptr(GdkPixbuf) icon =
+      gdk_pixbuf_new_from_file_at_scale(icon_path, 256, 256, TRUE, &icon_error);
+  if (icon == nullptr) {
+    g_warning("Failed to load application icon from %s: %s", icon_path,
+              icon_error != nullptr ? icon_error->message : "unknown error");
+    return;
+  }
+
+  gtk_window_set_default_icon(icon);
+  gtk_window_set_icon(window, icon);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -42,16 +74,16 @@ static void my_application_activate(GApplication* application) {
     }
   }
 #endif
+  gtk_window_set_title(window, "Nexo");
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "nexo");
+    gtk_header_bar_set_title(header_bar, "Nexo");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-  } else {
-    gtk_window_set_title(window, "nexo");
   }
 
+  apply_application_icon(window);
   gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
@@ -141,6 +173,7 @@ MyApplication* my_application_new() {
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
+  g_set_application_name("Nexo");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
