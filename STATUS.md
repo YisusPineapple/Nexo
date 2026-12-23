@@ -8,9 +8,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `d4460e6` (last verified commit with `flutter analyze` + `flutter test` recorded; move after verifying this commit).
+- **Code anchor:** `46e9827` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat d4460e6..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 46e9827..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -20,10 +20,11 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (verified on `d4460e6`, `2026-12-20`).
-- **`flutter test`:** 405 passed, 1 skipped (verified on `d4460e6`,
-  `2026-12-20`). The skipped entry is the opt-in benchmark file
-  (`@Tags(['benchmark'])`, see `dart_test.yaml`).
+- **`flutter analyze`:** 0 issues (run on `46e9827`, `2026-12`).
+- **`flutter test`:** 405 passed, 1 skipped (run on `46e9827`). The skipped
+  entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
+  `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
+  covered by the CI build and the measurements in ADR-004.
 
 ## 2. Minimum reading
 
@@ -32,17 +33,15 @@ How to update this file: `AGENTS.md` §12.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
-  interruption rules.
+  interruption rules; ADR-004 covers memory ceilings and Linux malloc tuning.
 
 ## 3. Now
 
 Active queue, in order:
 
-1. **Measure `MALLOC_ARENA_MAX=2 ./nexo` `smaps_rollup` on Linux Pentium E5800 and evaluate ADR-004** (realistic active-playback vs boot RAM ceilings on Android 2 GB / Pentium 4 GB).
-2. **Next hygiene & platform steps (ordered):**
-   - Linux runner icon & `"Nexo"` window title (`linux/runner/my_application.cc`, `linux/CMakeLists.txt`).
-   - CI release gates (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
-   - `T5` (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
+1. **Linux runner icon & `"Nexo"` window title** (`linux/runner/my_application.cc`, `linux/CMakeLists.txt`).
+2. **CI release gates** (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
+3. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
 
 ## 4. Gates and blockers
 
@@ -54,14 +53,13 @@ Active queue, in order:
   (`2026-12-20`): boot `pss_mb = 92.9 MB` (within ceiling); `img_cache_mb`
   dropped from `24.7 MB` to `5.1–9.9 MB` after `2950c0f`; active playback
   `pss_mb = 156.7–178.5 MB` (rapid library browsing peak `280.7 MB`, settling
-  at `216–231 MB`). Requires **ADR-004** to decide boot vs active playback
-  targets.
-- **Desktop 250 MB RAM ceiling (`AGENTS.md` §1):** Pentium E5800 (`2026-12-19`)
-  booted at `136.3 MB` RSS; active playback plateaued at `465.2 MB` (`2.9 MB`
-  `img_cache`). `smaps_rollup` + `pmap -x` showed `Rss = 473 MB`,
-  `Pss_Anon = 301 MB` (15 glibc arenas + dual `libmpv` + Dart), and
-  `Pss_File = 114 MB` (including `libnvidia-*` + `nvidiactl` >54 MB). Needs
-  `MALLOC_ARENA_MAX=2` `smaps_rollup` measurement and **ADR-004**.
+  at `216–231 MB`). Still open: ADR-004 §5 leaves the Android targets
+  undecided. The `boot` sample is taken before `runApp()`.
+- **Desktop 250 MB RAM ceiling (`AGENTS.md` §1), Linux:** Pentium E5800,
+  `300409e` CI build, two runs: PSS median `214` / `221 MiB`, max `237` /
+  `239 MiB` (RSS median `261` / `265 MiB`). Default glibc measured `296 MiB`
+  median. Met in PSS only, with a 5-song library (preliminary). See ADR-004,
+  which counts as ratified only if its `Status` line says so.
 
 ## 5. Backlog (not blocking)
 
@@ -79,11 +77,16 @@ Active queue, in order:
   after a mid-crossfade pause;
   (c) no physical-device check of pausing and resuming during a crossfade
   (`AGENTS.md` §10).
-- **Crossfade resume duration (unverified observation).** `play()` after a
-  mid-crossfade pause calls `_startCrossfade(_getActualCrossfadeDuration())`,
-  i.e. the full crossfade length, not the remaining time the original
-  crossfade was started with. Confirm on a device or with a test whether the
-  outgoing track can end before the fade completes.
+- **Crossfade resume (code reading, no test).** `_startCrossfade` keeps the
+  frozen progress, so a resume fades only the remaining fraction of the full
+  duration. It can outlast the outgoing track only if the crossfade started
+  with much less than that duration left (e.g. after a seek).
+- **Stale crossfade progress (code reading, no test).** `_crossfadeProgress`
+  stays at `1.0` after a completed crossfade. A pause before the first tick of
+  the next one would make `play()` complete it at once. Needs a failing test,
+  then a fix in `_startCrossfade`.
+- **Memory evidence gaps (ADR-004 §4).** Large library, browsing peaks, idle
+  with UI visible, crossfade transitions, Windows, and Android targets.
 - **Linux window icon & lowercase `"nexo"` title.** Taskbar and Alt-Tab show
   generic icon and `"nexo"`; requires `linux/runner/my_application.cc` and
   `linux/CMakeLists.txt`.
@@ -115,7 +118,7 @@ Active queue, in order:
   add `dart format` check in CI, and check `setup-java` v5 / Node 24 CI warnings.
 - **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
   Carried over as non-blocking backlog items. The `flutter test` output on
-  `d4460e6` still prints the Drift "multiple `AppDatabase` instances" warning
+  `46e9827` still prints the Drift "multiple `AppDatabase` instances" warning
   in `song_repository_impl_test.dart`, `song_repository_selective_upsert_test.dart`
   and `backup_repository_impl_test.dart`.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
@@ -124,6 +127,7 @@ Active queue, in order:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Linux desktop memory: glibc malloc tuning + ADR-004 | `300409e`, `46e9827` | E5800 `smaps_rollup`: PSS median `296` → `214`/`221 MiB`; owner reported normal playback. `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped on `46e9827`. |
 | Scan failed-file counting & safe CrashLogger logging | `d4460e6` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 405 passed, 1 skipped on `d4460e6` (`72 passed` in `metadata_datasource_test.dart` + `song_repository_impl_test.dart`, +6 tests). `_workerIsolateEntry` / `_buildSong` and `MetadataDatasource` (`onError`) count `FileNotFound`, `NotAFile`, `SongValidation`, worker errors, and corrupt metadata reads (`07_corrupt.mp3` fallback kept), logging `scan_errors` via `CrashLogger` without sensitive paths. |
 | Crossfade pause re-trigger fix + lyrics `-0.1s` offset check | `5a11e6b`, `a889d8a` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 399 passed, 1 skipped on `a889d8a` with a clean tree. New tests in `nexo_audio_handler_test.dart`: pause during crossfade freezes both players even if `positionStream` emits mid-pause, and a position tick after pause does not re-trigger crossfade. `now_playing_screen.dart` `Delay -0.1s` uses `current - 100` (checked in code). Pending items listed in section 5. |
 | Android physical verification (interruption focus, preload dedup, image cache) | `2950c0f`..`f38b302` (`2026-12-20`) | TECNO KJ5 verified wired/BT headphone disconnect, call, alarm, and competing app audio focus pauses (`AGENTS.md` §3); `img_cache_mb` dropped from `24.7 MB` to `5.1–9.9 MB`; `[audio.preload]` fired once (`id=2259 format=aiff`). |
