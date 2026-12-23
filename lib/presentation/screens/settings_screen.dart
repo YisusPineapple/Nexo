@@ -32,26 +32,31 @@ void _ensureNexoLicensesRegistered() {
   _nexoLicensesRegistered = true;
 
   LicenseRegistry.addLicense(() async* {
-    yield const LicenseEntryWithLineBreaks(
+    String gplText;
+    try {
+      gplText = await rootBundle.loadString('LICENSE');
+    } catch (_) {
+      gplText = 'GNU General Public License v3.0 (GPLv3)\n'
+          'See LICENSE in the Nexo source repository:\n'
+          'https://github.com/YisusPineapple/Nexo';
+    }
+    yield LicenseEntryWithLineBreaks(
       <String>['Nexo Music Player'],
-      'Nexo Music Player\n'
-      'Copyright (c) Jesús Piña (YisusPineapple)\n\n'
-      'This program is free software: you can redistribute it and/or modify '
-      'it under the terms of the GNU General Public License as published by '
-      'the Free Software Foundation, either version 3 of the License, or '
-      '(at your option) any later version.\n\n'
-      'This program is distributed in the hope that it will be useful, '
-      'but WITHOUT ANY WARRANTY; without even the implied warranty of '
-      'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the '
-      'GNU General Public License for more details.\n\n'
-      'Source code and full license text:\n'
-      'https://github.com/YisusPineapple/Nexo',
+      gplText,
     );
-    yield const LicenseEntryWithLineBreaks(
+
+    String oflText;
+    try {
+      oflText = await rootBundle.loadString('assets/fonts/OFL.txt');
+    } catch (_) {
+      oflText =
+          'Outfit Variable Font (assets/fonts/Outfit-VariableFont_wght.ttf)\n'
+          'Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).\n'
+          'https://scripts.sil.org/OFL';
+    }
+    yield LicenseEntryWithLineBreaks(
       <String>['Outfit Font'],
-      'Outfit Variable Font (assets/fonts/Outfit-VariableFont_wght.ttf)\n'
-      'Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).\n'
-      'https://scripts.sil.org/OFL',
+      oflText,
     );
   });
 }

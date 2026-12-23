@@ -42,6 +42,7 @@ dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - LICENSE
     - assets/fonts/
     - assets/icon.png
   fonts:
