@@ -20,7 +20,8 @@ final lyricsProvider = FutureProvider<List<LyricLine>>((ref) async {
 });
 
 // FIX: Changed from StateProvider to Notifier to sync with the Database
-final lyricOffsetProvider = NotifierProvider<LyricOffsetNotifier, int>(LyricOffsetNotifier.new);
+final lyricOffsetProvider =
+    NotifierProvider<LyricOffsetNotifier, int>(LyricOffsetNotifier.new);
 
 class LyricOffsetNotifier extends Notifier<int> {
   @override
@@ -35,7 +36,9 @@ class LyricOffsetNotifier extends Notifier<int> {
     final currentSong = queue?.currentSong;
     if (currentSong != null) {
       // Fire and forget the DB update
-      ref.read(songRepositoryProvider).updateLyricOffset(currentSong.id, newOffset);
+      ref
+          .read(songRepositoryProvider)
+          .updateLyricOffset(currentSong.id, newOffset);
     }
   }
 }

@@ -12,8 +12,7 @@ import 'repository_providers.dart';
 /// extra weight of a Notifier; this provider has nothing to mutate,
 /// so an AsyncNotifier here would just be ceremony around one await.
 final appVersionProvider = FutureProvider<AppVersionInfo>((ref) async {
-  final useCase =
-      GetAppVersionUseCase(ref.watch(appVersionRepositoryProvider));
+  final useCase = GetAppVersionUseCase(ref.watch(appVersionRepositoryProvider));
   final result = await useCase.call(const NoParams());
   return result.when(
     ok: (info) => info,

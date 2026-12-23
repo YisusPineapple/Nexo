@@ -21,7 +21,8 @@ typedef ToggleInteractionParams = ({
   InteractionType interaction,
 });
 
-final class ToggleInteractionUseCase implements UseCase<void, ToggleInteractionParams> {
+final class ToggleInteractionUseCase
+    implements UseCase<void, ToggleInteractionParams> {
   ToggleInteractionUseCase(this._repository);
   final UserMetricsRepository _repository;
 
@@ -31,7 +32,7 @@ final class ToggleInteractionUseCase implements UseCase<void, ToggleInteractionP
       itemId: params.itemId,
       itemType: params.itemType,
     );
-    
+
     return currentResult.asyncAndThen((current) {
       // If the user clicks the same interaction again, remove it (toggle off).
       // Otherwise, set the new interaction.

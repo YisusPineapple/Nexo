@@ -16,7 +16,8 @@ final class LibraryFolder {
     required DateTime dateAddedUtc,
   }) {
     if (path.trim().isEmpty) {
-      return const Err(ValidationFailure('Library folder path cannot be empty.'));
+      return const Err(
+          ValidationFailure('Library folder path cannot be empty.'));
     }
     return Ok(LibraryFolder._(path: path.trim(), dateAddedUtc: dateAddedUtc));
   }
@@ -44,7 +45,8 @@ final class ExcludedFolder {
     required DateTime dateAddedUtc,
   }) {
     if (path.trim().isEmpty) {
-      return const Err(ValidationFailure('Excluded folder path cannot be empty.'));
+      return const Err(
+          ValidationFailure('Excluded folder path cannot be empty.'));
     }
     return Ok(ExcludedFolder._(path: path.trim(), dateAddedUtc: dateAddedUtc));
   }

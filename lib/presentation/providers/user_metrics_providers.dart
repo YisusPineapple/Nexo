@@ -7,9 +7,12 @@ import 'repository_providers.dart';
 
 typedef InteractionParams = ({String id, ItemType type});
 
-final itemInteractionProvider = FutureProvider.family<InteractionType?, InteractionParams>((ref, params) async {
+final itemInteractionProvider =
+    FutureProvider.family<InteractionType?, InteractionParams>(
+        (ref, params) async {
   final repo = ref.watch(userMetricsRepositoryProvider);
-  final result = await repo.getInteraction(itemId: params.id, itemType: params.type);
+  final result =
+      await repo.getInteraction(itemId: params.id, itemType: params.type);
   return result.when(ok: (val) => val, err: (_) => null);
 });
 
@@ -21,11 +24,14 @@ class UserMetricsController {
   UserMetricsController(this._ref);
   final Ref _ref;
 
-  Future<void> toggleInteraction(String itemId, ItemType itemType, InteractionType interaction) async {
-    final useCase = ToggleInteractionUseCase(_ref.read(userMetricsRepositoryProvider));
-    await useCase.call((itemId: itemId, itemType: itemType, interaction: interaction));
+  Future<void> toggleInteraction(
+      String itemId, ItemType itemType, InteractionType interaction) async {
+    final useCase =
+        ToggleInteractionUseCase(_ref.read(userMetricsRepositoryProvider));
+    await useCase
+        .call((itemId: itemId, itemType: itemType, interaction: interaction));
     _ref.invalidate(itemInteractionProvider((id: itemId, type: itemType)));
-    
+
     // FIX: Invalidate For You screen so "Daily Mix" updates immediately when a song is liked
     _ref.invalidate(forYouControllerProvider);
   }

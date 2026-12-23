@@ -62,14 +62,14 @@ final class ShuffleQueueUseCase
     // and shuffle the rest of the queue below it.
     if (queue.currentIndex >= 0 && queue.currentIndex < queue.songs.length) {
       indices.remove(queue.currentIndex);
-      
+
       for (var i = indices.length - 1; i > 0; i--) {
         final j = _random.nextInt(i + 1);
         final tmp = indices[i];
         indices[i] = indices[j];
         indices[j] = tmp;
       }
-      
+
       indices.insert(0, queue.currentIndex);
       newCurrentIndex = 0;
     } else {

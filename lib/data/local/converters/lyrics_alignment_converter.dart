@@ -5,7 +5,8 @@ class LyricsAlignmentConverter extends TypeConverter<LyricsAlignment, String> {
   const LyricsAlignmentConverter();
 
   @override
-  LyricsAlignment fromSql(String fromDb) => LyricsAlignment.values.byName(fromDb);
+  LyricsAlignment fromSql(String fromDb) =>
+      LyricsAlignment.values.byName(fromDb);
 
   @override
   String toSql(LyricsAlignment value) => value.name;

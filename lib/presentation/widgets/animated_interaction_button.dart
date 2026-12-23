@@ -18,7 +18,8 @@ class AnimatedInteractionButton extends StatefulWidget {
   final bool showBurst;
 
   @override
-  State<AnimatedInteractionButton> createState() => _AnimatedInteractionButtonState();
+  State<AnimatedInteractionButton> createState() =>
+      _AnimatedInteractionButtonState();
 }
 
 class _AnimatedInteractionButtonState extends State<AnimatedInteractionButton>
@@ -30,7 +31,7 @@ class _AnimatedInteractionButtonState extends State<AnimatedInteractionButton>
   @override
   void initState() {
     super.initState();
-    
+
     _scaleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 400),
@@ -38,9 +39,18 @@ class _AnimatedInteractionButtonState extends State<AnimatedInteractionButton>
 
     // FIX: Softened the bounce effect (changed elasticOut to easeOutBack and reduced peak scale to 1.15)
     _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.8).chain(CurveTween(curve: Curves.easeOut)), weight: 20),
-      TweenSequenceItem(tween: Tween(begin: 0.8, end: 1.15).chain(CurveTween(curve: Curves.easeOutBack)), weight: 50),
-      TweenSequenceItem(tween: Tween(begin: 1.15, end: 1.0).chain(CurveTween(curve: Curves.easeOutBack)), weight: 30),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.0, end: 0.8)
+              .chain(CurveTween(curve: Curves.easeOut)),
+          weight: 20),
+      TweenSequenceItem(
+          tween: Tween(begin: 0.8, end: 1.15)
+              .chain(CurveTween(curve: Curves.easeOutBack)),
+          weight: 50),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.15, end: 1.0)
+              .chain(CurveTween(curve: Curves.easeOutBack)),
+          weight: 30),
     ]).animate(_scaleController);
 
     _burstController = AnimationController(
@@ -135,9 +145,9 @@ class _BurstPainter extends CustomPainter {
       final angle = i * angleStep - (math.pi / 2);
       final dx = center.dx + currentRadius * math.cos(angle);
       final dy = center.dy + currentRadius * math.sin(angle);
-      
+
       final particleSize = 3.0 * (1.0 - progress);
-      
+
       canvas.drawCircle(Offset(dx, dy), particleSize, paint);
     }
   }

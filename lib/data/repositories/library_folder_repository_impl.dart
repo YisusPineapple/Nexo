@@ -16,13 +16,15 @@ class LibraryFolderRepositoryImpl implements LibraryFolderRepository {
       for (final row in rows) {
         final result = LibraryFolder.create(
           path: row.path,
-          dateAddedUtc: DateTime.fromMillisecondsSinceEpoch(row.dateAddedUtcMs, isUtc: true),
+          dateAddedUtc: DateTime.fromMillisecondsSinceEpoch(row.dateAddedUtcMs,
+              isUtc: true),
         );
         if (result.isOk) folders.add(result.valueOrNull!);
       }
       return Ok(folders);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to fetch indexed folders.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to fetch indexed folders.', cause: e));
     }
   }
 
@@ -44,10 +46,12 @@ class LibraryFolderRepositoryImpl implements LibraryFolderRepository {
   @override
   Future<Result<void, Failure>> removeIndexedFolder(String path) async {
     try {
-      await (_db.delete(_db.indexedFolders)..where((t) => t.path.equals(path))).go();
+      await (_db.delete(_db.indexedFolders)..where((t) => t.path.equals(path)))
+          .go();
       return const Ok(null);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to remove indexed folder.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to remove indexed folder.', cause: e));
     }
   }
 
@@ -59,13 +63,15 @@ class LibraryFolderRepositoryImpl implements LibraryFolderRepository {
       for (final row in rows) {
         final result = ExcludedFolder.create(
           path: row.path,
-          dateAddedUtc: DateTime.fromMillisecondsSinceEpoch(row.dateAddedUtcMs, isUtc: true),
+          dateAddedUtc: DateTime.fromMillisecondsSinceEpoch(row.dateAddedUtcMs,
+              isUtc: true),
         );
         if (result.isOk) folders.add(result.valueOrNull!);
       }
       return Ok(folders);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to fetch excluded folders.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to fetch excluded folders.', cause: e));
     }
   }
 
@@ -87,10 +93,12 @@ class LibraryFolderRepositoryImpl implements LibraryFolderRepository {
   @override
   Future<Result<void, Failure>> removeExcludedFolder(String path) async {
     try {
-      await (_db.delete(_db.excludedFolders)..where((t) => t.path.equals(path))).go();
+      await (_db.delete(_db.excludedFolders)..where((t) => t.path.equals(path)))
+          .go();
       return const Ok(null);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to remove excluded folder.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to remove excluded folder.', cause: e));
     }
   }
 }

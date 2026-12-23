@@ -72,10 +72,11 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final result = await container.read(backupControllerProvider).createBackup(
-            includeCovers: true,
-            destinationDirectory: '/tmp/out',
-          );
+      final result =
+          await container.read(backupControllerProvider).createBackup(
+                includeCovers: true,
+                destinationDirectory: '/tmp/out',
+              );
 
       expect(backupRepo.lastIncludeCovers, isTrue);
       expect(backupRepo.lastDestinationDirectory, '/tmp/out');

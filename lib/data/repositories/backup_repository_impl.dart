@@ -116,8 +116,9 @@ String? _normalizeAllowedArchiveEntry(String rawName) {
     return null;
   }
 
-  final trimmed =
-      rawName.endsWith('/') ? rawName.substring(0, rawName.length - 1) : rawName;
+  final trimmed = rawName.endsWith('/')
+      ? rawName.substring(0, rawName.length - 1)
+      : rawName;
   if (trimmed.isEmpty) {
     return null;
   }
@@ -173,11 +174,8 @@ class BackupRepositoryImpl implements BackupRepository {
       );
     }
 
-    final timestamp = DateTime.now()
-        .toIso8601String()
-        .replaceAll(':', '-')
-        .split('.')
-        .first;
+    final timestamp =
+        DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
 
     final backupDir = destinationDirectory != null
         ? Directory(destinationDirectory)
@@ -381,7 +379,8 @@ class BackupRepositoryImpl implements BackupRepository {
               seenDb = true;
             }
 
-            final targetPath = p.normalize(p.join(canonicalTempDir, allowedPath));
+            final targetPath =
+                p.normalize(p.join(canonicalTempDir, allowedPath));
             if (!p.isWithin(canonicalTempDir, targetPath)) {
               throw FormatException(
                 'Archive entry escapes staging directory: $rawName',
@@ -428,7 +427,8 @@ class BackupRepositoryImpl implements BackupRepository {
 
       if (extractError != null) {
         await cleanupTempDirs();
-        return Err(ValidationFailure('Failed to extract backup: $extractError'));
+        return Err(
+            ValidationFailure('Failed to extract backup: $extractError'));
       }
 
       final extractedDb = File(p.join(tempDir.path, 'nexo.sqlite'));
@@ -577,8 +577,7 @@ class BackupRepositoryImpl implements BackupRepository {
       final tableRows = ro.select(
         "SELECT name FROM sqlite_master WHERE type = 'table';",
       );
-      final existingTables =
-          tableRows.map((r) => r['name'] as String).toSet();
+      final existingTables = tableRows.map((r) => r['name'] as String).toSet();
 
       final requiredTables = <String>{
         'songs',

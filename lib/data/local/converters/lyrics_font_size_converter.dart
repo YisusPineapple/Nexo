@@ -5,8 +5,7 @@ class LyricsFontSizeConverter extends TypeConverter<LyricsFontSize, String> {
   const LyricsFontSizeConverter();
 
   @override
-  LyricsFontSize fromSql(String fromDb) =>
-      LyricsFontSize.values.byName(fromDb);
+  LyricsFontSize fromSql(String fromDb) => LyricsFontSize.values.byName(fromDb);
 
   @override
   String toSql(LyricsFontSize value) => value.name;

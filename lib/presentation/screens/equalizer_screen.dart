@@ -65,11 +65,13 @@ class EqualizerScreen extends ConsumerWidget {
                               ref.read(equalizerPresetProvider.notifier).state =
                                   val;
                               if (val == 'Flat') {
-                                ref.read(equalizerBandsProvider.notifier).state =
-                                    List.filled(10, 0.0);
+                                ref
+                                    .read(equalizerBandsProvider.notifier)
+                                    .state = List.filled(10, 0.0);
                               } else if (val == 'Bass Boost') {
-                                ref.read(equalizerBandsProvider.notifier).state =
-                                    [
+                                ref
+                                    .read(equalizerBandsProvider.notifier)
+                                    .state = [
                                   6.0,
                                   5.0,
                                   4.0,
@@ -82,8 +84,9 @@ class EqualizerScreen extends ConsumerWidget {
                                   0.0
                                 ];
                               } else if (val == 'Acoustic') {
-                                ref.read(equalizerBandsProvider.notifier).state =
-                                    [
+                                ref
+                                    .read(equalizerBandsProvider.notifier)
+                                    .state = [
                                   3.0,
                                   4.0,
                                   3.0,
@@ -119,7 +122,8 @@ class EqualizerScreen extends ConsumerWidget {
                   bands: bands,
                   color: isEnabled
                       ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                      : theme.colorScheme.onSurfaceVariant
+                          .withValues(alpha: 0.5),
                 ),
               ),
             ),
@@ -136,22 +140,27 @@ class EqualizerScreen extends ConsumerWidget {
                       // 56px per band * 10 bands = 560px minimum width
                       final minWidth = 56.0 * 10;
                       final isScrollable = constraints.maxWidth < minWidth;
-                      
+
                       Widget bandsRow = Row(
-                        mainAxisAlignment: isScrollable ? MainAxisAlignment.start : MainAxisAlignment.spaceEvenly,
+                        mainAxisAlignment: isScrollable
+                            ? MainAxisAlignment.start
+                            : MainAxisAlignment.spaceEvenly,
                         children: List.generate(10, (index) {
                           return SizedBox(
-                            width: isScrollable ? 56.0 : constraints.maxWidth / 10,
+                            width:
+                                isScrollable ? 56.0 : constraints.maxWidth / 10,
                             child: _EqBand(
                               frequency: _frequencies[index],
                               value: bands[index],
                               onChanged: (val) {
                                 final newBands = List<double>.from(bands);
                                 newBands[index] = val;
-                                ref.read(equalizerBandsProvider.notifier).state =
-                                    newBands;
-                                ref.read(equalizerPresetProvider.notifier).state =
-                                    'Custom';
+                                ref
+                                    .read(equalizerBandsProvider.notifier)
+                                    .state = newBands;
+                                ref
+                                    .read(equalizerPresetProvider.notifier)
+                                    .state = 'Custom';
                               },
                             ),
                           );

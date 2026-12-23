@@ -57,7 +57,7 @@ class _MarqueeTextState extends State<MarqueeText> {
 
   void _checkAndStart() {
     if (!mounted || !_scrollController.hasClients) return;
-    
+
     final maxScroll = _scrollController.position.maxScrollExtent;
     setState(() {
       _needsScroll = maxScroll > 0;
@@ -77,7 +77,7 @@ class _MarqueeTextState extends State<MarqueeText> {
       }
 
       timer.cancel();
-      
+
       await Future.delayed(widget.pauseDuration);
       if (!mounted || !_scrollController.hasClients) return;
 
@@ -92,16 +92,16 @@ class _MarqueeTextState extends State<MarqueeText> {
       );
 
       if (!mounted || !_scrollController.hasClients) return;
-      
+
       await Future.delayed(widget.pauseDuration);
       if (!mounted || !_scrollController.hasClients) return;
-      
+
       await _scrollController.animateTo(
         0,
         duration: duration,
         curve: Curves.linear,
       );
-      
+
       if (mounted && _needsScroll) {
         _startAnimation(maxScroll);
       }

@@ -65,10 +65,7 @@ void main() {
       final mainActivitySource = mainActivityFile.readAsStringSync();
       final channelLiterals = RegExp(
         r'"io\.github\.yisus\.nexo\.channel\.audio\.[^"]+"',
-      )
-          .allMatches(mainActivitySource)
-          .map((m) => m.group(0))
-          .toList();
+      ).allMatches(mainActivitySource).map((m) => m.group(0)).toList();
 
       expect(
         channelLiterals,

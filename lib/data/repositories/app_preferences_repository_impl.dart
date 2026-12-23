@@ -23,19 +23,22 @@ class AppPreferencesRepositoryImpl implements AppPreferencesRepository {
       }
       return _mapper.toEntity(rows.first);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to fetch app preferences.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to fetch app preferences.', cause: e));
     }
   }
 
   @override
-  Future<Result<void, Failure>> savePreferences(AppPreferences preferences) async {
+  Future<Result<void, Failure>> savePreferences(
+      AppPreferences preferences) async {
     try {
       await _db.into(_db.appPreferencesTable).insertOnConflictUpdate(
             _mapper.toCompanion(preferences),
           );
       return const Ok(null);
     } catch (e) {
-      return Err(UnexpectedFailure('Failed to save app preferences.', cause: e));
+      return Err(
+          UnexpectedFailure('Failed to save app preferences.', cause: e));
     }
   }
 }
