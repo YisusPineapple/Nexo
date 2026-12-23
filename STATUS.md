@@ -39,9 +39,8 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **Linux runner icon & `"Nexo"` window title** (`linux/runner/my_application.cc`, `linux/CMakeLists.txt`).
-2. **CI release gates** (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
-3. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
+1. **CI release gates** (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
+2. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
 
 ## 4. Gates and blockers
 
@@ -87,9 +86,17 @@ Active queue, in order:
   then a fix in `_startCrossfade`.
 - **Memory evidence gaps (ADR-004 §4).** Large library, browsing peaks, idle
   with UI visible, crossfade transitions, Windows, and Android targets.
-- **Linux window icon & lowercase `"nexo"` title.** Taskbar and Alt-Tab show
-  generic icon and `"nexo"`; requires `linux/runner/my_application.cc` and
-  `linux/CMakeLists.txt`.
+- **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
+  `f72b0a2` was verified on X11 with static screenshots, while `APPLICATION_ID`
+  remains `"com.example.nexo"` (shown as `Com exam...` in Alt-Tab `WM_CLASS`).
+  Check `path_provider_linux` storage-path impact before changing
+  `APPLICATION_ID`, add a `.desktop` entry, test on Wayland, and record a 30s
+  screencast (`AGENTS.md` §6).
+- **Linux exit freeze / `SIGSEGV` in NVIDIA 390.157 EGL teardown.** Closing the
+  window on X11 froze and segfaulted inside `libnvidia-eglcore.so.390.157` /
+  `libEGL_nvidia.so.0` (`gdb` backtrace; zero frames in `my_application.cc`).
+  Also observed non-blocking MPV stderr logs (`subs-fallback` property not
+  found, `lavf: No cache data directory supplied`).
 - **Desktop media controls / notifications (MPRIS on Linux, SMTC on Windows).**
   `AudioService.init` only wraps Android/iOS; evaluate dependency per
   `AGENTS.md` §7.
@@ -127,6 +134,7 @@ Active queue, in order:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Linux runner icon & "Nexo" window title | `f72b0a2` (`2026-12-23`) | Local `flutter build linux --release` and CI `Build Linux Binary` (`ubuntu-22.04`, `x86-64-v1` + GLib symbol check, `./data/nexo.png` in `nexo-linux-x64.tar.gz`) green. Verified on X11 (`SESSION=x11`, `data/nexo.png` `164K`, zero icon warnings): titlebar, taskbar, and Alt-Tab show `"Nexo"` and the app icon. Pending Wayland/`.desktop`/`APPLICATION_ID` (`Com exam...`), NVIDIA 390.157 exit `SIGSEGV`, and 30s screencast noted in section 5. |
 | Linux desktop memory: glibc malloc tuning + ADR-004 | `300409e`, `46e9827` | E5800 `smaps_rollup`: PSS median `296` → `214`/`221 MiB`; owner reported normal playback. `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped on `46e9827`. |
 | Scan failed-file counting & safe CrashLogger logging | `d4460e6` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 405 passed, 1 skipped on `d4460e6` (`72 passed` in `metadata_datasource_test.dart` + `song_repository_impl_test.dart`, +6 tests). `_workerIsolateEntry` / `_buildSong` and `MetadataDatasource` (`onError`) count `FileNotFound`, `NotAFile`, `SongValidation`, worker errors, and corrupt metadata reads (`07_corrupt.mp3` fallback kept), logging `scan_errors` via `CrashLogger` without sensitive paths. |
 | Crossfade pause re-trigger fix + lyrics `-0.1s` offset check | `5a11e6b`, `a889d8a` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 399 passed, 1 skipped on `a889d8a` with a clean tree. New tests in `nexo_audio_handler_test.dart`: pause during crossfade freezes both players even if `positionStream` emits mid-pause, and a position tick after pause does not re-trigger crossfade. `now_playing_screen.dart` `Delay -0.1s` uses `current - 100` (checked in code). Pending items listed in section 5. |
