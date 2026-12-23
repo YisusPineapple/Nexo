@@ -8,9 +8,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `46e9827` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `67b406e` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 46e9827..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 67b406e..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -20,8 +20,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `46e9827`, `2026-12`).
-- **`flutter test`:** 405 passed, 1 skipped (run on `46e9827`). The skipped
+- **`flutter analyze`:** 0 issues (run on `67b406e`, `2026-12-23`).
+- **`flutter test`:** 405 passed, 1 skipped (run on `67b406e`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -39,15 +39,14 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **CI release gates** (`AGENTS.md` §7 arm64 `.so` 64-bit check, bundle verbatim `LICENSE` + `OFL.txt`, remove unused `share_plus`, align `10 ms` vs `50 ms` worker delay in `AGENTS.md` §1, `dart format` in CI).
-2. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
+1. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
 
 ## 4. Gates and blockers
 
 - **Release publication (`v*`): not verified.** CI artifacts are not a hosted
-  release. Before tagging, run the 64-bit check on `lib/arm64-v8a/*.so`
-  (`AGENTS.md` §7), bundle verbatim `LICENSE` + `OFL.txt` texts, verify
-  `media_kit` native FFmpeg/mpv license flags, and verify the published release.
+  release. Before tagging, bundle verbatim `LICENSE` + `OFL.txt` texts (bundled in
+  `67b406e`), verify `media_kit` native FFmpeg/mpv license flags, and verify the
+  published release.
 - **Android 120 MB RAM ceiling (`AGENTS.md` §1):** measured on TECNO KJ5
   (`2026-12-20`): boot `pss_mb = 92.9 MB` (within ceiling); `img_cache_mb`
   dropped from `24.7 MB` to `5.1–9.9 MB` after `2950c0f`; active playback
@@ -115,17 +114,15 @@ Active queue, in order:
   header for Artist/Album details, and custom About/UI redesign.
 - **Regression test for `watchSongsByFolder` prefix boundary** (`/music/Pop` vs
   `/music/Pop Rock/`) in `test/data/repositories/song_repository_impl_test.dart`.
-- **Remove unused `share_plus` dependency** from `pubspec.yaml` + `pubspec.lock`.
-- **Bundle full verbatim license texts** (`LICENSE` GPLv3 and Outfit `OFL.txt`).
 - **Renamed, moved, deleted, and removed-folder songs.** Confirm policy
   (`is_missing = 1` + filtering vs transactional delete) and align docstrings
   in `song_id.dart` and `songs_table.dart`.
 - **Process / CLI hygiene:** amend `AGENTS.md` §5 & `CONVENTIONS.md` if
   allowing targeted tool diffs, verify `repomix` ignores `*.g.dart` / `pubspec.lock`,
-  add `dart format` check in CI, and check `setup-java` v5 / Node 24 CI warnings.
+  and check `setup-java` v5 / Node 24 CI warnings.
 - **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
   Carried over as non-blocking backlog items. The `flutter test` output on
-  `46e9827` still prints the Drift "multiple `AppDatabase` instances" warning
+  `67b406e` still prints the Drift "multiple `AppDatabase` instances" warning
   in `song_repository_impl_test.dart`, `song_repository_selective_upsert_test.dart`
   and `backup_repository_impl_test.dart`.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
@@ -134,6 +131,7 @@ Active queue, in order:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| CI release gates & license bundling | `89c0b91`..`2e2e024` (`2026-12-23`) | CI Run #162 green across Android/Linux/Windows. Removed unused `share_plus` (`89c0b91`). Formatted 42 files with `dart format` (`a6e3fc0`). Bundled verbatim GPLv3 `LICENSE` and Outfit `assets/fonts/OFL.txt` loaded via `rootBundle` in `settings_screen.dart` (`67b406e`). Added CI `dart format --output=none --set-exit-if-changed` and arm64-v8a 64-bit `.so` check (`c66d67f`). Aligned worker isolate delay to 10 ms in `AGENTS.md` §1 (`2e2e024`). `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped. |
 | Linux runner icon & "Nexo" window title | `f72b0a2` (`2026-12-23`) | Local `flutter build linux --release` and CI `Build Linux Binary` (`ubuntu-22.04`, `x86-64-v1` + GLib symbol check, `./data/nexo.png` in `nexo-linux-x64.tar.gz`) green. Verified on X11 (`SESSION=x11`, `data/nexo.png` `164K`, zero icon warnings): titlebar, taskbar, and Alt-Tab show `"Nexo"` and the app icon. Pending Wayland/`.desktop`/`APPLICATION_ID` (`Com exam...`), NVIDIA 390.157 exit `SIGSEGV`, and 30s screencast noted in section 5. |
 | Linux desktop memory: glibc malloc tuning + ADR-004 | `300409e`, `46e9827` | E5800 `smaps_rollup`: PSS median `296` → `214`/`221 MiB`; owner reported normal playback. `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped on `46e9827`. |
 | Scan failed-file counting & safe CrashLogger logging | `d4460e6` (`2026-12-20`) | `flutter analyze` 0 issues; `flutter test` 405 passed, 1 skipped on `d4460e6` (`72 passed` in `metadata_datasource_test.dart` + `song_repository_impl_test.dart`, +6 tests). `_workerIsolateEntry` / `_buildSong` and `MetadataDatasource` (`onError`) count `FileNotFound`, `NotAFile`, `SongValidation`, worker errors, and corrupt metadata reads (`07_corrupt.mp3` fallback kept), logging `scan_errors` via `CrashLogger` without sensitive paths. |
