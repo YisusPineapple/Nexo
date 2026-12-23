@@ -33,7 +33,7 @@ request it before editing.
 - **CPU protection:** constantly updating UI (progress slider, marquee
   text) must be wrapped in `RepaintBoundary`.
 - **Isolate protection:** heavy background loops must include
-  `await Future.delayed(const Duration(milliseconds: 50))` to prevent
+  `await Future.delayed(const Duration(milliseconds: 10))` to prevent
   100% CPU and thermal throttling.
 - **Scanner protection:** directory scanners must emit via `Stream`
   (`async*` / `yield*`), never block to return a massive `List`.
