@@ -17,6 +17,7 @@ import 'converters/performance_profile_converter.dart';
 import 'converters/app_theme_mode_converter.dart';
 import 'converters/lyrics_alignment_converter.dart';
 import 'converters/lyrics_font_size_converter.dart';
+import 'converters/play_log_threshold_converter.dart';
 import 'tables/active_session_table.dart';
 import 'tables/item_interactions_table.dart';
 import 'tables/playback_history_table.dart';
@@ -62,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -81,6 +82,7 @@ class AppDatabase extends _$AppDatabase {
               lyricsBlurEnabled: const Value(true),
               lyricsHighlightWords: const Value(true),
               useSystemFont: const Value(false),
+              playLogThreshold: const Value(PlayLogThreshold.quarter),
             ),
           );
         },
@@ -164,8 +166,34 @@ class AppDatabase extends _$AppDatabase {
           if (from < 18) {
             await _addExtendedSongColumns(m);
           }
+          if (from < 19) {
+            await _addPlayLogThresholdColumn(m);
+          }
         },
       );
+
+  /// Schema 19 migration: adds configurable offline play-history threshold to
+  /// `app_preferences_table` defaulting to `'quarter'` (25%). Creates the
+  /// table if absent (e.g. minimal migration test fixtures starting before v5).
+  Future<void> _addPlayLogThresholdColumn(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+    if (!existingCols.contains('play_log_threshold')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.playLogThreshold,
+      );
+    }
+  }
 
   /// Schema 18 migration: adds file modification timestamp (`fileModifiedUtcMs`)
   /// for incremental scanning plus extended metadata columns. Idempotent so

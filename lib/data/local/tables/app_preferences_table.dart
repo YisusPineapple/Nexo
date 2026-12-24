@@ -3,6 +3,7 @@ import '../converters/app_theme_mode_converter.dart';
 import '../converters/lyrics_alignment_converter.dart';
 import '../converters/lyrics_font_size_converter.dart';
 import '../converters/performance_profile_converter.dart';
+import '../converters/play_log_threshold_converter.dart';
 
 @DataClassName('AppPreferencesRow')
 class AppPreferencesTable extends Table {
@@ -25,6 +26,9 @@ class AppPreferencesTable extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get useSystemFont =>
       boolean().withDefault(const Constant(false))();
+  TextColumn get playLogThreshold => text()
+      .map(const PlayLogThresholdConverter())
+      .withDefault(const Constant('quarter'))();
 
   @override
   Set<Column> get primaryKey => {id};

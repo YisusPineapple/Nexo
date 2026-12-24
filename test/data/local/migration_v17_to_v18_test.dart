@@ -58,12 +58,13 @@ void main() {
   });
 
   group('Schema 18 — incremental mtime + extended metadata columns', () {
-    test('fresh install (onCreate) creates v18 schema with all new columns',
+    test(
+        'fresh install (onCreate) creates v19 schema with all v18 song columns',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 18);
+        expect(await _readSchemaVersion(db), 19);
 
         final cols = await _readSongColumns(db);
         expect(
@@ -112,7 +113,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 18);
+        expect(await _readSchemaVersion(db), 19);
 
         final cols = await _readSongColumns(db);
         expect(

@@ -467,6 +467,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  String _getPlayLogThresholdLabel(PlayLogThreshold threshold) {
+    switch (threshold) {
+      case PlayLogThreshold.quarter:
+        return '25%';
+      case PlayLogThreshold.half:
+        return '50% / 4 MIN';
+      case PlayLogThreshold.completion:
+        return 'COMPLETION';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(playbackSettingsProvider);
@@ -731,6 +742,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       );
                     },
+                  ),
+                  const _GroupDivider(),
+                  ListTile(
+                    leading: const Icon(PhosphorIconsRegular.clock),
+                    title: const Text('For You Play Threshold'),
+                    subtitle: const Text(
+                      'When a song counts toward offline play history '
+                      '(tracks under 30s count on completion)',
+                    ),
+                    trailing: DropdownButton<PlayLogThreshold>(
+                      value: prefs.playLogThreshold,
+                      underline: const SizedBox(),
+                      icon:
+                          const Icon(PhosphorIconsRegular.caretDown, size: 16),
+                      items: PlayLogThreshold.values
+                          .map((threshold) => DropdownMenuItem(
+                                value: threshold,
+                                child: Text(
+                                  _getPlayLogThresholdLabel(threshold),
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: (threshold) {
+                        if (threshold != null) {
+                          unawaited(
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .updatePlayLogThreshold(threshold),
+                          );
+                        }
+                      },
+                    ),
                   ),
                   const _GroupDivider(),
                   ListTile(

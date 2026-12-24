@@ -19,6 +19,10 @@ import '../../widgets/soft_card.dart';
 
 const double _artistRowExtent = 92.0;
 
+String _pluralize(int count, String singular, String plural) {
+  return count == 1 ? '1 $singular' : '$count $plural';
+}
+
 class ArtistsScreen extends ConsumerStatefulWidget {
   const ArtistsScreen({super.key});
 
@@ -139,7 +143,11 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                                   Row(
                                     children: [
                                       Text(
-                                        '${artist.songCount} songs',
+                                        _pluralize(
+                                          artist.songCount,
+                                          'song',
+                                          'songs',
+                                        ),
                                         style: theme.textTheme.bodySmall,
                                       ),
                                       if (artist.albumCount > 0) ...[
@@ -148,7 +156,11 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                                           style: theme.textTheme.bodySmall,
                                         ),
                                         Text(
-                                          '${artist.albumCount} albums',
+                                          _pluralize(
+                                            artist.albumCount,
+                                            'album',
+                                            'albums',
+                                          ),
                                           style: theme.textTheme.bodySmall,
                                         ),
                                       ],
@@ -158,7 +170,11 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                                           style: theme.textTheme.bodySmall,
                                         ),
                                         Text(
-                                          '${artist.collaborationCount} collabs',
+                                          _pluralize(
+                                            artist.collaborationCount,
+                                            'collab',
+                                            'collabs',
+                                          ),
                                           style: theme.textTheme.bodySmall
                                               ?.copyWith(
                                             color: theme.colorScheme.primary,
@@ -397,6 +413,12 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
       );
     }
 
+    final summaryParts = <String>[
+      _pluralize(widget.artist.songCount, 'song', 'songs'),
+      _pluralize(widget.artist.albumCount, 'album', 'albums'),
+      _pluralize(widget.artist.collaborationCount, 'collab', 'collabs'),
+    ];
+
     return Scaffold(
       body: Scrollbar(
         controller: _scrollController,
@@ -478,9 +500,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${widget.artist.songCount} songs • '
-                      '${widget.artist.albumCount} albums • '
-                      '${widget.artist.collaborationCount} collabs',
+                      summaryParts.join(' • '),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

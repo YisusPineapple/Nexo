@@ -28,6 +28,22 @@ enum LyricsFontSize {
   extraLarge,
 }
 
+/// Offline listening threshold used to record a song play in For You history.
+///
+/// Tracks shorter than 30 seconds are only recorded on natural completion
+/// so rapid skipping through intros or interludes does not skew history.
+enum PlayLogThreshold {
+  /// Record after listening to 25% of the track duration.
+  quarter,
+
+  /// Record after listening to 50% of the track duration or 4 minutes,
+  /// whichever comes first.
+  half,
+
+  /// Record only when the track finishes playing naturally.
+  completion,
+}
+
 final class AppPreferences {
   const AppPreferences._({
     required this.isOnboardingCompleted,
@@ -38,6 +54,7 @@ final class AppPreferences {
     required this.lyricsBlurEnabled,
     required this.lyricsHighlightWords,
     required this.useSystemFont,
+    required this.playLogThreshold,
   });
 
   final bool isOnboardingCompleted;
@@ -48,6 +65,7 @@ final class AppPreferences {
   final bool lyricsBlurEnabled;
   final bool lyricsHighlightWords;
   final bool useSystemFont;
+  final PlayLogThreshold playLogThreshold;
 
   static const AppPreferences defaults = AppPreferences._(
     isOnboardingCompleted: false,
@@ -58,6 +76,7 @@ final class AppPreferences {
     lyricsBlurEnabled: true,
     lyricsHighlightWords: true,
     useSystemFont: false,
+    playLogThreshold: PlayLogThreshold.quarter,
   );
 
   static Result<AppPreferences, Failure> create({
@@ -69,6 +88,7 @@ final class AppPreferences {
     bool lyricsBlurEnabled = true,
     bool lyricsHighlightWords = true,
     bool useSystemFont = false,
+    PlayLogThreshold playLogThreshold = PlayLogThreshold.quarter,
   }) {
     return Ok(AppPreferences._(
       isOnboardingCompleted: isOnboardingCompleted,
@@ -79,6 +99,7 @@ final class AppPreferences {
       lyricsBlurEnabled: lyricsBlurEnabled,
       lyricsHighlightWords: lyricsHighlightWords,
       useSystemFont: useSystemFont,
+      playLogThreshold: playLogThreshold,
     ));
   }
 
@@ -91,6 +112,7 @@ final class AppPreferences {
     bool? lyricsBlurEnabled,
     bool? lyricsHighlightWords,
     bool? useSystemFont,
+    PlayLogThreshold? playLogThreshold,
   }) {
     return AppPreferences._(
       isOnboardingCompleted:
@@ -102,6 +124,7 @@ final class AppPreferences {
       lyricsBlurEnabled: lyricsBlurEnabled ?? this.lyricsBlurEnabled,
       lyricsHighlightWords: lyricsHighlightWords ?? this.lyricsHighlightWords,
       useSystemFont: useSystemFont ?? this.useSystemFont,
+      playLogThreshold: playLogThreshold ?? this.playLogThreshold,
     );
   }
 
@@ -116,7 +139,8 @@ final class AppPreferences {
           other.lyricsFontSize == lyricsFontSize &&
           other.lyricsBlurEnabled == lyricsBlurEnabled &&
           other.lyricsHighlightWords == lyricsHighlightWords &&
-          other.useSystemFont == useSystemFont);
+          other.useSystemFont == useSystemFont &&
+          other.playLogThreshold == playLogThreshold);
 
   @override
   int get hashCode => Object.hash(
@@ -128,5 +152,6 @@ final class AppPreferences {
         lyricsBlurEnabled,
         lyricsHighlightWords,
         useSystemFont,
+        playLogThreshold,
       );
 }

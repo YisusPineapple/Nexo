@@ -24,6 +24,8 @@ class QueueScreen extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
+    final queueCountLabel =
+        queue.songs.length == 1 ? '1 song' : '${queue.songs.length} songs';
 
     Widget fallback() {
       return Container(
@@ -41,7 +43,7 @@ class QueueScreen extends ConsumerWidget {
           children: [
             const Text('Playback Queue'),
             Text(
-              '${queue.songs.length} songs',
+              queueCountLabel,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

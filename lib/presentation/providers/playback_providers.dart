@@ -18,8 +18,10 @@ import '../../domain/usecases/shuffle_queue_usecase.dart';
 import '../../domain/usecases/use_case.dart';
 import '../../domain/usecases/user_metrics_usecases.dart';
 import '../../domain/value_objects/queue_id.dart';
+import '../../domain/value_objects/song_id.dart';
 import 'app_preferences_provider.dart';
 import 'for_you_provider.dart';
+import 'play_log_tracker.dart';
 import 'playback_queue_callbacks.dart';
 import 'queue_manager_provider.dart';
 import 'repository_providers.dart';
@@ -58,10 +60,13 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   // Serializes onQueueAdvanced, onQueueEnded, and ADR-002 error recovery
   // through one FIFO queue (ADR-001 §10.1, ADR-002 Decision 5).
   final _advanceQueue = SerializedTaskQueue();
+  final _playLogTracker = PlayLogTracker();
   int _consecutiveDecodeErrors = 0;
 
   @override
   Future<PlaybackQueue?> build() async {
+    _playLogTracker.reset();
+
     final restoreUseCase = RestoreSessionUseCase(
       ref.watch(playbackRepositoryProvider),
       ref.watch(audioPlayerRepositoryProvider),
@@ -98,14 +103,30 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     });
     ref.onDispose(() => unawaited(playingSub.cancel()));
 
+    final positionLogSub = audioRepo.positionStream.listen((position) {
+      final currentSong = state.valueOrNull?.currentSong;
+      final isPlaying = ref.read(playingStreamProvider).valueOrNull ?? false;
+      final duration =
+          ref.read(durationStreamProvider).valueOrNull ?? currentSong?.duration;
+      final threshold = ref.read(appPreferencesProvider).playLogThreshold;
+      final loggedId = _playLogTracker.onPosition(
+        position,
+        isPlaying: isPlaying,
+        threshold: threshold,
+        duration: duration,
+        songId: currentSong?.id,
+      );
+      if (loggedId != null) {
+        _recordSongPlay(loggedId);
+      }
+    });
+    ref.onDispose(() => unawaited(positionLogSub.cancel()));
+
     final completedSub = audioRepo.completedStream.listen((_) {
-      final currentQueue = state.valueOrNull;
-      final currentSong = currentQueue?.currentSong;
-      if (currentSong != null) {
-        final logUseCase =
-            LogSongPlayUseCase(ref.read(userMetricsRepositoryProvider));
-        unawaited(logUseCase.call(currentSong.id));
-        ref.invalidate(forYouControllerProvider);
+      final currentSong = state.valueOrNull?.currentSong;
+      final loggedId = _playLogTracker.onCompleted(songId: currentSong?.id);
+      if (loggedId != null) {
+        _recordSongPlay(loggedId);
       }
     });
     ref.onDispose(() => unawaited(completedSub.cancel()));
@@ -140,6 +161,13 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     });
 
     return queue;
+  }
+
+  void _recordSongPlay(SongId songId) {
+    final logUseCase =
+        LogSongPlayUseCase(ref.read(userMetricsRepositoryProvider));
+    unawaited(logUseCase.call(songId));
+    ref.invalidate(forYouControllerProvider);
   }
 
   Future<void> _persistCurrentPosition(PlaybackQueue currentQueue) async {
@@ -350,6 +378,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     final audioRepo = ref.read(audioPlayerRepositoryProvider);
     if (previousSongId != null &&
         previousSongId == effectiveQueue.currentSong?.id) {
+      _playLogTracker.reset();
       await audioRepo.seekTo(Duration.zero);
     }
 
@@ -378,6 +407,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     final result = await useCase.call(id);
     if (result.isOk) {
       _resetErrorTracking();
+      _playLogTracker.reset();
       state = AsyncData(result.valueOrNull!);
       ref.invalidate(queueManagerControllerProvider);
     }
@@ -397,6 +427,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       final newActiveQueue = result.valueOrNull;
       if (currentQueue?.id == id) {
         _resetErrorTracking();
+        _playLogTracker.reset();
         state = AsyncData(newActiveQueue);
       }
       ref.invalidate(queueManagerControllerProvider);
@@ -474,6 +505,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
 
       final audioRepo = ref.read(audioPlayerRepositoryProvider);
       if (wasSameSong) {
+        _playLogTracker.reset();
         await audioRepo.seekTo(Duration.zero);
       }
       final resumeResult = await audioRepo.resume();
@@ -545,6 +577,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
 
   Future<void> stop() async {
     _resetErrorTracking();
+    _playLogTracker.reset();
     await ref.read(audioPlayerRepositoryProvider).stop();
     state = const AsyncData(null);
   }

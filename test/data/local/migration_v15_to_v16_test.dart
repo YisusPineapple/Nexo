@@ -52,7 +52,7 @@ void main() {
         await db.customSelect('SELECT 1').get();
 
         final version = await _readSchemaVersion(db);
-        expect(version, 18);
+        expect(version, 19);
 
         final indexes = await _readSortIndexNames(db);
         expect(indexes, containsAll(_expectedIndexes));
@@ -110,7 +110,7 @@ void main() {
         final db = AppDatabase(openConnection(dbFile));
         try {
           await db.customSelect('SELECT 1').get();
-          expect(await _readSchemaVersion(db), 18);
+          expect(await _readSchemaVersion(db), 19);
 
           await db
               .customStatement('DROP INDEX IF EXISTS idx_songs_title_lower;');
@@ -138,7 +138,7 @@ void main() {
         await db.customSelect('SELECT 1').get();
 
         final version = await _readSchemaVersion(db);
-        expect(version, 18);
+        expect(version, 19);
 
         final indexes = await _readSortIndexNames(db);
         expect(indexes, containsAll(_expectedIndexes));
@@ -171,7 +171,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 18);
+        expect(await _readSchemaVersion(db), 19);
 
         final indexes = await _readSortIndexNames(db);
         expect(indexes, containsAll(_expectedIndexes));

@@ -531,7 +531,9 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
 
 class SongRow extends DataClass implements Insertable<SongRow> {
   /// Stable, opaque identity for this song, assigned by SQLite as the
-  /// table's rowid alias. Do not hard-delete rows from this table.
+  /// table's rowid alias. Kept stable across rescans of the same
+  /// `filePath`. Do not hard-delete rows from this table (mark missing
+  /// files with [isMissing] instead so SQLite never recycles ids).
   final int id;
   final String title;
   final String trackArtistId;
@@ -544,6 +546,8 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   final int durationMs;
 
   /// UNIQUE on purpose: the file path is the upsert key for the scanner.
+  /// Renaming or moving a file produces a new row; the old row is marked
+  /// [isMissing] during library refresh rather than deleted.
   final String filePath;
   final AudioFormat format;
   final int fileSizeBytes;
@@ -556,6 +560,11 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   final double? replayGainTrackDb;
   final double? replayGainAlbumDb;
   final int dateAddedUtcMs;
+
+  /// Soft-delete flag set when a previously indexed file is no longer found
+  /// on `refresh()` (deleted, moved, renamed, excluded, or folder removed).
+  /// Library queries filter `is_missing = 0`; a rescan finding the same
+  /// `filePath` flips this back to `false`.
   final bool isMissing;
   final int lyricOffsetMs;
   final bool hasNoCover;
@@ -3872,6 +3881,15 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           'CHECK ("use_system_font" IN (0, 1))'),
       defaultValue: const Constant(false));
   @override
+  late final GeneratedColumnWithTypeConverter<PlayLogThreshold, String>
+      playLogThreshold = GeneratedColumn<String>(
+              'play_log_threshold', aliasedName, false,
+              type: DriftSqlType.string,
+              requiredDuringInsert: false,
+              defaultValue: const Constant('quarter'))
+          .withConverter<PlayLogThreshold>(
+              $AppPreferencesTableTable.$converterplayLogThreshold);
+  @override
   List<GeneratedColumn> get $columns => [
         id,
         isOnboardingCompleted,
@@ -3881,7 +3899,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
         lyricsFontSize,
         lyricsBlurEnabled,
         lyricsHighlightWords,
-        useSystemFont
+        useSystemFont,
+        playLogThreshold
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3952,6 +3971,9 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           DriftSqlType.bool, data['${effectivePrefix}lyrics_highlight_words'])!,
       useSystemFont: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}use_system_font'])!,
+      playLogThreshold: $AppPreferencesTableTable.$converterplayLogThreshold
+          .fromSql(attachedDatabase.typeMapping.read(DriftSqlType.string,
+              data['${effectivePrefix}play_log_threshold'])!),
     );
   }
 
@@ -3968,6 +3990,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       const LyricsAlignmentConverter();
   static TypeConverter<LyricsFontSize, String> $converterlyricsFontSize =
       const LyricsFontSizeConverter();
+  static TypeConverter<PlayLogThreshold, String> $converterplayLogThreshold =
+      const PlayLogThresholdConverter();
 }
 
 class AppPreferencesRow extends DataClass
@@ -3981,6 +4005,7 @@ class AppPreferencesRow extends DataClass
   final bool lyricsBlurEnabled;
   final bool lyricsHighlightWords;
   final bool useSystemFont;
+  final PlayLogThreshold playLogThreshold;
   const AppPreferencesRow(
       {required this.id,
       required this.isOnboardingCompleted,
@@ -3990,7 +4015,8 @@ class AppPreferencesRow extends DataClass
       required this.lyricsFontSize,
       required this.lyricsBlurEnabled,
       required this.lyricsHighlightWords,
-      required this.useSystemFont});
+      required this.useSystemFont,
+      required this.playLogThreshold});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -4018,6 +4044,11 @@ class AppPreferencesRow extends DataClass
     map['lyrics_blur_enabled'] = Variable<bool>(lyricsBlurEnabled);
     map['lyrics_highlight_words'] = Variable<bool>(lyricsHighlightWords);
     map['use_system_font'] = Variable<bool>(useSystemFont);
+    {
+      map['play_log_threshold'] = Variable<String>($AppPreferencesTableTable
+          .$converterplayLogThreshold
+          .toSql(playLogThreshold));
+    }
     return map;
   }
 
@@ -4032,6 +4063,7 @@ class AppPreferencesRow extends DataClass
       lyricsBlurEnabled: Value(lyricsBlurEnabled),
       lyricsHighlightWords: Value(lyricsHighlightWords),
       useSystemFont: Value(useSystemFont),
+      playLogThreshold: Value(playLogThreshold),
     );
   }
 
@@ -4053,6 +4085,8 @@ class AppPreferencesRow extends DataClass
       lyricsHighlightWords:
           serializer.fromJson<bool>(json['lyricsHighlightWords']),
       useSystemFont: serializer.fromJson<bool>(json['useSystemFont']),
+      playLogThreshold:
+          serializer.fromJson<PlayLogThreshold>(json['playLogThreshold']),
     );
   }
   @override
@@ -4069,6 +4103,7 @@ class AppPreferencesRow extends DataClass
       'lyricsBlurEnabled': serializer.toJson<bool>(lyricsBlurEnabled),
       'lyricsHighlightWords': serializer.toJson<bool>(lyricsHighlightWords),
       'useSystemFont': serializer.toJson<bool>(useSystemFont),
+      'playLogThreshold': serializer.toJson<PlayLogThreshold>(playLogThreshold),
     };
   }
 
@@ -4081,7 +4116,8 @@ class AppPreferencesRow extends DataClass
           LyricsFontSize? lyricsFontSize,
           bool? lyricsBlurEnabled,
           bool? lyricsHighlightWords,
-          bool? useSystemFont}) =>
+          bool? useSystemFont,
+          PlayLogThreshold? playLogThreshold}) =>
       AppPreferencesRow(
         id: id ?? this.id,
         isOnboardingCompleted:
@@ -4093,6 +4129,7 @@ class AppPreferencesRow extends DataClass
         lyricsBlurEnabled: lyricsBlurEnabled ?? this.lyricsBlurEnabled,
         lyricsHighlightWords: lyricsHighlightWords ?? this.lyricsHighlightWords,
         useSystemFont: useSystemFont ?? this.useSystemFont,
+        playLogThreshold: playLogThreshold ?? this.playLogThreshold,
       );
   AppPreferencesRow copyWithCompanion(AppPreferencesTableCompanion data) {
     return AppPreferencesRow(
@@ -4119,6 +4156,9 @@ class AppPreferencesRow extends DataClass
       useSystemFont: data.useSystemFont.present
           ? data.useSystemFont.value
           : this.useSystemFont,
+      playLogThreshold: data.playLogThreshold.present
+          ? data.playLogThreshold.value
+          : this.playLogThreshold,
     );
   }
 
@@ -4133,7 +4173,8 @@ class AppPreferencesRow extends DataClass
           ..write('lyricsFontSize: $lyricsFontSize, ')
           ..write('lyricsBlurEnabled: $lyricsBlurEnabled, ')
           ..write('lyricsHighlightWords: $lyricsHighlightWords, ')
-          ..write('useSystemFont: $useSystemFont')
+          ..write('useSystemFont: $useSystemFont, ')
+          ..write('playLogThreshold: $playLogThreshold')
           ..write(')'))
         .toString();
   }
@@ -4148,7 +4189,8 @@ class AppPreferencesRow extends DataClass
       lyricsFontSize,
       lyricsBlurEnabled,
       lyricsHighlightWords,
-      useSystemFont);
+      useSystemFont,
+      playLogThreshold);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4161,7 +4203,8 @@ class AppPreferencesRow extends DataClass
           other.lyricsFontSize == this.lyricsFontSize &&
           other.lyricsBlurEnabled == this.lyricsBlurEnabled &&
           other.lyricsHighlightWords == this.lyricsHighlightWords &&
-          other.useSystemFont == this.useSystemFont);
+          other.useSystemFont == this.useSystemFont &&
+          other.playLogThreshold == this.playLogThreshold);
 }
 
 class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
@@ -4174,6 +4217,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
   final Value<bool> lyricsBlurEnabled;
   final Value<bool> lyricsHighlightWords;
   final Value<bool> useSystemFont;
+  final Value<PlayLogThreshold> playLogThreshold;
   const AppPreferencesTableCompanion({
     this.id = const Value.absent(),
     this.isOnboardingCompleted = const Value.absent(),
@@ -4184,6 +4228,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.lyricsBlurEnabled = const Value.absent(),
     this.lyricsHighlightWords = const Value.absent(),
     this.useSystemFont = const Value.absent(),
+    this.playLogThreshold = const Value.absent(),
   });
   AppPreferencesTableCompanion.insert({
     this.id = const Value.absent(),
@@ -4195,6 +4240,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.lyricsBlurEnabled = const Value.absent(),
     this.lyricsHighlightWords = const Value.absent(),
     this.useSystemFont = const Value.absent(),
+    this.playLogThreshold = const Value.absent(),
   })  : performanceProfile = Value(performanceProfile),
         themeMode = Value(themeMode);
   static Insertable<AppPreferencesRow> custom({
@@ -4207,6 +4253,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     Expression<bool>? lyricsBlurEnabled,
     Expression<bool>? lyricsHighlightWords,
     Expression<bool>? useSystemFont,
+    Expression<String>? playLogThreshold,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4220,6 +4267,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       if (lyricsHighlightWords != null)
         'lyrics_highlight_words': lyricsHighlightWords,
       if (useSystemFont != null) 'use_system_font': useSystemFont,
+      if (playLogThreshold != null) 'play_log_threshold': playLogThreshold,
     });
   }
 
@@ -4232,7 +4280,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       Value<LyricsFontSize>? lyricsFontSize,
       Value<bool>? lyricsBlurEnabled,
       Value<bool>? lyricsHighlightWords,
-      Value<bool>? useSystemFont}) {
+      Value<bool>? useSystemFont,
+      Value<PlayLogThreshold>? playLogThreshold}) {
     return AppPreferencesTableCompanion(
       id: id ?? this.id,
       isOnboardingCompleted:
@@ -4244,6 +4293,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       lyricsBlurEnabled: lyricsBlurEnabled ?? this.lyricsBlurEnabled,
       lyricsHighlightWords: lyricsHighlightWords ?? this.lyricsHighlightWords,
       useSystemFont: useSystemFont ?? this.useSystemFont,
+      playLogThreshold: playLogThreshold ?? this.playLogThreshold,
     );
   }
 
@@ -4286,6 +4336,11 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     if (useSystemFont.present) {
       map['use_system_font'] = Variable<bool>(useSystemFont.value);
     }
+    if (playLogThreshold.present) {
+      map['play_log_threshold'] = Variable<String>($AppPreferencesTableTable
+          .$converterplayLogThreshold
+          .toSql(playLogThreshold.value));
+    }
     return map;
   }
 
@@ -4300,7 +4355,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           ..write('lyricsFontSize: $lyricsFontSize, ')
           ..write('lyricsBlurEnabled: $lyricsBlurEnabled, ')
           ..write('lyricsHighlightWords: $lyricsHighlightWords, ')
-          ..write('useSystemFont: $useSystemFont')
+          ..write('useSystemFont: $useSystemFont, ')
+          ..write('playLogThreshold: $playLogThreshold')
           ..write(')'))
         .toString();
   }
@@ -7509,6 +7565,7 @@ typedef $$AppPreferencesTableTableCreateCompanionBuilder
   Value<bool> lyricsBlurEnabled,
   Value<bool> lyricsHighlightWords,
   Value<bool> useSystemFont,
+  Value<PlayLogThreshold> playLogThreshold,
 });
 typedef $$AppPreferencesTableTableUpdateCompanionBuilder
     = AppPreferencesTableCompanion Function({
@@ -7521,6 +7578,7 @@ typedef $$AppPreferencesTableTableUpdateCompanionBuilder
   Value<bool> lyricsBlurEnabled,
   Value<bool> lyricsHighlightWords,
   Value<bool> useSystemFont,
+  Value<PlayLogThreshold> playLogThreshold,
 });
 
 class $$AppPreferencesTableTableFilterComposer
@@ -7569,6 +7627,11 @@ class $$AppPreferencesTableTableFilterComposer
 
   ColumnFilters<bool> get useSystemFont => $composableBuilder(
       column: $table.useSystemFont, builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<PlayLogThreshold, PlayLogThreshold, String>
+      get playLogThreshold => $composableBuilder(
+          column: $table.playLogThreshold,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
 }
 
 class $$AppPreferencesTableTableOrderingComposer
@@ -7613,6 +7676,10 @@ class $$AppPreferencesTableTableOrderingComposer
   ColumnOrderings<bool> get useSystemFont => $composableBuilder(
       column: $table.useSystemFont,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get playLogThreshold => $composableBuilder(
+      column: $table.playLogThreshold,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$AppPreferencesTableTableAnnotationComposer
@@ -7653,6 +7720,10 @@ class $$AppPreferencesTableTableAnnotationComposer
 
   GeneratedColumn<bool> get useSystemFont => $composableBuilder(
       column: $table.useSystemFont, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<PlayLogThreshold, String>
+      get playLogThreshold => $composableBuilder(
+          column: $table.playLogThreshold, builder: (column) => column);
 }
 
 class $$AppPreferencesTableTableTableManager extends RootTableManager<
@@ -7694,6 +7765,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<bool> lyricsBlurEnabled = const Value.absent(),
             Value<bool> lyricsHighlightWords = const Value.absent(),
             Value<bool> useSystemFont = const Value.absent(),
+            Value<PlayLogThreshold> playLogThreshold = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion(
             id: id,
@@ -7705,6 +7777,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             lyricsBlurEnabled: lyricsBlurEnabled,
             lyricsHighlightWords: lyricsHighlightWords,
             useSystemFont: useSystemFont,
+            playLogThreshold: playLogThreshold,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -7716,6 +7789,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<bool> lyricsBlurEnabled = const Value.absent(),
             Value<bool> lyricsHighlightWords = const Value.absent(),
             Value<bool> useSystemFont = const Value.absent(),
+            Value<PlayLogThreshold> playLogThreshold = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion.insert(
             id: id,
@@ -7727,6 +7801,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             lyricsBlurEnabled: lyricsBlurEnabled,
             lyricsHighlightWords: lyricsHighlightWords,
             useSystemFont: useSystemFont,
+            playLogThreshold: playLogThreshold,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

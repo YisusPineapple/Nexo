@@ -252,6 +252,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     final headerLogicalWidth =
         MediaQuery.sizeOf(context).width.clamp(240.0, 480.0);
     final cacheHeaderSize = (headerLogicalWidth * dpr).round();
+    final songCountLabel = widget.album.songCount == 1
+        ? '1 song'
+        : '${widget.album.songCount} songs';
 
     return Scaffold(
       body: songsAsync.when(
@@ -348,7 +351,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${widget.album.songCount} songs',
+                                songCountLabel,
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),

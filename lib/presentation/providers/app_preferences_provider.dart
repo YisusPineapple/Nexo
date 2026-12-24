@@ -13,7 +13,9 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   @override
   AppPreferences build() {
-    if (_initialPrefs != null) return _initialPrefs;
+    if (_initialPrefs != null) {
+      return _initialPrefs;
+    }
     return AppPreferences.defaults;
   }
 
@@ -49,6 +51,11 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   Future<void> toggleSystemFont(bool enabled) async {
     final updated = state.copyWith(useSystemFont: enabled);
+    await _save(updated);
+  }
+
+  Future<void> updatePlayLogThreshold(PlayLogThreshold threshold) async {
+    final updated = state.copyWith(playLogThreshold: threshold);
     await _save(updated);
   }
 
