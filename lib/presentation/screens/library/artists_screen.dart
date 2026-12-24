@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
-import '../../../core/utils/artist_splitter.dart';
 import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
 import '../../../domain/entities/song.dart';
+import '../../../domain/entities/song_sort_option.dart';
+import '../../../domain/usecases/library_group_usecases.dart'
+    show MultiArtistRole;
 import '../../../domain/value_objects/artist_id.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
@@ -271,23 +273,45 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _playArtistSongs({
+  Future<void> _playArtistRole({
     required String queueIdPrefix,
-    required List<Song> songs,
-    required int startIndex,
+    required MultiArtistRole role,
+    Song? targetSong,
     bool openAsNewTab = false,
   }) async {
-    if (songs.isEmpty) {
+    final getSongs = ref.read(getSongsByMultiArtistUseCaseProvider);
+    final result = await getSongs((
+      artistName: widget.artist.name,
+      role: role,
+      sortOption: SongSortOption.title,
+      isAscending: true,
+    ));
+
+    if (!mounted) {
       return;
     }
+
+    final fullList = result.valueOrNull;
+    final List<Song> queue;
+    if (fullList != null && fullList.isNotEmpty) {
+      queue = fullList;
+    } else if (targetSong != null) {
+      queue = <Song>[targetSong];
+    } else {
+      return;
+    }
+
+    final startIndex =
+        targetSong == null ? 0 : queue.indexWhere((s) => s.id == targetSong.id);
+
     final queueIdStr = openAsNewTab
         ? '${queueIdPrefix}_${widget.artist.name}_${DateTime.now().millisecondsSinceEpoch}'
         : '${queueIdPrefix}_${widget.artist.name}';
 
     final error = await ref.read(playbackControllerProvider.notifier).playSongs(
           queueIdStr: queueIdStr,
-          songs: songs,
-          startIndex: startIndex,
+          songs: queue,
+          startIndex: startIndex < 0 ? 0 : startIndex,
           source: ArtistQueueSource(
             artistId: ArtistId(widget.artist.name),
             artistName: widget.artist.name,
@@ -312,224 +336,280 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final songsAsync = ref.watch(multiArtistSongsProvider(widget.artist.name));
+    final mainQuery = (
+      artistName: widget.artist.name,
+      role: MultiArtistRole.main,
+    );
+    final collabQuery = (
+      artistName: widget.artist.name,
+      role: MultiArtistRole.collaboration,
+    );
+    final mainState = ref.watch(multiArtistSongsProvider(mainQuery));
+    final collabState = ref.watch(multiArtistSongsProvider(collabQuery));
+
     final theme = Theme.of(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final headerLogicalWidth =
         MediaQuery.sizeOf(context).width.clamp(240.0, 480.0);
     final cacheHeaderSize = (headerLogicalWidth * dpr).round();
 
-    return Scaffold(
-      body: songsAsync.when(
-        data: (songs) {
-          if (songs.isEmpty) {
-            return const Center(child: Text('No songs found.'));
-          }
-          final normalizedTarget = normalizeArtist(widget.artist.name);
-          final mainSongs = <Song>[];
-          final collabSongs = <Song>[];
+    if (mainState.isInitialLoading || collabState.isInitialLoading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
 
-          for (final song in songs) {
-            final artists = splitArtists(song.trackArtistId.value);
-            final isMainArtist = artists.length <= 1 ||
-                normalizeArtist(artists.first) == normalizedTarget;
-            if (isMainArtist) {
-              mainSongs.add(song);
-            } else {
-              collabSongs.add(song);
-            }
-          }
-
-          return Scrollbar(
-            controller: _scrollController,
-            interactive: true,
-            thickness: 8,
-            radius: const Radius.circular(4),
-            child: CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-                SliverAppBar(
-                  expandedHeight: 250.0,
-                  pinned: true,
-                  stretch: true,
-                  backgroundColor: theme.colorScheme.surface,
-                  leading: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: CircleAvatar(
-                      backgroundColor:
-                          theme.colorScheme.surface.withValues(alpha: 0.6),
-                      child: const BackButton(),
-                    ),
-                  ),
-                  flexibleSpace: FlexibleSpaceBar(
-                    titlePadding: const EdgeInsets.only(
-                      left: 64,
-                      right: 16,
-                      bottom: 16,
-                    ),
-                    title: Text(
-                      widget.artist.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                        shadows: [
-                          Shadow(
-                            color: theme.colorScheme.surface,
-                            blurRadius: 12,
-                          ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    background: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (widget.artist.coverArtPath != null)
-                          Image.file(
-                            File(widget.artist.coverArtPath!),
-                            fit: BoxFit.cover,
-                            cacheWidth: cacheHeaderSize,
-                            errorBuilder: (_, __, ___) =>
-                                _ArtistHeaderFallback(theme: theme),
-                          )
-                        else
-                          _ArtistHeaderFallback(theme: theme),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                theme.colorScheme.surface
-                                    .withValues(alpha: 0.2),
-                                theme.colorScheme.surface,
-                              ],
-                              stops: const [0.5, 0.8, 1.0],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+    final initialError = mainState.initialError ?? collabState.initialError;
+    if (initialError != null &&
+        mainState.totalCount == 0 &&
+        collabState.totalCount == 0) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Error: ${initialError.message}'),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () {
+                    ref
+                        .read(multiArtistSongsProvider(mainQuery).notifier)
+                        .retryInitialLoad();
+                    ref
+                        .read(multiArtistSongsProvider(collabQuery).notifier)
+                        .retryInitialLoad();
+                  },
+                  icon: const Icon(PhosphorIconsRegular.arrowsClockwise),
+                  label: const Text('Retry'),
                 ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${widget.artist.songCount} songs • '
-                          '${widget.artist.albumCount} albums • '
-                          '${widget.artist.collaborationCount} collabs',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: () => unawaited(
-                                  _playArtistSongs(
-                                    queueIdPrefix: 'artist',
-                                    songs: songs,
-                                    startIndex: 0,
-                                  ),
-                                ),
-                                icon: const Icon(PhosphorIconsFill.play),
-                                label: const Text('Play All'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton.filledTonal(
-                              onPressed: () => unawaited(
-                                _playArtistSongs(
-                                  queueIdPrefix: 'artist',
-                                  songs: songs,
-                                  startIndex: 0,
-                                  openAsNewTab: true,
-                                ),
-                              ),
-                              icon: const Icon(PhosphorIconsRegular.plusSquare),
-                              tooltip: 'Play in new tab',
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (mainSongs.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                      child: Text(
-                        'As main artist',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SliverFixedExtentList(
-                    itemExtent: 72.0,
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => _SongTile(
-                        song: mainSongs[index],
-                        onTap: () => unawaited(
-                          _playArtistSongs(
-                            queueIdPrefix: 'artist_main',
-                            songs: mainSongs,
-                            startIndex: index,
-                          ),
-                        ),
-                      ),
-                      childCount: mainSongs.length,
-                    ),
-                  ),
-                ],
-                if (collabSongs.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                      child: Text(
-                        'Collaborations',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SliverFixedExtentList(
-                    itemExtent: 72.0,
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => _SongTile(
-                        song: collabSongs[index],
-                        onTap: () => unawaited(
-                          _playArtistSongs(
-                            queueIdPrefix: 'artist_collab',
-                            songs: collabSongs,
-                            startIndex: index,
-                          ),
-                        ),
-                      ),
-                      childCount: collabSongs.length,
-                    ),
-                  ),
-                ],
-                const SliverToBoxAdapter(child: SizedBox(height: 32)),
               ],
             ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('Error: $e')),
+          ),
+        ),
+      );
+    }
+
+    if (mainState.totalCount == 0 && collabState.totalCount == 0) {
+      return const Scaffold(
+        body: Center(child: Text('No songs found.')),
+      );
+    }
+
+    return Scaffold(
+      body: Scrollbar(
+        controller: _scrollController,
+        interactive: true,
+        thickness: 8,
+        radius: const Radius.circular(4),
+        child: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverAppBar(
+              expandedHeight: 250.0,
+              pinned: true,
+              stretch: true,
+              backgroundColor: theme.colorScheme.surface,
+              leading: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: CircleAvatar(
+                  backgroundColor:
+                      theme.colorScheme.surface.withValues(alpha: 0.6),
+                  child: const BackButton(),
+                ),
+              ),
+              flexibleSpace: FlexibleSpaceBar(
+                titlePadding: const EdgeInsets.only(
+                  left: 64,
+                  right: 16,
+                  bottom: 16,
+                ),
+                title: Text(
+                  widget.artist.name,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: theme.colorScheme.onSurface,
+                    shadows: [
+                      Shadow(
+                        color: theme.colorScheme.surface,
+                        blurRadius: 12,
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                background: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (widget.artist.coverArtPath != null)
+                      Image.file(
+                        File(widget.artist.coverArtPath!),
+                        fit: BoxFit.cover,
+                        cacheWidth: cacheHeaderSize,
+                        errorBuilder: (_, __, ___) =>
+                            _ArtistHeaderFallback(theme: theme),
+                      )
+                    else
+                      _ArtistHeaderFallback(theme: theme),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            theme.colorScheme.surface.withValues(alpha: 0.2),
+                            theme.colorScheme.surface,
+                          ],
+                          stops: const [0.5, 0.8, 1.0],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${widget.artist.songCount} songs • '
+                      '${widget.artist.albumCount} albums • '
+                      '${widget.artist.collaborationCount} collabs',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => unawaited(
+                              _playArtistRole(
+                                queueIdPrefix: 'artist',
+                                role: MultiArtistRole.all,
+                              ),
+                            ),
+                            icon: const Icon(PhosphorIconsFill.play),
+                            label: const Text('Play All'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          onPressed: () => unawaited(
+                            _playArtistRole(
+                              queueIdPrefix: 'artist',
+                              role: MultiArtistRole.all,
+                              openAsNewTab: true,
+                            ),
+                          ),
+                          icon: const Icon(PhosphorIconsRegular.plusSquare),
+                          tooltip: 'Play in new tab',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (mainState.totalCount > 0) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(
+                    'As main artist',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+              SliverFixedExtentList(
+                itemExtent: 72.0,
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final song = mainState.songAt(index);
+                    if (song == null) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) {
+                          return;
+                        }
+                        ref
+                            .read(multiArtistSongsProvider(mainQuery).notifier)
+                            .loadPage(index ~/ kGroupedSongsPageSize);
+                      });
+                      return const _ArtistSongPlaceholder();
+                    }
+                    return _SongTile(
+                      song: song,
+                      onTap: () => unawaited(
+                        _playArtistRole(
+                          queueIdPrefix: 'artist_main',
+                          role: MultiArtistRole.main,
+                          targetSong: song,
+                        ),
+                      ),
+                    );
+                  },
+                  childCount: mainState.totalCount,
+                ),
+              ),
+            ],
+            if (collabState.totalCount > 0) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text(
+                    'Collaborations',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+              SliverFixedExtentList(
+                itemExtent: 72.0,
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final song = collabState.songAt(index);
+                    if (song == null) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) {
+                          return;
+                        }
+                        ref
+                            .read(
+                                multiArtistSongsProvider(collabQuery).notifier)
+                            .loadPage(index ~/ kGroupedSongsPageSize);
+                      });
+                      return const _ArtistSongPlaceholder();
+                    }
+                    return _SongTile(
+                      song: song,
+                      onTap: () => unawaited(
+                        _playArtistRole(
+                          queueIdPrefix: 'artist_collab',
+                          role: MultiArtistRole.collaboration,
+                          targetSong: song,
+                        ),
+                      ),
+                    );
+                  },
+                  childCount: collabState.totalCount,
+                ),
+              ),
+            ],
+            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+          ],
+        ),
       ),
     );
   }
@@ -599,6 +679,60 @@ class _SongTile extends StatelessWidget {
         ),
       ),
       onTap: onTap,
+    );
+  }
+}
+
+class _ArtistSongPlaceholder extends StatelessWidget {
+  const _ArtistSongPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final baseColor = Theme.of(context)
+        .colorScheme
+        .surfaceContainerHighest
+        .withValues(alpha: 0.5);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  height: 12,
+                  width: 180,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  height: 10,
+                  width: 120,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

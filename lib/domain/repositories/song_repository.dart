@@ -8,6 +8,13 @@ import '../value_objects/album_id.dart';
 import '../value_objects/artist_id.dart';
 import '../value_objects/song_id.dart';
 
+/// Filter role when querying multi-artist track credits.
+enum MultiArtistRole {
+  all,
+  main,
+  collaboration,
+}
+
 abstract interface class SongRepository {
   // --- Indexing & Refresh ---
   void setPerformanceProfile(PerformanceProfile profile);
@@ -94,4 +101,41 @@ abstract interface class SongRepository {
   Stream<Result<List<Song>, Failure>> watchSongsByAlbum(AlbumId albumId);
 
   Stream<Result<List<Song>, Failure>> watchSongsByFolder(String folderPath);
+
+  Stream<Result<List<Song>, Failure>> watchSongsByGenre(
+    String genre, {
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  });
+
+  Stream<Result<int, Failure>> watchSongsCountByGenre(String genre);
+
+  Future<Result<List<Song>, Failure>> getSongsByGenre(
+    String genre, {
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  });
+
+  Stream<Result<List<Song>, Failure>> watchSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  });
+
+  Stream<Result<int, Failure>> watchSongsCountByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+  });
+
+  Future<Result<List<Song>, Failure>> getSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  });
 }

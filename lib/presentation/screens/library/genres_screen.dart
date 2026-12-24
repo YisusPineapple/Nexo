@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
+import '../../../domain/entities/song.dart';
+import '../../../domain/entities/song_sort_option.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
@@ -113,56 +116,155 @@ class _GenresScreenState extends ConsumerState<GenresScreen> {
   }
 }
 
-class GenreDetailScreen extends ConsumerWidget {
+class GenreDetailScreen extends ConsumerStatefulWidget {
   const GenreDetailScreen({super.key, required this.genre});
 
   final Genre genre;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final songsAsync = ref.watch(genreSongsProvider(genre.name));
+  ConsumerState<GenreDetailScreen> createState() => _GenreDetailScreenState();
+}
+
+class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen> {
+  Future<void> _playFromRow(Song song) async {
+    final getSongs = ref.read(getSongsByGenreUseCaseProvider);
+    final result = await getSongs((
+      genre: widget.genre.name,
+      sortOption: SongSortOption.title,
+      isAscending: true,
+    ));
+
+    if (!mounted) {
+      return;
+    }
+
+    final fullList = result.valueOrNull ?? <Song>[song];
+    final queue = fullList.isEmpty ? <Song>[song] : fullList;
+    final indexInFull = queue.indexWhere((s) => s.id == song.id);
+
+    final error = await ref.read(playbackControllerProvider.notifier).playSongs(
+          queueIdStr: 'genre_${widget.genre.name}',
+          songs: queue,
+          startIndex: indexInFull < 0 ? 0 : indexInFull,
+          source: GenreQueueSource(genreName: widget.genre.name),
+        );
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(genreSongsProvider(widget.genre.name));
 
     return Scaffold(
-      appBar: AppBar(title: Text(genre.name)),
-      body: songsAsync.when(
-        data: (songs) {
-          return ListView.builder(
-            itemExtent: 72.0,
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              return ListTile(
-                title: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  song.trackArtistId.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () async {
-                  final error = await ref
-                      .read(playbackControllerProvider.notifier)
-                      .playSongs(
-                        queueIdStr: 'genre_${genre.name}',
-                        songs: songs,
-                        startIndex: index,
-                        source: GenreQueueSource(genreName: genre.name),
-                      );
-                  if (error != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(error)),
-                    );
-                  }
-                },
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('Error: $e')),
+      appBar: AppBar(title: Text(widget.genre.name)),
+      body: _buildBody(state),
+    );
+  }
+
+  Widget _buildBody(GroupedSongsWindowState state) {
+    if (state.isInitialLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (state.initialError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Error: ${state.initialError!.message}'),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => ref
+                    .read(genreSongsProvider(widget.genre.name).notifier)
+                    .retryInitialLoad(),
+                icon: const Icon(PhosphorIconsRegular.arrowsClockwise),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (state.totalCount == 0) {
+      return const Center(child: Text('No songs found.'));
+    }
+
+    return ListView.builder(
+      itemExtent: 72.0,
+      itemCount: state.totalCount,
+      itemBuilder: (context, index) {
+        final song = state.songAt(index);
+        if (song == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) {
+              return;
+            }
+            ref
+                .read(genreSongsProvider(widget.genre.name).notifier)
+                .loadPage(index ~/ kGroupedSongsPageSize);
+          });
+          return const _GenreSongPlaceholder();
+        }
+
+        return ListTile(
+          title: Text(
+            song.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            song.trackArtistId.value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () => unawaited(_playFromRow(song)),
+        );
+      },
+    );
+  }
+}
+
+class _GenreSongPlaceholder extends StatelessWidget {
+  const _GenreSongPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final baseColor = Theme.of(context)
+        .colorScheme
+        .surfaceContainerHighest
+        .withValues(alpha: 0.5);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            height: 12,
+            width: 180,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 10,
+            width: 120,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
       ),
     );
   }

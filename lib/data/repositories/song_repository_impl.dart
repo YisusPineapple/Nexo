@@ -672,6 +672,25 @@ List<FolderSummary> _computeFolders(List<String> filePaths) {
   return list;
 }
 
+bool _matchesMultiArtist(
+  String rawTrackArtistId,
+  String normalizedTarget,
+  MultiArtistRole role,
+) {
+  final artists = splitArtists(rawTrackArtistId);
+  if (artists.isEmpty) {
+    return false;
+  }
+  return switch (role) {
+    MultiArtistRole.all =>
+      artists.any((a) => normalizeArtist(a) == normalizedTarget),
+    MultiArtistRole.main => normalizeArtist(artists.first) == normalizedTarget,
+    MultiArtistRole.collaboration => artists.length > 1 &&
+        normalizeArtist(artists.first) != normalizedTarget &&
+        artists.skip(1).any((a) => normalizeArtist(a) == normalizedTarget),
+  };
+}
+
 Future<void> _defaultScanWorkerSpawner(
   List<ScanWorkerFileInput> files,
   String coverArtCacheDirectory,
@@ -1260,16 +1279,11 @@ class SongRepositoryImpl implements SongRepository {
     }
 
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
-
-    final orderColumn = switch (sortOption) {
-      SongSortOption.title => 'LOWER(s.title)',
-      SongSortOption.artist => 'LOWER(s.track_artist_id)',
-      SongSortOption.album => 'LOWER(s.album_id)',
-      SongSortOption.year => 's.year',
-      SongSortOption.duration => 's.duration_ms',
-      SongSortOption.dateAdded => 's.date_added_utc_ms',
-    };
-    final orderDir = isAscending ? 'ASC' : 'DESC';
+    final (orderColumn, orderDir) = _orderClauseSql(
+      sortOption,
+      isAscending,
+      alias: 's',
+    );
 
     try {
       final rows = await _db
@@ -1406,16 +1420,11 @@ class SongRepositoryImpl implements SongRepository {
     }
 
     final ftsQuery = terms.map((t) => '"${_escapeFts5Term(t)}"*').join(' ');
-
-    final orderColumn = switch (sortOption) {
-      SongSortOption.title => 'LOWER(s.title)',
-      SongSortOption.artist => 'LOWER(s.track_artist_id)',
-      SongSortOption.album => 'LOWER(s.album_id)',
-      SongSortOption.year => 's.year',
-      SongSortOption.duration => 's.duration_ms',
-      SongSortOption.dateAdded => 's.date_added_utc_ms',
-    };
-    final orderDir = isAscending ? 'ASC' : 'DESC';
+    final (orderColumn, orderDir) = _orderClauseSql(
+      sortOption,
+      isAscending,
+      alias: 's',
+    );
 
     return _db
         .customSelect(
@@ -1695,7 +1704,350 @@ class SongRepositoryImpl implements SongRepository {
             _mapRows(rows.map((row) => _db.songs.map(row.data)).toList()));
   }
 
+  @override
+  Stream<Result<List<Song>, Failure>> watchSongsByGenre(
+    String genre, {
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) {
+    if (genre.isEmpty || limit <= 0 || offset < 0) {
+      return Stream.value(const Ok(<Song>[]));
+    }
+
+    final (orderColumn, orderDir) = _orderClauseSql(sortOption, isAscending);
+
+    return _db
+        .customSelect(
+          'SELECT * FROM songs '
+          'WHERE INSTR(char(31) || genre_names || char(31), '
+          'char(31) || ? || char(31)) > 0 '
+          'ORDER BY $orderColumn $orderDir '
+          'LIMIT ? OFFSET ?',
+          variables: [
+            Variable.withString(genre),
+            Variable.withInt(limit),
+            Variable.withInt(offset),
+          ],
+          readsFrom: {_db.songs},
+        )
+        .watch()
+        .map((rows) {
+          try {
+            return _mapRows(rows.map((r) => _db.songs.map(r.data)).toList());
+          } catch (e) {
+            return Err(
+              UnexpectedFailure('Failed to watch songs by genre.', cause: e),
+            );
+          }
+        });
+  }
+
+  @override
+  Stream<Result<int, Failure>> watchSongsCountByGenre(String genre) {
+    if (genre.isEmpty) {
+      return Stream.value(const Ok(0));
+    }
+
+    return _db
+        .customSelect(
+          'SELECT COUNT(*) AS n FROM songs '
+          'WHERE INSTR(char(31) || genre_names || char(31), '
+          'char(31) || ? || char(31)) > 0',
+          variables: [Variable.withString(genre)],
+          readsFrom: {_db.songs},
+        )
+        .watch()
+        .map((rows) {
+          try {
+            return Ok(rows.first.data['n'] as int);
+          } catch (e) {
+            return Err(
+              UnexpectedFailure('Failed to count songs by genre.', cause: e),
+            );
+          }
+        });
+  }
+
+  @override
+  Future<Result<List<Song>, Failure>> getSongsByGenre(
+    String genre, {
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async {
+    if (genre.isEmpty) {
+      return const Ok(<Song>[]);
+    }
+
+    final (orderColumn, orderDir) = _orderClauseSql(sortOption, isAscending);
+
+    try {
+      final rows = await _db
+          .customSelect(
+            'SELECT * FROM songs '
+            'WHERE INSTR(char(31) || genre_names || char(31), '
+            'char(31) || ? || char(31)) > 0 '
+            'ORDER BY $orderColumn $orderDir',
+            variables: [Variable.withString(genre)],
+            readsFrom: {_db.songs},
+          )
+          .map((row) => _db.songs.map(row.data))
+          .get();
+      return _mapRows(rows);
+    } catch (e) {
+      return Err(
+        UnexpectedFailure('Failed to fetch songs by genre.', cause: e),
+      );
+    }
+  }
+
+  @override
+  Stream<Result<List<Song>, Failure>> watchSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) {
+    if (limit <= 0 || offset < 0) {
+      return Stream.value(const Ok(<Song>[]));
+    }
+
+    return _watchMatchingMultiArtistIds(
+      artistName,
+      role: role,
+      sortOption: sortOption,
+      isAscending: isAscending,
+    ).asyncMap((idsResult) async {
+      switch (idsResult) {
+        case Err(:final error):
+          return Err(error);
+        case Ok(value: final ids):
+          if (offset >= ids.length) {
+            return const Ok(<Song>[]);
+          }
+          final end = math.min(offset + limit, ids.length);
+          return _fetchSongsByOrderedIds(ids.sublist(offset, end));
+      }
+    });
+  }
+
+  @override
+  Stream<Result<int, Failure>> watchSongsCountByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+  }) {
+    final normalizedTarget = normalizeArtist(artistName);
+    if (normalizedTarget.isEmpty) {
+      return Stream.value(const Ok(0));
+    }
+
+    final ftsQuery = _buildMultiArtistFtsQuery(artistName);
+    final Selectable<QueryRow> query;
+    if (ftsQuery != null) {
+      query = _db.customSelect(
+        'SELECT s.track_artist_id FROM songs s '
+        'JOIN songs_fts ON songs_fts.rowid = s.rowid '
+        'WHERE songs_fts MATCH ?',
+        variables: [Variable.withString(ftsQuery)],
+        readsFrom: {_db.songs},
+      );
+    } else {
+      query = _db.customSelect(
+        'SELECT track_artist_id FROM songs',
+        readsFrom: {_db.songs},
+      );
+    }
+
+    return query.watch().map((rows) {
+      try {
+        var count = 0;
+        for (final row in rows) {
+          final rawArtist = row.read<String>('track_artist_id');
+          if (_matchesMultiArtist(rawArtist, normalizedTarget, role)) {
+            count++;
+          }
+        }
+        return Ok(count);
+      } catch (e) {
+        return Err(
+          UnexpectedFailure('Failed to count songs by artist.', cause: e),
+        );
+      }
+    });
+  }
+
+  @override
+  Future<Result<List<Song>, Failure>> getSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async {
+    final normalizedTarget = normalizeArtist(artistName);
+    if (normalizedTarget.isEmpty) {
+      return const Ok(<Song>[]);
+    }
+
+    final (orderColumn, orderDir) = _orderClauseSql(
+      sortOption,
+      isAscending,
+      alias: 's',
+    );
+    final ftsQuery = _buildMultiArtistFtsQuery(artistName);
+
+    try {
+      final List<QueryRow> rows;
+      if (ftsQuery != null) {
+        rows = await _db.customSelect(
+          'SELECT s.id, s.track_artist_id FROM songs s '
+          'JOIN songs_fts ON songs_fts.rowid = s.rowid '
+          'WHERE songs_fts MATCH ? '
+          'ORDER BY $orderColumn $orderDir',
+          variables: [Variable.withString(ftsQuery)],
+          readsFrom: {_db.songs},
+        ).get();
+      } else {
+        rows = await _db.customSelect(
+          'SELECT s.id, s.track_artist_id FROM songs s '
+          'ORDER BY $orderColumn $orderDir',
+          readsFrom: {_db.songs},
+        ).get();
+      }
+
+      final matchingIds = <int>[];
+      for (final row in rows) {
+        final rawArtist = row.read<String>('track_artist_id');
+        if (_matchesMultiArtist(rawArtist, normalizedTarget, role)) {
+          matchingIds.add(row.read<int>('id'));
+        }
+      }
+      return _fetchSongsByOrderedIds(matchingIds);
+    } catch (e) {
+      return Err(
+        UnexpectedFailure('Failed to fetch songs by artist.', cause: e),
+      );
+    }
+  }
+
   // --- Helpers ---
+
+  Stream<Result<List<int>, Failure>> _watchMatchingMultiArtistIds(
+    String artistName, {
+    required MultiArtistRole role,
+    required SongSortOption sortOption,
+    required bool isAscending,
+  }) {
+    final normalizedTarget = normalizeArtist(artistName);
+    if (normalizedTarget.isEmpty) {
+      return Stream.value(const Ok(<int>[]));
+    }
+
+    final (orderColumn, orderDir) = _orderClauseSql(
+      sortOption,
+      isAscending,
+      alias: 's',
+    );
+    final ftsQuery = _buildMultiArtistFtsQuery(artistName);
+
+    final Selectable<QueryRow> query;
+    if (ftsQuery != null) {
+      query = _db.customSelect(
+        'SELECT s.id, s.track_artist_id FROM songs s '
+        'JOIN songs_fts ON songs_fts.rowid = s.rowid '
+        'WHERE songs_fts MATCH ? '
+        'ORDER BY $orderColumn $orderDir',
+        variables: [Variable.withString(ftsQuery)],
+        readsFrom: {_db.songs},
+      );
+    } else {
+      query = _db.customSelect(
+        'SELECT s.id, s.track_artist_id FROM songs s '
+        'ORDER BY $orderColumn $orderDir',
+        readsFrom: {_db.songs},
+      );
+    }
+
+    return query.watch().map((rows) {
+      try {
+        final ids = <int>[];
+        for (final row in rows) {
+          final rawArtist = row.read<String>('track_artist_id');
+          if (_matchesMultiArtist(rawArtist, normalizedTarget, role)) {
+            ids.add(row.read<int>('id'));
+          }
+        }
+        return Ok(ids);
+      } catch (e) {
+        return Err(
+          UnexpectedFailure('Failed to watch songs by artist.', cause: e),
+        );
+      }
+    });
+  }
+
+  Future<Result<List<Song>, Failure>> _fetchSongsByOrderedIds(
+    List<int> ids,
+  ) async {
+    if (ids.isEmpty) {
+      return const Ok(<Song>[]);
+    }
+    try {
+      final byId = <int, SongRow>{};
+      const chunkSize = 500;
+      for (var i = 0; i < ids.length; i += chunkSize) {
+        final chunk = ids.sublist(i, math.min(i + chunkSize, ids.length));
+        final rows =
+            await (_db.select(_db.songs)..where((t) => t.id.isIn(chunk))).get();
+        for (final row in rows) {
+          byId[row.id] = row;
+        }
+      }
+      final orderedRows = <SongRow>[
+        for (final id in ids)
+          if (byId.containsKey(id)) byId[id]!,
+      ];
+      return _mapRows(orderedRows);
+    } catch (e) {
+      return Err(
+        UnexpectedFailure('Failed to fetch songs by ids.', cause: e),
+      );
+    }
+  }
+
+  String? _buildMultiArtistFtsQuery(String artistName) {
+    final tokens = RegExp(r'[\p{L}\p{N}]+', unicode: true)
+        .allMatches(artistName)
+        .map((m) => m.group(0)!)
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) {
+      return null;
+    }
+    return tokens
+        .map((t) => 'track_artist_id : "${_escapeFts5Term(t)}"')
+        .join(' ');
+  }
+
+  (String, String) _orderClauseSql(
+    SongSortOption option,
+    bool isAscending, {
+    String alias = '',
+  }) {
+    final prefix = alias.isEmpty ? '' : '$alias.';
+    final orderColumn = switch (option) {
+      SongSortOption.title => 'LOWER(${prefix}title)',
+      SongSortOption.artist => 'LOWER(${prefix}track_artist_id)',
+      SongSortOption.album => 'LOWER(${prefix}album_id)',
+      SongSortOption.year => '${prefix}year',
+      SongSortOption.duration => '${prefix}duration_ms',
+      SongSortOption.dateAdded => '${prefix}date_added_utc_ms',
+    };
+    final orderDir = isAscending ? 'ASC' : 'DESC';
+    return (orderColumn, orderDir);
+  }
 
   OrderingTerm Function($SongsTable) _buildOrderClause(
       SongSortOption option, bool isAscending) {

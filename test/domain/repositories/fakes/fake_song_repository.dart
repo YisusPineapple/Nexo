@@ -154,6 +154,46 @@ class FakeSongRepository implements SongRepository {
     return filtered;
   }
 
+  List<Song> _songsForGenre(
+    String genre, {
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) {
+    if (genre.isEmpty) {
+      return const [];
+    }
+    final filtered = _songs.where((s) => s.genreNames.contains(genre)).toList();
+    filtered.sort((a, b) => _compare(a, b, sortOption, isAscending));
+    return filtered;
+  }
+
+  List<Song> _songsForMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) {
+    final target = normalizeArtist(artistName);
+    if (target.isEmpty) {
+      return const [];
+    }
+    final filtered = _songs.where((song) {
+      final artists = splitArtists(song.trackArtistId.value);
+      if (artists.isEmpty) {
+        return false;
+      }
+      return switch (role) {
+        MultiArtistRole.all => artists.any((a) => normalizeArtist(a) == target),
+        MultiArtistRole.main => normalizeArtist(artists.first) == target,
+        MultiArtistRole.collaboration => artists.length > 1 &&
+            normalizeArtist(artists.first) != target &&
+            artists.skip(1).any((a) => normalizeArtist(a) == target),
+      };
+    }).toList();
+    filtered.sort((a, b) => _compare(a, b, sortOption, isAscending));
+    return filtered;
+  }
+
   @override
   Future<Result<List<Song>, Failure>> getAllSongs({
     SongSortOption sortOption = SongSortOption.title,
@@ -448,5 +488,98 @@ class FakeSongRepository implements SongRepository {
   Stream<Result<List<Song>, Failure>> watchSongsByFolder(
       String folderPath) async* {
     yield Ok(_songs.where((s) => s.filePath.startsWith(folderPath)).toList());
+  }
+
+  @override
+  Stream<Result<List<Song>, Failure>> watchSongsByGenre(
+    String genre, {
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async* {
+    if (limit <= 0 || offset < 0) {
+      yield const Ok(<Song>[]);
+      return;
+    }
+    final sorted = _songsForGenre(
+      genre,
+      sortOption: sortOption,
+      isAscending: isAscending,
+    );
+    if (offset >= sorted.length) {
+      yield const Ok(<Song>[]);
+      return;
+    }
+    final end = (offset + limit).clamp(0, sorted.length);
+    yield Ok(List.unmodifiable(sorted.sublist(offset, end)));
+  }
+
+  @override
+  Stream<Result<int, Failure>> watchSongsCountByGenre(String genre) async* {
+    yield Ok(_songsForGenre(genre).length);
+  }
+
+  @override
+  Future<Result<List<Song>, Failure>> getSongsByGenre(
+    String genre, {
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async {
+    return Ok(List.unmodifiable(_songsForGenre(
+      genre,
+      sortOption: sortOption,
+      isAscending: isAscending,
+    )));
+  }
+
+  @override
+  Stream<Result<List<Song>, Failure>> watchSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    required int offset,
+    required int limit,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async* {
+    if (limit <= 0 || offset < 0) {
+      yield const Ok(<Song>[]);
+      return;
+    }
+    final sorted = _songsForMultiArtist(
+      artistName,
+      role: role,
+      sortOption: sortOption,
+      isAscending: isAscending,
+    );
+    if (offset >= sorted.length) {
+      yield const Ok(<Song>[]);
+      return;
+    }
+    final end = (offset + limit).clamp(0, sorted.length);
+    yield Ok(List.unmodifiable(sorted.sublist(offset, end)));
+  }
+
+  @override
+  Stream<Result<int, Failure>> watchSongsCountByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+  }) async* {
+    yield Ok(_songsForMultiArtist(artistName, role: role).length);
+  }
+
+  @override
+  Future<Result<List<Song>, Failure>> getSongsByMultiArtist(
+    String artistName, {
+    MultiArtistRole role = MultiArtistRole.all,
+    SongSortOption sortOption = SongSortOption.title,
+    bool isAscending = true,
+  }) async {
+    return Ok(List.unmodifiable(_songsForMultiArtist(
+      artistName,
+      role: role,
+      sortOption: sortOption,
+      isAscending: isAscending,
+    )));
   }
 }
