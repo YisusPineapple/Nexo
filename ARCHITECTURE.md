@@ -130,9 +130,12 @@ needs a code change.
   this before adding hard deletes (`songs_table.dart`).
 - The scanner upserts on `file_path`, which is `UNIQUE`. A rescan of the same
   path keeps its id, because the upsert does not write the id. A renamed or moved
-  file has a new path, so the upsert inserts it as a new row. The packed sources
-  neither remove nor flag the old row. What should happen to it is an open item
-  in `STATUS.md`.
+  file has a new path, so the upsert inserts it as a new row. During a full
+  `refresh()`, `SongRepositoryImpl` marks any active row whose `file_path` is no
+  longer present (deleted, renamed, moved, excluded, or under a removed folder)
+  as `is_missing = 1` without hard-deleting it, and catalog, grouped, and search
+  queries filter `is_missing = 0`. If the original path reappears on a later
+  scan, the upsert flips `is_missing` back to `0` and preserves the original id.
 - Foreign keys are declared, but `PRAGMA foreign_keys` is off, so SQLite does not
   enforce them at runtime.
 

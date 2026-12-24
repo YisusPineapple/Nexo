@@ -8,20 +8,20 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `67b406e` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `5ccede2` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 67b406e..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 5ccede2..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
-- **Drift `schemaVersion`:** 18.
+- **Drift `schemaVersion`:** 19.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `67b406e`, `2026-12-23`).
-- **`flutter test`:** 405 passed, 1 skipped (run on `67b406e`). The skipped
+- **`flutter analyze`:** 0 issues (run on `5ccede2`, `2026-12-24`).
+- **`flutter test`:** 424 passed, 1 skipped (run on `5ccede2`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -39,7 +39,7 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order:
 
-1. **`T5`** (SQL query + pagination for `multiArtistSongsProvider` and `genreSongsProvider`), orphan song policy (`is_missing = 1` vs delete), and configurable *For You* play-registration threshold.
+- None currently queued. Next candidates from section 5: physical-device UI verification / screencasts for recent changes (`T5`, `is_missing`, *For You* play threshold) or crossfade pause/stale-progress edge cases.
 
 ## 4. Gates and blockers
 
@@ -61,6 +61,12 @@ Active queue, in order:
 
 ## 5. Backlog (not blocking)
 
+- **T5 / *For You* threshold / pluralization device verification.**
+  Implementation and unit/SQL/migration tests passed on `5ccede2`; manual UI
+  screencast (30s) and physical-device check (Settings threshold selector,
+  live `25%` / `50% / 4 min` / `completion` *For You* recording, paginated
+  Artist/Genre detail scroll, and `refresh()` hiding deleted/moved tracks)
+  remain pending (`AGENTS.md` §6, §10).
 - **Surface failed-scan count in UI (SnackBar/summary).** `d4460e6` counts and
   logs scan failures safely via `CrashLogger` (`scan_errors`), while
   `SongRepository` still returns `Result<void, Failure>`. Expose a scan summary
@@ -104,25 +110,17 @@ Active queue, in order:
 - **T7 platform format-decode audit.** Standalone AC4 containers and full
   cross-platform matrix pending device pass (`CHIHIRO.mp4` and `id=2259 format=aiff`
   verified on TECNO KJ5).
-- **T5.** SQL query + pagination for `multiArtistSongsProvider` and
-  `genreSongsProvider` (detail screens already migrated to
-  `SliverFixedExtentList` / `itemExtent: 72.0` in `2950c0f`).
-- **Configurable *For You* scrobble threshold** (Last.fm-style e.g. `50%` / `4 min`
-  vs full completion) + pluralization polish (`1 song` / `1 album` / `1 collab`).
 - **Genres / Artist UX polish.** `maxLines: 2` / `Tooltip` for long genres, hide
   `AlphabeticalScrollView` rail on non-scrollable lists, side-by-side desktop
   header for Artist/Album details, and custom About/UI redesign.
 - **Regression test for `watchSongsByFolder` prefix boundary** (`/music/Pop` vs
   `/music/Pop Rock/`) in `test/data/repositories/song_repository_impl_test.dart`.
-- **Renamed, moved, deleted, and removed-folder songs.** Confirm policy
-  (`is_missing = 1` + filtering vs transactional delete) and align docstrings
-  in `song_id.dart` and `songs_table.dart`.
 - **Process / CLI hygiene:** amend `AGENTS.md` §5 & `CONVENTIONS.md` if
   allowing targeted tool diffs, verify `repomix` ignores `*.g.dart` / `pubspec.lock`,
   and check `setup-java` v5 / Node 24 CI warnings.
 - **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
   Carried over as non-blocking backlog items. The `flutter test` output on
-  `67b406e` still prints the Drift "multiple `AppDatabase` instances" warning
+  `5ccede2` still prints the Drift "multiple `AppDatabase` instances" warning
   in `song_repository_impl_test.dart`, `song_repository_selective_upsert_test.dart`
   and `backup_repository_impl_test.dart`.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
@@ -131,6 +129,9 @@ Active queue, in order:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Configurable *For You* offline play threshold (schema 19) & pluralization polish | `5ccede2` (`2026-12-24`) | Added `PlayLogThreshold` (`quarter` 25% default, `half` 50%/4m, `completion`) in `AppPreferences` + Drift v19 migration (`migration_v18_to_v19_test.dart`, plus schema-19 assertion updates across v14–v17 migration/backup tests), pure `PlayLogTracker` (`play_log_tracker_test.dart`, ignores seek jumps, counts `<30s` on completion), Settings selector, and singular/plural labels (`song`/`album`/`collab`) in `ArtistsScreen`, `AlbumsScreen`, and `QueueScreen`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 424 passed, 1 skipped. Device UI verification pending in section 5. |
+| Orphan song policy (`is_missing = 1` soft-delete) | `298afb7` (`2026-12-24`) | `SongRepositoryImpl.refresh()` marks deleted, renamed, moved, excluded, and removed-folder paths as `is_missing = 1` without hard-deleting (`indexDirectories` subset scans leave other indexed folders untouched; restoring original path clears `is_missing` and preserves `SongId`), all catalog/grouped/search queries filter `is_missing = 0`, docstrings aligned in `song_id.dart` and `songs_table.dart`, and `FakeSongRepository` + `song_repository_orphan_policy_test.dart` added. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 416 passed, 1 skipped. |
+| T5: SQL query & pagination for `multiArtistSongsProvider` and `genreSongsProvider` | `ec59ce4` (`2026-12-24`) | Replaced full-library Dart filtering with exact SQL `INSTR(char(31)...)` genre pagination and FTS5 prefilter + `artist_splitter` multi-artist pagination (`MultiArtistRole`: `all`, `main`, `collaboration`) via `UseCase`s and 50-row / 4-page LRU `AutoDisposeFamilyNotifier`s (`grouped_library_providers.dart`), plus `song_repository_group_queries_test.dart` and `grouped_library_providers_test.dart`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 414 passed, 1 skipped. |
 | CI release gates & license bundling | `89c0b91`..`2e2e024` (`2026-12-23`) | CI Run #162 green across Android/Linux/Windows. Removed unused `share_plus` (`89c0b91`). Formatted 42 files with `dart format` (`a6e3fc0`). Bundled verbatim GPLv3 `LICENSE` and Outfit `assets/fonts/OFL.txt` loaded via `rootBundle` in `settings_screen.dart` (`67b406e`). Added CI `dart format --output=none --set-exit-if-changed` and arm64-v8a 64-bit `.so` check (`c66d67f`). Aligned worker isolate delay to 10 ms in `AGENTS.md` §1 (`2e2e024`). `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped. |
 | Linux runner icon & "Nexo" window title | `f72b0a2` (`2026-12-23`) | Local `flutter build linux --release` and CI `Build Linux Binary` (`ubuntu-22.04`, `x86-64-v1` + GLib symbol check, `./data/nexo.png` in `nexo-linux-x64.tar.gz`) green. Verified on X11 (`SESSION=x11`, `data/nexo.png` `164K`, zero icon warnings): titlebar, taskbar, and Alt-Tab show `"Nexo"` and the app icon. Pending Wayland/`.desktop`/`APPLICATION_ID` (`Com exam...`), NVIDIA 390.157 exit `SIGSEGV`, and 30s screencast noted in section 5. |
 | Linux desktop memory: glibc malloc tuning + ADR-004 | `300409e`, `46e9827` | E5800 `smaps_rollup`: PSS median `296` → `214`/`221 MiB`; owner reported normal playback. `flutter analyze` 0 issues and `flutter test` 405 passed, 1 skipped on `46e9827`. |
