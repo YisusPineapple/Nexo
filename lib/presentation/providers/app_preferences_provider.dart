@@ -54,8 +54,13 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     await _save(updated);
   }
 
-  Future<void> updatePlayLogThreshold(PlayLogThreshold threshold) async {
-    final updated = state.copyWith(playLogThreshold: threshold);
+  Future<void> updatePlayLogThresholdPercent(int percent) async {
+    final updated = state.copyWith(playLogThresholdPercent: percent);
+    await _save(updated);
+  }
+
+  Future<void> updatePlayLogMaxCapMinutes(int minutes) async {
+    final updated = state.copyWith(playLogMaxCapMinutes: minutes);
     await _save(updated);
   }
 

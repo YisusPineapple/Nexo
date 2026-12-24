@@ -26,9 +26,19 @@ class AppPreferencesTable extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get useSystemFont =>
       boolean().withDefault(const Constant(false))();
+
+  /// Legacy schema-19 column kept for backwards-safe migration.
   TextColumn get playLogThreshold => text()
       .map(const PlayLogThresholdConverter())
       .withDefault(const Constant('quarter'))();
+
+  /// Percentage (1..100) of track duration to log a play (`100` = completion).
+  IntColumn get playLogThresholdPercent =>
+      integer().withDefault(const Constant(25))();
+
+  /// Max minutes cap (0..15) for long tracks (`0` = no cap).
+  IntColumn get playLogMaxCapMinutes =>
+      integer().withDefault(const Constant(4))();
 
   @override
   Set<Column> get primaryKey => {id};

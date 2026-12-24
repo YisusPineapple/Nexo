@@ -467,15 +467,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  String _getPlayLogThresholdLabel(PlayLogThreshold threshold) {
-    switch (threshold) {
-      case PlayLogThreshold.quarter:
-        return '25%';
-      case PlayLogThreshold.half:
-        return '50% / 4 MIN';
-      case PlayLogThreshold.completion:
-        return 'COMPLETION';
+  int _snapPlayLogPercent(double value) {
+    if (value <= 2.5) {
+      return 1;
     }
+    return ((value / 5).round() * 5).clamp(5, 100);
   }
 
   @override
@@ -514,6 +510,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               .toDouble()
               .clamp(0.0, maxCrossfadeSeconds);
           final persistedSpeed = settings.speed.multiplier.clamp(0.5, 2.0);
+          final persistedPlayPercent =
+              prefs.playLogThresholdPercent.toDouble().clamp(
+                    AppPreferences.minPlayLogThresholdPercent.toDouble(),
+                    AppPreferences.maxPlayLogThresholdPercent.toDouble(),
+                  );
+          final persistedMaxCapMinutes =
+              prefs.playLogMaxCapMinutes.toDouble().clamp(
+                    AppPreferences.minPlayLogMaxCapMinutes.toDouble(),
+                    AppPreferences.maxPlayLogMaxCapMinutes.toDouble(),
+                  );
 
           return ListView(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -744,37 +750,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     },
                   ),
                   const _GroupDivider(),
-                  ListTile(
-                    leading: const Icon(PhosphorIconsRegular.clock),
-                    title: const Text('For You Play Threshold'),
-                    subtitle: const Text(
-                      'When a song counts toward offline play history '
-                      '(tracks under 30s count on completion)',
-                    ),
-                    trailing: DropdownButton<PlayLogThreshold>(
-                      value: prefs.playLogThreshold,
-                      underline: const SizedBox(),
-                      icon:
-                          const Icon(PhosphorIconsRegular.caretDown, size: 16),
-                      items: PlayLogThreshold.values
-                          .map((threshold) => DropdownMenuItem(
-                                value: threshold,
-                                child: Text(
-                                  _getPlayLogThresholdLabel(threshold),
-                                ),
-                              ))
-                          .toList(),
-                      onChanged: (threshold) {
-                        if (threshold != null) {
-                          unawaited(
-                            ref
-                                .read(appPreferencesProvider.notifier)
-                                .updatePlayLogThreshold(threshold),
-                          );
-                        }
-                      },
+                  const ListTile(
+                    leading: Icon(PhosphorIconsRegular.clock),
+                    title: Text('For You Play History'),
+                    subtitle: Text(
+                      'Tracks under 30s always count on completion',
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
+                    child: _SmoothSliderControl(
+                      key: const ValueKey('play_log_threshold_percent_slider'),
+                      value: persistedPlayPercent,
+                      min: AppPreferences.minPlayLogThresholdPercent.toDouble(),
+                      max: AppPreferences.maxPlayLogThresholdPercent.toDouble(),
+                      labelBuilder: (val) {
+                        final pct = _snapPlayLogPercent(val);
+                        return pct >= 100
+                            ? 'Play Threshold: 100% (Completion only)'
+                            : 'Play Threshold: $pct%';
+                      },
+                      snapValue: (val) => _snapPlayLogPercent(val).toDouble(),
+                      onCommit: (val) => ref
+                          .read(appPreferencesProvider.notifier)
+                          .updatePlayLogThresholdPercent(
+                            _snapPlayLogPercent(val),
+                          ),
+                    ),
+                  ),
+                  if (prefs.playLogThresholdPercent < 100)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
+                      child: _SmoothSliderControl(
+                        key: const ValueKey('play_log_max_cap_minutes_slider'),
+                        value: persistedMaxCapMinutes,
+                        min: AppPreferences.minPlayLogMaxCapMinutes.toDouble(),
+                        max: AppPreferences.maxPlayLogMaxCapMinutes.toDouble(),
+                        labelBuilder: (val) {
+                          final mins = val.round();
+                          return mins == 0
+                              ? 'Long-Track Cap: No cap'
+                              : 'Long-Track Cap: $mins min';
+                        },
+                        snapValue: (val) => val.round().toDouble(),
+                        onCommit: (val) => ref
+                            .read(appPreferencesProvider.notifier)
+                            .updatePlayLogMaxCapMinutes(val.round()),
+                      ),
+                    ),
                   const _GroupDivider(),
                   ListTile(
                     leading: const Icon(PhosphorIconsRegular.arrowsClockwise),

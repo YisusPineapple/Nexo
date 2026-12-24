@@ -47,12 +47,12 @@ void main() {
   });
 
   group('Schema 19 — play_log_threshold in app_preferences_table', () {
-    test('fresh install (onCreate) creates v19 schema defaulting to quarter',
+    test('fresh install (onCreate) creates current schema with legacy default',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 19);
+        expect(await _readSchemaVersion(db), 20);
 
         final cols = await _readPrefsColumns(db);
         expect(cols, contains('play_log_threshold'));
@@ -65,7 +65,7 @@ void main() {
     });
 
     test(
-        'v18 -> v19 migration adds play_log_threshold defaulting to quarter '
+        'v18 -> current migration adds play_log_threshold defaulting to quarter '
         'and preserves existing preferences', () async {
       final raw = sqlite.sqlite3.open(dbFile.path);
       try {
@@ -87,7 +87,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 19);
+        expect(await _readSchemaVersion(db), 20);
 
         final cols = await _readPrefsColumns(db);
         expect(cols, contains('play_log_threshold'));

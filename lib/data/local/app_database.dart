@@ -63,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 19;
+  int get schemaVersion => 20;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -83,6 +83,8 @@ class AppDatabase extends _$AppDatabase {
               lyricsHighlightWords: const Value(true),
               useSystemFont: const Value(false),
               playLogThreshold: const Value(PlayLogThreshold.quarter),
+              playLogThresholdPercent: const Value(25),
+              playLogMaxCapMinutes: const Value(4),
             ),
           );
         },
@@ -169,8 +171,54 @@ class AppDatabase extends _$AppDatabase {
           if (from < 19) {
             await _addPlayLogThresholdColumn(m);
           }
+          if (from < 20) {
+            await _addPlayLogSliderColumns(m);
+          }
         },
       );
+
+  /// Schema 20 migration: adds configurable percentage and minute-cap columns
+  /// for offline play history (`play_log_threshold_percent` 1..100, default 25;
+  /// `play_log_max_cap_minutes` 0..15, default 4 where 0 disables the cap).
+  /// Migrates legacy `play_log_threshold` values when upgrading from schema 19.
+  Future<void> _addPlayLogSliderColumns(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    if (!existingCols.contains('play_log_threshold_percent')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.playLogThresholdPercent,
+      );
+      if (existingCols.contains('play_log_threshold')) {
+        await customStatement('''
+          UPDATE app_preferences_table
+          SET play_log_threshold_percent = CASE play_log_threshold
+            WHEN 'quarter' THEN 25
+            WHEN 'half' THEN 50
+            WHEN 'completion' THEN 100
+            ELSE 25
+          END;
+        ''');
+      }
+    }
+
+    if (!existingCols.contains('play_log_max_cap_minutes')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.playLogMaxCapMinutes,
+      );
+    }
+  }
 
   /// Schema 19 migration: adds configurable offline play-history threshold to
   /// `app_preferences_table` defaulting to `'quarter'` (25%). Creates the

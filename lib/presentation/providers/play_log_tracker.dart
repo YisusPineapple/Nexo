@@ -1,18 +1,15 @@
 import 'dart:math' as math;
 
-import '../../domain/entities/app_preferences.dart';
 import '../../domain/value_objects/song_id.dart';
 
 /// Pure, timer-free tracker that decides when a song play should be recorded
-/// in Nexo's offline listening history (`For You`), honoring
-/// [PlayLogThreshold].
+/// in Nexo's offline listening history (`For You`).
 ///
 /// Accumulates only forward playback deltas within [_maxTickDelta] while
 /// playing, so seeking straight to the end of a track does not trigger a false
 /// play count.
 class PlayLogTracker {
   static const Duration minDurationForPartialThreshold = Duration(seconds: 30);
-  static const Duration maxHalfThresholdDuration = Duration(minutes: 4);
   static const Duration _maxTickDelta = Duration(seconds: 3);
   static const Duration _restartJumpThreshold = Duration(seconds: 5);
   static const Duration _restartTargetWindow = Duration(seconds: 5);
@@ -32,11 +29,13 @@ class PlayLogTracker {
   }
 
   /// Evaluates a position update and returns the [SongId] to log when the
-  /// configured [threshold] is reached, or `null` otherwise.
+  /// configured [thresholdPercent] (1..100, `100` = completion only) or
+  /// [maxCapMinutes] (0..15, `0` = no cap) is reached, or `null` otherwise.
   SongId? onPosition(
     Duration position, {
     required bool isPlaying,
-    required PlayLogThreshold threshold,
+    required int thresholdPercent,
+    required int maxCapMinutes,
     required Duration? duration,
     required SongId? songId,
   }) {
@@ -74,7 +73,7 @@ class PlayLogTracker {
 
     if (!isPlaying ||
         _hasLoggedCurrentPlay ||
-        threshold == PlayLogThreshold.completion ||
+        thresholdPercent >= 100 ||
         previous == null) {
       return null;
     }
@@ -86,7 +85,11 @@ class PlayLogTracker {
 
     _accumulatedListenMs += delta.inMilliseconds;
 
-    final requiredMs = _requiredListenMs(_currentDuration, threshold);
+    final requiredMs = _requiredListenMs(
+      _currentDuration,
+      thresholdPercent,
+      maxCapMinutes,
+    );
     if (requiredMs != null && _accumulatedListenMs >= requiredMs) {
       _hasLoggedCurrentPlay = true;
       return songId;
@@ -115,18 +118,25 @@ class PlayLogTracker {
     return alreadyLogged ? null : songId;
   }
 
-  int? _requiredListenMs(Duration? duration, PlayLogThreshold threshold) {
-    if (duration == null || duration < minDurationForPartialThreshold) {
+  int? _requiredListenMs(
+    Duration? duration,
+    int thresholdPercent,
+    int maxCapMinutes,
+  ) {
+    if (duration == null ||
+        duration < minDurationForPartialThreshold ||
+        thresholdPercent >= 100) {
       return null;
     }
-    final durationMs = duration.inMilliseconds;
-    return switch (threshold) {
-      PlayLogThreshold.quarter => (durationMs * 0.25).round(),
-      PlayLogThreshold.half => math.min(
-          (durationMs * 0.5).round(),
-          maxHalfThresholdDuration.inMilliseconds,
-        ),
-      PlayLogThreshold.completion => null,
-    };
+    final clampedPercent = thresholdPercent.clamp(1, 99);
+    final percentMs =
+        (duration.inMilliseconds * (clampedPercent / 100.0)).round();
+    if (maxCapMinutes > 0) {
+      return math.min(
+        percentMs,
+        Duration(minutes: maxCapMinutes).inMilliseconds,
+      );
+    }
+    return percentMs;
   }
 }

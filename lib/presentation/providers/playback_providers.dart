@@ -108,11 +108,12 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       final isPlaying = ref.read(playingStreamProvider).valueOrNull ?? false;
       final duration =
           ref.read(durationStreamProvider).valueOrNull ?? currentSong?.duration;
-      final threshold = ref.read(appPreferencesProvider).playLogThreshold;
+      final prefs = ref.read(appPreferencesProvider);
       final loggedId = _playLogTracker.onPosition(
         position,
         isPlaying: isPlaying,
-        threshold: threshold,
+        thresholdPercent: prefs.playLogThresholdPercent,
+        maxCapMinutes: prefs.playLogMaxCapMinutes,
         duration: duration,
         songId: currentSong?.id,
       );

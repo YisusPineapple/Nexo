@@ -28,19 +28,12 @@ enum LyricsFontSize {
   extraLarge,
 }
 
-/// Offline listening threshold used to record a song play in For You history.
-///
-/// Tracks shorter than 30 seconds are only recorded on natural completion
-/// so rapid skipping through intros or interludes does not skew history.
+/// Legacy schema-19 enum kept solely for Drift column compatibility.
+/// Active configuration uses [AppPreferences.playLogThresholdPercent] and
+/// [AppPreferences.playLogMaxCapMinutes].
 enum PlayLogThreshold {
-  /// Record after listening to 25% of the track duration.
   quarter,
-
-  /// Record after listening to 50% of the track duration or 4 minutes,
-  /// whichever comes first.
   half,
-
-  /// Record only when the track finishes playing naturally.
   completion,
 }
 
@@ -54,8 +47,17 @@ final class AppPreferences {
     required this.lyricsBlurEnabled,
     required this.lyricsHighlightWords,
     required this.useSystemFont,
-    required this.playLogThreshold,
+    required this.playLogThresholdPercent,
+    required this.playLogMaxCapMinutes,
   });
+
+  static const int minPlayLogThresholdPercent = 1;
+  static const int maxPlayLogThresholdPercent = 100;
+  static const int defaultPlayLogThresholdPercent = 25;
+
+  static const int minPlayLogMaxCapMinutes = 0; // 0 disables the cap.
+  static const int maxPlayLogMaxCapMinutes = 15;
+  static const int defaultPlayLogMaxCapMinutes = 4;
 
   final bool isOnboardingCompleted;
   final PerformanceProfile performanceProfile;
@@ -65,7 +67,14 @@ final class AppPreferences {
   final bool lyricsBlurEnabled;
   final bool lyricsHighlightWords;
   final bool useSystemFont;
-  final PlayLogThreshold playLogThreshold;
+
+  /// Percentage of track duration required before recording a play in offline
+  /// history (1..100). `100` records only on natural completion.
+  final int playLogThresholdPercent;
+
+  /// Maximum listening cap in minutes for long tracks (0..15). `0` disables
+  /// the cap and uses [playLogThresholdPercent] strictly.
+  final int playLogMaxCapMinutes;
 
   static const AppPreferences defaults = AppPreferences._(
     isOnboardingCompleted: false,
@@ -76,7 +85,8 @@ final class AppPreferences {
     lyricsBlurEnabled: true,
     lyricsHighlightWords: true,
     useSystemFont: false,
-    playLogThreshold: PlayLogThreshold.quarter,
+    playLogThresholdPercent: defaultPlayLogThresholdPercent,
+    playLogMaxCapMinutes: defaultPlayLogMaxCapMinutes,
   );
 
   static Result<AppPreferences, Failure> create({
@@ -88,7 +98,8 @@ final class AppPreferences {
     bool lyricsBlurEnabled = true,
     bool lyricsHighlightWords = true,
     bool useSystemFont = false,
-    PlayLogThreshold playLogThreshold = PlayLogThreshold.quarter,
+    int playLogThresholdPercent = defaultPlayLogThresholdPercent,
+    int playLogMaxCapMinutes = defaultPlayLogMaxCapMinutes,
   }) {
     return Ok(AppPreferences._(
       isOnboardingCompleted: isOnboardingCompleted,
@@ -99,7 +110,14 @@ final class AppPreferences {
       lyricsBlurEnabled: lyricsBlurEnabled,
       lyricsHighlightWords: lyricsHighlightWords,
       useSystemFont: useSystemFont,
-      playLogThreshold: playLogThreshold,
+      playLogThresholdPercent: playLogThresholdPercent.clamp(
+        minPlayLogThresholdPercent,
+        maxPlayLogThresholdPercent,
+      ),
+      playLogMaxCapMinutes: playLogMaxCapMinutes.clamp(
+        minPlayLogMaxCapMinutes,
+        maxPlayLogMaxCapMinutes,
+      ),
     ));
   }
 
@@ -112,7 +130,8 @@ final class AppPreferences {
     bool? lyricsBlurEnabled,
     bool? lyricsHighlightWords,
     bool? useSystemFont,
-    PlayLogThreshold? playLogThreshold,
+    int? playLogThresholdPercent,
+    int? playLogMaxCapMinutes,
   }) {
     return AppPreferences._(
       isOnboardingCompleted:
@@ -124,7 +143,13 @@ final class AppPreferences {
       lyricsBlurEnabled: lyricsBlurEnabled ?? this.lyricsBlurEnabled,
       lyricsHighlightWords: lyricsHighlightWords ?? this.lyricsHighlightWords,
       useSystemFont: useSystemFont ?? this.useSystemFont,
-      playLogThreshold: playLogThreshold ?? this.playLogThreshold,
+      playLogThresholdPercent:
+          (playLogThresholdPercent ?? this.playLogThresholdPercent).clamp(
+        minPlayLogThresholdPercent,
+        maxPlayLogThresholdPercent,
+      ),
+      playLogMaxCapMinutes: (playLogMaxCapMinutes ?? this.playLogMaxCapMinutes)
+          .clamp(minPlayLogMaxCapMinutes, maxPlayLogMaxCapMinutes),
     );
   }
 
@@ -140,7 +165,8 @@ final class AppPreferences {
           other.lyricsBlurEnabled == lyricsBlurEnabled &&
           other.lyricsHighlightWords == lyricsHighlightWords &&
           other.useSystemFont == useSystemFont &&
-          other.playLogThreshold == playLogThreshold);
+          other.playLogThresholdPercent == playLogThresholdPercent &&
+          other.playLogMaxCapMinutes == playLogMaxCapMinutes);
 
   @override
   int get hashCode => Object.hash(
@@ -152,6 +178,7 @@ final class AppPreferences {
         lyricsBlurEnabled,
         lyricsHighlightWords,
         useSystemFont,
-        playLogThreshold,
+        playLogThresholdPercent,
+        playLogMaxCapMinutes,
       );
 }

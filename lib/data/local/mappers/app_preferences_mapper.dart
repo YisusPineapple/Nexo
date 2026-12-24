@@ -18,7 +18,8 @@ class AppPreferencesMapper {
       lyricsBlurEnabled: row.lyricsBlurEnabled,
       lyricsHighlightWords: row.lyricsHighlightWords,
       useSystemFont: row.useSystemFont,
-      playLogThreshold: row.playLogThreshold,
+      playLogThresholdPercent: row.playLogThresholdPercent,
+      playLogMaxCapMinutes: row.playLogMaxCapMinutes,
     );
   }
 
@@ -33,7 +34,8 @@ class AppPreferencesMapper {
       lyricsBlurEnabled: Value(entity.lyricsBlurEnabled),
       lyricsHighlightWords: Value(entity.lyricsHighlightWords),
       useSystemFont: Value(entity.useSystemFont),
-      playLogThreshold: Value(entity.playLogThreshold),
+      playLogThresholdPercent: Value(entity.playLogThresholdPercent),
+      playLogMaxCapMinutes: Value(entity.playLogMaxCapMinutes),
     );
   }
 }
