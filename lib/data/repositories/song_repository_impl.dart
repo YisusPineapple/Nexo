@@ -828,6 +828,7 @@ class SongRepositoryImpl implements SongRepository {
       directoryPaths,
       onProgress: onProgress,
       skipUnchanged: true,
+      markMissingOutsideScan: false,
     );
   }
 
@@ -848,6 +849,7 @@ class SongRepositoryImpl implements SongRepository {
       paths,
       onProgress: onProgress,
       skipUnchanged: !forceFullRescan,
+      markMissingOutsideScan: true,
     );
   }
 
@@ -855,6 +857,7 @@ class SongRepositoryImpl implements SongRepository {
     List<String> directoryPaths, {
     void Function(int current, int total)? onProgress,
     required bool skipUnchanged,
+    required bool markMissingOutsideScan,
   }) async {
     if (_isScanning) {
       return const Err(
@@ -904,6 +907,17 @@ class SongRepositoryImpl implements SongRepository {
     );
 
     if (allFiles.isEmpty) {
+      if (markMissingOutsideScan && _restoreCancelEpoch == startEpoch) {
+        try {
+          await _markMissingNotIn(const <String>{});
+        } catch (e) {
+          _isScanning = false;
+          wallWatch.stop();
+          return Err(
+            UnexpectedFailure('Failed to mark missing songs: $e', cause: e),
+          );
+        }
+      }
       _isScanning = false;
       wallWatch.stop();
       scanProfile.log(
@@ -923,6 +937,7 @@ class SongRepositoryImpl implements SongRepository {
       wallWatch: wallWatch,
       cancelEpoch: startEpoch,
       skipUnchanged: skipUnchanged,
+      markMissingOutsideScan: markMissingOutsideScan,
     );
   }
 
@@ -934,6 +949,7 @@ class SongRepositoryImpl implements SongRepository {
     Stopwatch? wallWatch,
     required int cancelEpoch,
     required bool skipUnchanged,
+    bool markMissingOutsideScan = false,
   }) async {
     final passWallWatch = wallWatch ?? (Stopwatch()..start());
 
@@ -1156,6 +1172,12 @@ class SongRepositoryImpl implements SongRepository {
               activeWorkers--;
               if (activeWorkers == 0) {
                 await enqueueFlush(drainAll: true);
+                if (markMissingOutsideScan &&
+                    _restoreCancelEpoch == cancelEpoch) {
+                  await _markMissingNotIn(
+                    allFiles.map((entry) => entry.$1).toSet(),
+                  );
+                }
                 finish(const Ok(null));
               }
             case _IndexingFailed(:final message):
@@ -1181,6 +1203,44 @@ class SongRepositoryImpl implements SongRepository {
     }
 
     return await completer.future;
+  }
+
+  /// Marks any active song (`is_missing = 0`) whose `file_path` is absent from
+  /// [presentPaths] as `is_missing = 1`, without hard-deleting rows (preserving
+  /// stable `songs.id` references across playlists, history, and metrics).
+  Future<void> _markMissingNotIn(Set<String> presentPaths) async {
+    final rows = await (_db.selectOnly(_db.songs)
+          ..addColumns([_db.songs.id, _db.songs.filePath])
+          ..where(_db.songs.isMissing.equals(false)))
+        .get();
+
+    final missingIds = <int>[];
+    for (final row in rows) {
+      final id = row.read(_db.songs.id);
+      final path = row.read(_db.songs.filePath);
+      if (id != null && path != null && !presentPaths.contains(path)) {
+        missingIds.add(id);
+      }
+    }
+
+    if (missingIds.isEmpty) {
+      return;
+    }
+
+    const chunkSize = 500;
+    await _trackDbWrite(() async {
+      await _db.transaction(() async {
+        for (var i = 0; i < missingIds.length; i += chunkSize) {
+          final chunk = missingIds.sublist(
+            i,
+            math.min(i + chunkSize, missingIds.length),
+          );
+          await (_db.update(_db.songs)..where((t) => t.id.isIn(chunk))).write(
+            const SongsCompanion(isMissing: Value(true)),
+          );
+        }
+      });
+    });
   }
 
   @override
@@ -1229,6 +1289,7 @@ class SongRepositoryImpl implements SongRepository {
       pass: 't9_recovery',
       cancelEpoch: startEpoch,
       skipUnchanged: false,
+      markMissingOutsideScan: false,
     );
   }
 
@@ -1239,6 +1300,7 @@ class SongRepositoryImpl implements SongRepository {
   }) async {
     try {
       final query = _db.select(_db.songs)
+        ..where((t) => t.isMissing.equals(false))
         ..orderBy([_buildOrderClause(sortOption, isAscending)]);
       return _mapRows(await query.get());
     } catch (e) {
@@ -1290,7 +1352,7 @@ class SongRepositoryImpl implements SongRepository {
           .customSelect(
             'SELECT s.* FROM songs s '
             'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-            'WHERE songs_fts MATCH ? '
+            'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
             'ORDER BY $orderColumn $orderDir '
             'LIMIT ?',
             variables: [
@@ -1325,7 +1387,7 @@ class SongRepositoryImpl implements SongRepository {
       final rows = await _db.customSelect(
         'SELECT DISTINCT s.track_artist_id FROM songs s '
         'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-        'WHERE songs_fts MATCH ? '
+        'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
         'LIMIT 10',
         variables: [Variable.withString(ftsQuery)],
         readsFrom: {_db.songs},
@@ -1355,6 +1417,7 @@ class SongRepositoryImpl implements SongRepository {
         'SELECT DISTINCT s.album_id FROM songs s '
         'JOIN songs_fts ON songs_fts.rowid = s.rowid '
         'WHERE songs_fts MATCH ? AND s.album_id IS NOT NULL '
+        'AND s.is_missing = 0 '
         'LIMIT 10',
         variables: [Variable.withString(ftsQuery)],
         readsFrom: {_db.songs},
@@ -1396,6 +1459,7 @@ class SongRepositoryImpl implements SongRepository {
 
     if (trimmed.isEmpty) {
       final q = _db.select(_db.songs)
+        ..where((t) => t.isMissing.equals(false))
         ..orderBy([_buildOrderClause(sortOption, isAscending)])
         ..limit(limit, offset: offset);
 
@@ -1430,7 +1494,7 @@ class SongRepositoryImpl implements SongRepository {
         .customSelect(
           'SELECT s.* FROM songs s '
           'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-          'WHERE songs_fts MATCH ? '
+          'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
           'ORDER BY $orderColumn $orderDir '
           'LIMIT ? OFFSET ?',
           variables: [
@@ -1459,7 +1523,7 @@ class SongRepositoryImpl implements SongRepository {
     if (trimmed.isEmpty) {
       return _db
           .customSelect(
-            'SELECT COUNT(*) AS n FROM songs',
+            'SELECT COUNT(*) AS n FROM songs WHERE is_missing = 0',
             readsFrom: {_db.songs},
           )
           .watch()
@@ -1480,7 +1544,9 @@ class SongRepositoryImpl implements SongRepository {
 
     return _db
         .customSelect(
-          'SELECT COUNT(*) AS n FROM songs_fts WHERE songs_fts MATCH ?',
+          'SELECT COUNT(*) AS n FROM songs s '
+          'JOIN songs_fts ON songs_fts.rowid = s.rowid '
+          'WHERE songs_fts MATCH ? AND s.is_missing = 0',
           variables: [Variable.withString(ftsQuery)],
           readsFrom: {_db.songs},
         )
@@ -1499,6 +1565,7 @@ class SongRepositoryImpl implements SongRepository {
     if (trimmed.isEmpty) {
       return (_db.selectOnly(_db.songs)
             ..addColumns([_db.songs.sectionKey, _db.songs.sectionKey.count()])
+            ..where(_db.songs.isMissing.equals(false))
             ..groupBy([_db.songs.sectionKey])
             ..orderBy([OrderingTerm.asc(_db.songs.sectionKey)]))
           .watch()
@@ -1536,7 +1603,7 @@ class SongRepositoryImpl implements SongRepository {
           'SELECT s.section_key AS section_key, COUNT(*) AS n '
           'FROM songs s '
           'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-          'WHERE songs_fts MATCH ? '
+          'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
           'GROUP BY s.section_key '
           'ORDER BY s.section_key',
           variables: [Variable.withString(ftsQuery)],
@@ -1576,7 +1643,7 @@ class SongRepositoryImpl implements SongRepository {
         .customSelect(
           'SELECT album_id, COALESCE(album_artist_id, track_artist_id) AS artist, '
           'MAX(cover_art_path) AS cover_art_path, COUNT(*) AS song_count '
-          'FROM songs WHERE album_id IS NOT NULL '
+          'FROM songs WHERE album_id IS NOT NULL AND is_missing = 0 '
           'GROUP BY album_id ORDER BY $orderCol $orderDir',
           readsFrom: {_db.songs},
         )
@@ -1606,7 +1673,8 @@ class SongRepositoryImpl implements SongRepository {
   }) {
     return _db
         .customSelect(
-          'SELECT track_artist_id, album_id, cover_art_path FROM songs',
+          'SELECT track_artist_id, album_id, cover_art_path FROM songs '
+          'WHERE is_missing = 0',
           readsFrom: {_db.songs},
         )
         .watch()
@@ -1637,7 +1705,7 @@ class SongRepositoryImpl implements SongRepository {
   Stream<Result<List<Genre>, Failure>> watchAllGenres() {
     return _db
         .customSelect(
-          'SELECT genre_names FROM songs',
+          'SELECT genre_names FROM songs WHERE is_missing = 0',
           readsFrom: {_db.songs},
         )
         .watch()
@@ -1657,7 +1725,7 @@ class SongRepositoryImpl implements SongRepository {
   Stream<Result<List<FolderSummary>, Failure>> watchAllFolders() {
     return _db
         .customSelect(
-          'SELECT file_path FROM songs',
+          'SELECT file_path FROM songs WHERE is_missing = 0',
           readsFrom: {_db.songs},
         )
         .watch()
@@ -1675,14 +1743,16 @@ class SongRepositoryImpl implements SongRepository {
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByArtist(ArtistId artistId) {
     final query = _db.select(_db.songs)
-      ..where((t) => t.trackArtistId.equals(artistId.value));
+      ..where((t) =>
+          t.trackArtistId.equals(artistId.value) & t.isMissing.equals(false));
     return query.watch().map((rows) => _mapRows(rows));
   }
 
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByAlbum(AlbumId albumId) {
     final query = _db.select(_db.songs)
-      ..where((t) => t.albumId.equals(albumId.value));
+      ..where(
+          (t) => t.albumId.equals(albumId.value) & t.isMissing.equals(false));
     return query.watch().map((rows) => _mapRows(rows));
   }
 
@@ -1695,7 +1765,8 @@ class SongRepositoryImpl implements SongRepository {
     final likePattern = '${_escapeLikePattern(prefix)}%';
     return _db
         .customSelect(
-          "SELECT * FROM songs WHERE file_path LIKE ? ESCAPE '\\' ORDER BY file_path",
+          "SELECT * FROM songs WHERE file_path LIKE ? ESCAPE '\\' "
+          'AND is_missing = 0 ORDER BY file_path',
           variables: [Variable.withString(likePattern)],
           readsFrom: {_db.songs},
         )
@@ -1721,7 +1792,7 @@ class SongRepositoryImpl implements SongRepository {
     return _db
         .customSelect(
           'SELECT * FROM songs '
-          'WHERE INSTR(char(31) || genre_names || char(31), '
+          'WHERE is_missing = 0 AND INSTR(char(31) || genre_names || char(31), '
           'char(31) || ? || char(31)) > 0 '
           'ORDER BY $orderColumn $orderDir '
           'LIMIT ? OFFSET ?',
@@ -1753,7 +1824,7 @@ class SongRepositoryImpl implements SongRepository {
     return _db
         .customSelect(
           'SELECT COUNT(*) AS n FROM songs '
-          'WHERE INSTR(char(31) || genre_names || char(31), '
+          'WHERE is_missing = 0 AND INSTR(char(31) || genre_names || char(31), '
           'char(31) || ? || char(31)) > 0',
           variables: [Variable.withString(genre)],
           readsFrom: {_db.songs},
@@ -1786,7 +1857,7 @@ class SongRepositoryImpl implements SongRepository {
       final rows = await _db
           .customSelect(
             'SELECT * FROM songs '
-            'WHERE INSTR(char(31) || genre_names || char(31), '
+            'WHERE is_missing = 0 AND INSTR(char(31) || genre_names || char(31), '
             'char(31) || ? || char(31)) > 0 '
             'ORDER BY $orderColumn $orderDir',
             variables: [Variable.withString(genre)],
@@ -1850,13 +1921,13 @@ class SongRepositoryImpl implements SongRepository {
       query = _db.customSelect(
         'SELECT s.track_artist_id FROM songs s '
         'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-        'WHERE songs_fts MATCH ?',
+        'WHERE songs_fts MATCH ? AND s.is_missing = 0',
         variables: [Variable.withString(ftsQuery)],
         readsFrom: {_db.songs},
       );
     } else {
       query = _db.customSelect(
-        'SELECT track_artist_id FROM songs',
+        'SELECT track_artist_id FROM songs WHERE is_missing = 0',
         readsFrom: {_db.songs},
       );
     }
@@ -1904,7 +1975,7 @@ class SongRepositoryImpl implements SongRepository {
         rows = await _db.customSelect(
           'SELECT s.id, s.track_artist_id FROM songs s '
           'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-          'WHERE songs_fts MATCH ? '
+          'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
           'ORDER BY $orderColumn $orderDir',
           variables: [Variable.withString(ftsQuery)],
           readsFrom: {_db.songs},
@@ -1912,6 +1983,7 @@ class SongRepositoryImpl implements SongRepository {
       } else {
         rows = await _db.customSelect(
           'SELECT s.id, s.track_artist_id FROM songs s '
+          'WHERE s.is_missing = 0 '
           'ORDER BY $orderColumn $orderDir',
           readsFrom: {_db.songs},
         ).get();
@@ -1957,7 +2029,7 @@ class SongRepositoryImpl implements SongRepository {
       query = _db.customSelect(
         'SELECT s.id, s.track_artist_id FROM songs s '
         'JOIN songs_fts ON songs_fts.rowid = s.rowid '
-        'WHERE songs_fts MATCH ? '
+        'WHERE songs_fts MATCH ? AND s.is_missing = 0 '
         'ORDER BY $orderColumn $orderDir',
         variables: [Variable.withString(ftsQuery)],
         readsFrom: {_db.songs},
@@ -1965,6 +2037,7 @@ class SongRepositoryImpl implements SongRepository {
     } else {
       query = _db.customSelect(
         'SELECT s.id, s.track_artist_id FROM songs s '
+        'WHERE s.is_missing = 0 '
         'ORDER BY $orderColumn $orderDir',
         readsFrom: {_db.songs},
       );

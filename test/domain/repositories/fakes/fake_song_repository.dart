@@ -142,9 +142,10 @@ class FakeSongRepository implements SongRepository {
     bool isAscending = true,
     String query = '',
   }) {
+    final active = _songs.where((s) => !s.isMissing);
     final filtered = query.isEmpty
-        ? List<Song>.of(_songs)
-        : _songs.where((s) {
+        ? active.toList()
+        : active.where((s) {
             final q = query.toLowerCase();
             return s.title.toLowerCase().contains(q) ||
                 s.trackArtistId.value.toLowerCase().contains(q) ||
@@ -162,7 +163,9 @@ class FakeSongRepository implements SongRepository {
     if (genre.isEmpty) {
       return const [];
     }
-    final filtered = _songs.where((s) => s.genreNames.contains(genre)).toList();
+    final filtered = _songs
+        .where((s) => !s.isMissing && s.genreNames.contains(genre))
+        .toList();
     filtered.sort((a, b) => _compare(a, b, sortOption, isAscending));
     return filtered;
   }
@@ -178,6 +181,9 @@ class FakeSongRepository implements SongRepository {
       return const [];
     }
     final filtered = _songs.where((song) {
+      if (song.isMissing) {
+        return false;
+      }
       final artists = splitArtists(song.trackArtistId.value);
       if (artists.isEmpty) {
         return false;
@@ -230,9 +236,10 @@ class FakeSongRepository implements SongRepository {
   Future<Result<List<String>, Failure>> searchArtists(String query) async {
     final normalized = query.toLowerCase();
     final matchingSongs = _songs.where((s) =>
-        s.trackArtistId.value.toLowerCase().contains(normalized) ||
-        s.title.toLowerCase().contains(normalized) ||
-        (s.albumId?.value ?? '').toLowerCase().contains(normalized));
+        !s.isMissing &&
+        (s.trackArtistId.value.toLowerCase().contains(normalized) ||
+            s.title.toLowerCase().contains(normalized) ||
+            (s.albumId?.value ?? '').toLowerCase().contains(normalized)));
 
     final artists =
         matchingSongs.map((s) => s.trackArtistId.value).toSet().toList();
@@ -243,9 +250,10 @@ class FakeSongRepository implements SongRepository {
   Future<Result<List<String>, Failure>> searchAlbums(String query) async {
     final normalized = query.toLowerCase();
     final matchingSongs = _songs.where((s) =>
-        (s.albumId?.value ?? '').toLowerCase().contains(normalized) ||
-        s.title.toLowerCase().contains(normalized) ||
-        s.trackArtistId.value.toLowerCase().contains(normalized));
+        !s.isMissing &&
+        ((s.albumId?.value ?? '').toLowerCase().contains(normalized) ||
+            s.title.toLowerCase().contains(normalized) ||
+            s.trackArtistId.value.toLowerCase().contains(normalized)));
 
     final albums = matchingSongs
         .where((s) => s.albumId != null)
@@ -327,6 +335,9 @@ class FakeSongRepository implements SongRepository {
   }) async* {
     final map = <String, Album>{};
     for (final song in _songs) {
+      if (song.isMissing) {
+        continue;
+      }
       final albumId = song.albumId?.value;
       if (albumId == null) {
         continue;
@@ -383,6 +394,9 @@ class FakeSongRepository implements SongRepository {
       String? coverArtPath
     })>{};
     for (final song in _songs) {
+      if (song.isMissing) {
+        continue;
+      }
       final individuals = splitArtists(song.trackArtistId.value);
       final isCollab = individuals.length > 1;
       for (final artist in individuals) {
@@ -444,6 +458,9 @@ class FakeSongRepository implements SongRepository {
   Stream<Result<List<Genre>, Failure>> watchAllGenres() async* {
     final map = <String, int>{};
     for (final song in _songs) {
+      if (song.isMissing) {
+        continue;
+      }
       for (final genre in song.genreNames) {
         map[genre] = (map[genre] ?? 0) + 1;
       }
@@ -458,6 +475,9 @@ class FakeSongRepository implements SongRepository {
   Stream<Result<List<FolderSummary>, Failure>> watchAllFolders() async* {
     final map = <String, int>{};
     for (final song in _songs) {
+      if (song.isMissing) {
+        continue;
+      }
       final dir = song.filePath.substring(0, song.filePath.lastIndexOf('/'));
       map[dir] = (map[dir] ?? 0) + 1;
     }
@@ -475,19 +495,24 @@ class FakeSongRepository implements SongRepository {
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByArtist(
       ArtistId artistId) async* {
-    yield Ok(_songs.where((s) => s.trackArtistId == artistId).toList());
+    yield Ok(_songs
+        .where((s) => !s.isMissing && s.trackArtistId == artistId)
+        .toList());
   }
 
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByAlbum(
       AlbumId albumId) async* {
-    yield Ok(_songs.where((s) => s.albumId == albumId).toList());
+    yield Ok(
+        _songs.where((s) => !s.isMissing && s.albumId == albumId).toList());
   }
 
   @override
   Stream<Result<List<Song>, Failure>> watchSongsByFolder(
       String folderPath) async* {
-    yield Ok(_songs.where((s) => s.filePath.startsWith(folderPath)).toList());
+    yield Ok(_songs
+        .where((s) => !s.isMissing && s.filePath.startsWith(folderPath))
+        .toList());
   }
 
   @override

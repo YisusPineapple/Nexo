@@ -6,7 +6,9 @@ import '../converters/string_list_converter.dart';
 @DataClassName('SongRow')
 class Songs extends Table {
   /// Stable, opaque identity for this song, assigned by SQLite as the
-  /// table's rowid alias. Do not hard-delete rows from this table.
+  /// table's rowid alias. Kept stable across rescans of the same
+  /// `filePath`. Do not hard-delete rows from this table (mark missing
+  /// files with [isMissing] instead so SQLite never recycles ids).
   IntColumn get id => integer()();
 
   TextColumn get title => text()();
@@ -21,6 +23,8 @@ class Songs extends Table {
   IntColumn get durationMs => integer()();
 
   /// UNIQUE on purpose: the file path is the upsert key for the scanner.
+  /// Renaming or moving a file produces a new row; the old row is marked
+  /// [isMissing] during library refresh rather than deleted.
   TextColumn get filePath => text().unique()();
 
   TextColumn get format => text().map(const AudioFormatConverter())();
@@ -38,6 +42,10 @@ class Songs extends Table {
 
   IntColumn get dateAddedUtcMs => integer()();
 
+  /// Soft-delete flag set when a previously indexed file is no longer found
+  /// on `refresh()` (deleted, moved, renamed, excluded, or folder removed).
+  /// Library queries filter `is_missing = 0`; a rescan finding the same
+  /// `filePath` flips this back to `false`.
   BoolColumn get isMissing => boolean().withDefault(const Constant(false))();
 
   IntColumn get lyricOffsetMs => integer().withDefault(const Constant(0))();

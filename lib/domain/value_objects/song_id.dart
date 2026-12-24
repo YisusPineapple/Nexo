@@ -10,9 +10,10 @@
 // allow silently.
 //
 // This is the SQLite-assigned INTEGER PRIMARY KEY (the rowid alias of
-// the `songs` table), NOT the file path. It is stable across a file
-// being renamed or moved within the same indexed folder — that
-// stability is the entire point of the schema 15 migration that
-// replaced the previous "id = file path" scheme. See
+// the `songs` table), NOT the file path. It stays stable across rescans
+// of the same `file_path` (the scanner's UNIQUE upsert key). Renaming or
+// moving a file changes its `file_path`, so the scanner inserts the new
+// path as a new row with a new SongId and marks the previous row
+// `is_missing = 1` on `refresh()` instead of hard-deleting it. See
 // `songs_table.dart` for the no-hard-delete invariant this relies on.
 extension type const SongId(int value) {}
