@@ -31,7 +31,7 @@ How to update this file: `AGENTS.md` §12.
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit findings (`2026-12-25`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -41,8 +41,8 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order (see `docs/AUDIT.md` for evidence):
 
-1. **Phase 1A — Backup/Restore & Play-History Cap fixes:** move restore SQLite validation/cover-path cleanup off the main isolate, add real backup/restore progress reporting, inspect/benchmark `archive 3.6.1` compression for covers, and change `Long-Track Cap` to **`0–300 s` in `15 s` steps (default `60 s`)**.
-2. **Phase 1B — Core reliability & performance fixes:** fix Crossfade/AutoMix stale progress, resume duration, speed scaling, and unpopulated `silenceTrim`; replace eager `getAllQueues()` hydration; fix `PlaylistsScreen` delete confirmation, Undo, and controller disposal; offload `readEmbeddedLyrics` and fix `LyricsParser` bugs; optimize `audio_file_scanner.dart` symlink resolution; virtualize `SearchScreen` song list; add `playback_history` indexes; defer notification permission request after `runApp()` and wire live `imageCache` cap.
+1. **Phase 1A — Backup/Restore & Play-History Cap fixes:** move restore SQLite validation/cover-path cleanup off the main isolate, add real backup/restore progress reporting, inspect/benchmark `archive 3.6.1` `ZipEncoder` with `STORE` for covers, and change `Long-Track Cap` to **`0–300 s` in `15 s` steps (default `60 s`)**.
+2. **Phase 1B — Core reliability & performance fixes:** fix Crossfade/AutoMix stale progress, resume duration, speed scaling, and unpopulated `silenceTrim`; replace eager `getAllQueues()` hydration; fix `PlaylistsScreen` delete confirmation, Undo, error propagation (`AddToPlaylistDialog`), and controller disposal; fix `LyricOffsetNotifier` stale queue read and `MarqueeText` loop race; offload `readEmbeddedLyrics` and fix `LyricsParser` bugs; optimize `audio_file_scanner.dart` symlink resolution; virtualize `SearchScreen` song list; add `playback_history` indexes; defer notification permission request after `runApp()` and wire live `imageCache` cap.
 
 ## 4. Gates and blockers
 
@@ -79,8 +79,9 @@ Organized from `docs/AUDIT.md` and owner product roadmap:
 - **N1 / T2 / Fase 1b device screencasts.** Pending 30s screencasts.
 - **T7 platform format-decode audit.** Standalone AC4 containers and full
   cross-platform matrix.
-- **Audit coverage gaps.** Remaining unread files listed in `docs/AUDIT.md` §6
-  (incl. `windows/` runner and `scan_profile` breakdown on TECNO KJ5).
+- **TECNO KJ5 `scan_profile` & `archive 3.6.1` `zip_encoder.dart` inspection.**
+  Measure real scan bottleneck and `ZipFileEncoder.STORE` behavior before
+  native rewrites or backup compression changes.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
 ### Phase 1C — Remaining Stability & Hygiene
@@ -95,7 +96,15 @@ Organized from `docs/AUDIT.md` and owner product roadmap:
   transactions, fix `SearchScreen` artist/album counts + `SongContextMenu`,
   route remaining 13 presentation files through `UseCase`s (`AGENTS.md` §2),
   accept uppercase `.LRC` sidecars, share `_isScanning` guard in T9 recovery,
-  and fix `SoftCard` per-item overhead if profiling shows jank.
+  fix `QueueTabStrip` per-build post-frame scroll scheduling, remove duplicate
+  notification permission request in `OnboardingScreen`, prompt user to rescan
+  after folder removal/exclusion in `FolderManagementScreen`, improve
+  `CrashLogger` rotation (keep tail instead of wiping log), update stale
+  `navigation_providers.dart` docstring, propagate `Err` from
+  `SettingsController`/`UserMetricsController`, and profile `SoftCard` per-item
+  overhead on 15,000+ lists.
+- **Windows runner lowercase `"nexo"` title & metadata** (`windows/runner/main.cpp`,
+  `windows/runner/Runner.rc`).
 - **Regression test for `watchSongsByFolder` prefix boundary** (`/music/Pop` vs
   `/music/Pop Rock/`) in `test/data/repositories/song_repository_impl_test.dart`.
 - **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
