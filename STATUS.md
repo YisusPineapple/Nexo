@@ -2,7 +2,8 @@
 
 This is the only document that tracks what is open, closed and next.
 Design lives in `ARCHITECTURE.md`. Rules live in `AGENTS.md` (governance)
-and `CONVENTIONS.md` (code). History lives in git (section 8).
+and `CONVENTIONS.md` (code). Audit snapshot lives in `docs/AUDIT.md`.
+History lives in git (section 8).
 
 How to update this file: `AGENTS.md` §12.
 
@@ -30,6 +31,7 @@ How to update this file: `AGENTS.md` §12.
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
+- Verified codebase audit findings (`2026-12-25`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -37,9 +39,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-Active queue, in order:
+Active queue, in order (see `docs/AUDIT.md` for evidence):
 
-- None currently queued. Next candidates from section 5: physical-device UI verification / screencasts for recent changes (`T5`, `is_missing`, *For You* sliders) or prioritizing items from the backlog.
+1. **Phase 1A — Backup/Restore & Play-History Cap fixes:** move restore SQLite validation/cover-path cleanup off the main isolate, add real backup/restore progress reporting, inspect/benchmark `archive 3.6.1` compression for covers, and change `Long-Track Cap` to **`0–300 s` in `15 s` steps (default `60 s`)**.
+2. **Phase 1B — Core reliability & performance fixes:** fix Crossfade/AutoMix stale progress, resume duration, speed scaling, and unpopulated `silenceTrim`; replace eager `getAllQueues()` hydration; fix `PlaylistsScreen` delete confirmation, Undo, and controller disposal; offload `readEmbeddedLyrics` and fix `LyricsParser` bugs; optimize `audio_file_scanner.dart` symlink resolution; virtualize `SearchScreen` song list; add `playback_history` indexes; defer notification permission request after `runApp()` and wire live `imageCache` cap.
 
 ## 4. Gates and blockers
 
@@ -61,73 +64,105 @@ Active queue, in order:
 
 ## 5. Backlog (not blocking)
 
+Organized from `docs/AUDIT.md` and owner product roadmap:
+
+### Pending Verification & Evidence
 - **T5 / *For You* threshold sliders / pluralization device verification.**
-  Implementation and unit/SQL/migration tests passed on `f904824`; manual UI
-  screencast (30s) and physical-device check (Settings `1%–100%` & `0–15 min`
-  cap sliders, live *For You* play recording, paginated Artist/Genre detail
-  scroll, and `refresh()` hiding deleted/moved tracks) remain pending
-  (`AGENTS.md` §6, §10).
-- **Extended offline play history & periodic Recap/Wrapped.** Expand local
-  playback statistics beyond *For You* (full listening history browser and
-  100% offline periodic Recap/Wrapped summaries backed by `playback_history`
-  and `PlayLogTracker`).
-- **Surface failed-scan count in UI (SnackBar/summary).** `d4460e6` counts and
-  logs scan failures safely via `CrashLogger` (`scan_errors`), while
-  `SongRepository` still returns `Result<void, Failure>`. Expose a scan summary
-  to presentation only if visual feedback is wanted beyond `CrashLogger`.
-- **Crossfade pause: pending evidence and coverage.** The fix in `5a11e6b` /
-  `a889d8a` passes analyze and tests, but three items stay pending:
-  (a) the regression check that the second pause test fails with the
-  `_isCrossfadePaused` / `_frozenProgress` guards removed from
-  `_checkCrossfadeTrigger` (`AGENTS.md` §6) has not been run;
-  (b) no test pauses after at least one crossfade timer tick (so
-  `_frozenProgress > 0.0` is not exercised) and no test resumes with `play()`
-  after a mid-crossfade pause;
-  (c) no physical-device check of pausing and resuming during a crossfade
-  (`AGENTS.md` §10).
-- **Crossfade resume (code reading, no test).** `_startCrossfade` keeps the
-  frozen progress, so a resume fades only the remaining fraction of the full
-  duration. It can outlast the outgoing track only if the crossfade started
-  with much less than that duration left (e.g. after a seek).
-- **Stale crossfade progress (code reading, no test).** `_crossfadeProgress`
-  stays at `1.0` after a completed crossfade. A pause before the first tick of
-  the next one would make `play()` complete it at once. Needs a failing test,
-  then a fix in `_startCrossfade`.
+  Implementation and tests passed on `f904824`; 30s screencast and device check
+  (sliders, live recording, Artist/Genre scroll, `refresh()` hiding missing
+  tracks) remain pending (`AGENTS.md` §6, §10).
+- **Crossfade pause: pending evidence and coverage.** (`5a11e6b` / `a889d8a`
+  regression check with guards removed, test pausing after >=1 tick and resuming
+  with `play()`, and physical-device check.)
 - **Memory evidence gaps (ADR-004 §4).** Large library, browsing peaks, idle
   with UI visible, crossfade transitions, Windows, and Android targets.
-- **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
-  `f72b0a2` was verified on X11 with static screenshots, while `APPLICATION_ID`
-  remains `"com.example.nexo"` (shown as `Com exam...` in Alt-Tab `WM_CLASS`).
-  Check `path_provider_linux` storage-path impact before changing
-  `APPLICATION_ID`, add a `.desktop` entry, test on Wayland, and record a 30s
-  screencast (`AGENTS.md` §6).
-- **Linux exit freeze / `SIGSEGV` in NVIDIA 390.157 EGL teardown.** Closing the
-  window on X11 froze and segfaulted inside `libnvidia-eglcore.so.390.157` /
-  `libEGL_nvidia.so.0` (`gdb` backtrace; zero frames in `my_application.cc`).
-  Also observed non-blocking MPV stderr logs (`subs-fallback` property not
-  found, `lavf: No cache data directory supplied`).
-- **Desktop media controls / notifications (MPRIS on Linux, SMTC on Windows).**
-  `AudioService.init` only wraps Android/iOS; evaluate dependency per
-  `AGENTS.md` §7.
-- **N1 / T2 / Fase 1b device screencasts.** Pending 30-second screencasts
-  (`AGENTS.md` §6, §10).
+- **N1 / T2 / Fase 1b device screencasts.** Pending 30s screencasts.
 - **T7 platform format-decode audit.** Standalone AC4 containers and full
-  cross-platform matrix pending device pass (`CHIHIRO.mp4` and `id=2259 format=aiff`
-  verified on TECNO KJ5).
-- **Genres / Artist UX polish.** `maxLines: 2` / `Tooltip` for long genres, hide
-  `AlphabeticalScrollView` rail on non-scrollable lists, side-by-side desktop
-  header for Artist/Album details, and custom About/UI redesign.
+  cross-platform matrix.
+- **Audit coverage gaps.** Remaining unread files listed in `docs/AUDIT.md` §6
+  (incl. `windows/` runner and `scan_profile` breakdown on TECNO KJ5).
+- **T4.** No reliable source or Git evidence recovered. Evidence gap.
+
+### Phase 1C — Remaining Stability & Hygiene
+- **Surface failed-scan count in UI (SnackBar/summary).** (`d4460e6` logs via
+  `CrashLogger` only.)
+- **Audit cleanups from `docs/AUDIT.md`:** unify `_computeSectionKey` helper,
+  check `controller.hasClients` in `alphabetical_scroll_view.dart`, hide rail
+  when non-scrollable, remove `Future.delayed(300ms)` in `song_context_menu.dart`,
+  handle `resume()` async failures in `audio_player_repository_impl.dart`, filter
+  `is_missing = 0` inside `getDailyMix`'s `likedQuery`, add defensive `isIn`
+  chunking (`>32,766` IDs), wrap `saveQueue`/`deleteQueue` cleanly in
+  transactions, fix `SearchScreen` artist/album counts + `SongContextMenu`,
+  route remaining 13 presentation files through `UseCase`s (`AGENTS.md` §2),
+  accept uppercase `.LRC` sidecars, share `_isScanning` guard in T9 recovery,
+  and fix `SoftCard` per-item overhead if profiling shows jank.
 - **Regression test for `watchSongsByFolder` prefix boundary** (`/music/Pop` vs
   `/music/Pop Rock/`) in `test/data/repositories/song_repository_impl_test.dart`.
-- **Process / CLI hygiene:** amend `AGENTS.md` §5 & `CONVENTIONS.md` if
-  allowing targeted tool diffs, verify `repomix` ignores `*.g.dart` / `pubspec.lock`,
-  and check `setup-java` v5 / Node 24 CI warnings.
-- **Real Equalizer DSP / T6 / T8 / T9.1 / Engine refactor / Drift test warnings.**
-  Carried over as non-blocking backlog items. The `flutter test` output on
-  `f904824` still prints the Drift "multiple `AppDatabase` instances" warning
-  in `song_repository_impl_test.dart`, `song_repository_selective_upsert_test.dart`
-  and `backup_repository_impl_test.dart`.
-- **T4.** No reliable source or Git evidence recovered. Evidence gap.
+- **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
+  Check `path_provider_linux` storage-path impact before changing
+  `APPLICATION_ID`, add `.desktop`, verify on Wayland.
+- **Linux exit freeze / `SIGSEGV` in NVIDIA 390.157 EGL teardown.**
+  `libnvidia-eglcore.so.390.157` / `libEGL_nvidia.so.0` + non-blocking MPV logs
+  (`subs-fallback`, `lavf: No cache data directory supplied`).
+- **Process / CLI hygiene & Drift test warnings:** amend `AGENTS.md` §5 &
+  `CONVENTIONS.md` if allowing targeted diffs, verify `repomix` ignores,
+  address `setup-java` v5 / Node 24 CI warnings, and silence/fix multiple
+  `AppDatabase` warnings in repository tests (still printed on `f904824`).
+
+### Phase 2 — Core Player Features (feasible on target hardware)
+- **Customizable notifications & desktop media controls:** Android configurable
+  notification buttons (like/dislike, shuffle, repeat, open/close) + optional
+  keep-alive via `onTaskRemoved()`; Linux MPRIS, Windows SMTC, and optional
+  desktop system-tray keep-alive/open/quit (evaluate deps per `AGENTS.md` §7).
+- **Real Multi-Queue overhaul:** lightweight metadata-only tab strip, no
+  duplicates option, lock queue, gapless/AutoMix/album-straight-through rules,
+  local autoplay options & recommendation reset.
+- **Real Equalizer DSP:** platform-native backend (Android / Linux / Windows),
+  persistence, custom presets, pre-amp.
+- **Crossfade / AutoMix upgrade & transition feedback:** true automatic mixing
+  behavior plus configurable mixing indicator in *Now Playing* and *Mini-Player*.
+- **Volume options:** ReplayGain mode (Track/Album/Off), pre-amp / boost quiet
+  tracks, volume bar, fine volume control, confirm loud volume (`60/70/80/90%`).
+- **Listening statistics (100% offline):** full history browser,
+  Rewind/Recap/Wrapped, yearly milestones, listening calendar, top
+  artists/songs/albums, music ratio (after adding `playback_history` indexes).
+- **Multi-selection** (desktop `Ctrl`/`Shift`, Android long-press).
+- **Controls & headphones:** configurable keyboard shortcuts, auto-play on
+  headphones/car connect (`off`/`reconnect`/`always`), pause when muted,
+  shuffle library when empty, stop when cleared from recents.
+- **Lyrics enhancements:** keep screen on while viewing lyrics, text-size/view
+  controls, album art beside lyrics, automatic fullscreen lyrics, romanization
+  (tag-based / lightweight rules first; romanization as main line).
+
+### Phase 3 — Design System, UI/UX Redesign & Personalization
+- **Centralize `NexoTokens` + `ThemeExtension`:** replace hardcoded radii,
+  shadows, and durations across screens to unlock consistent styling.
+- **Full UI/UX redesign & fluid lightweight animations (no `BackdropFilter`):**
+  Backup Create/Creating/Restoring, *Settings*, *For You*, *Now Playing*
+  (Card/Full-screen, cover size, compact mode, Song Info/EQ/Speed controls),
+  *Mini-Player* (`ValueNotifier` drag + track-change animations), *Song Info*
+  (compact for phone & `640x480` + `SelectableText`), *AlphabeticalScrollView*,
+  and detail screens for *Albums*, *Artists* (`maxLines: 2`/`Tooltip`),
+  *Folders* (cover art, `Play All`, `⋮`, pagination, `song`/`songs`), *Genres*,
+  and *Playlists* (`Play All`, reorder UI, `⋮`, counts), plus custom About UI.
+- **Customization & data-driven themes:** color palettes, AMOLED black, dynamic
+  color, interface size, hide status bar, additional fonts (respecting `<=2 MB`
+  per platform and preserving *Use System Font*), and importable/exportable
+  **JSON-only** themes (no executable scripts).
+
+### Phase 4 — R&D / Native / Hardware-Heavy (measure before committing)
+- **Native metadata / audio analyzer (Rust or C/C++):** evaluate **only** after
+  reading TECNO KJ5 `scan_profile` numbers and fixing `audio_file_scanner.dart`;
+  do not rewrite the playback engine (`just_audio` / `media_kit`). Covers T9.1
+  (ReplayGain for MP3/M4A/WAV/AIFF) and optional offline song analysis
+  (silence, BPM/energy for beat matching, only while charging, clear-analysis).
+- **Audio output R&D:** spatial audio, real skip silence, USB-DAC / Hi-Res
+  exclusive output (platform-specific native APIs/drivers).
+- **Heavy media / optional assets:** animated artwork & track artwork folder
+  (RAM/battery impact vs `<=120 MB` Android ceiling; opt-in, off in Eco),
+  music haptics, full offline CJK romanization dictionaries (`AGENTS.md` §7
+  `<=2 MB` check).
+- **T6 / T8 / Engine refactor.** Carried over from prior history.
 
 ## 6. Closed
 
