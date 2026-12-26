@@ -8,6 +8,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../core/error/failures.dart';
 import '../../core/utils/result.dart';
+import '../../domain/entities/backup_progress.dart';
 import '../../domain/repositories/backup_repository.dart';
 import '../local/app_database.dart';
 
@@ -16,6 +17,8 @@ const int _defaultMaxRestoreEntryBytes = 512 * 1024 * 1024; // 512 MB
 const int _defaultMaxRestoreTotalBytes = 2 * 1024 * 1024 * 1024; // 2 GB
 const int _defaultMaxRestoreZipBytes = 2 * 1024 * 1024 * 1024; // 2 GB
 const int _extractBufferBytes = 64 * 1024; // 64 KB
+const int _progressThrottleMs = 80;
+const int _yieldEveryItems = 50;
 
 final class _CountingOutputStream extends OutputStreamBase {
   _CountingOutputStream({
@@ -139,6 +142,486 @@ String? _normalizeAllowedArchiveEntry(String rawName) {
   return null;
 }
 
+void _sendProgress(
+  SendPort sendPort,
+  BackupStage stage,
+  int completed,
+  int total,
+) {
+  sendPort.send(<String, Object>{
+    'type': 'progress',
+    'stage': stage.index,
+    'completed': completed,
+    'total': total,
+  });
+}
+
+void _dispatchProgress(
+  Map<Object?, Object?> message,
+  BackupProgressCallback? onProgress,
+) {
+  if (onProgress == null) {
+    return;
+  }
+  final stageIndex = message['stage'];
+  final completed = message['completed'];
+  final total = message['total'];
+  if (stageIndex is int &&
+      stageIndex >= 0 &&
+      stageIndex < BackupStage.values.length &&
+      completed is int &&
+      total is int) {
+    onProgress(
+      BackupProgress(
+        stage: BackupStage.values[stageIndex],
+        completed: completed,
+        total: total,
+      ),
+    );
+  }
+}
+
+int _validateExtractedDatabase(String dbPath, int maxSchemaVersion) {
+  final ro = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
+  try {
+    final integrityRows = ro.select('PRAGMA integrity_check;');
+    if (integrityRows.isEmpty ||
+        integrityRows.first['integrity_check'] != 'ok') {
+      throw const FormatException('SQLite integrity check failed.');
+    }
+
+    final versionRows = ro.select('PRAGMA user_version;');
+    final userVersion = versionRows.first['user_version'] as int;
+    if (userVersion <= 0 || userVersion > maxSchemaVersion) {
+      throw FormatException(
+        'Incompatible backup schema version: $userVersion '
+        '(max supported: $maxSchemaVersion).',
+      );
+    }
+
+    final tableRows = ro.select(
+      "SELECT name FROM sqlite_master WHERE type = 'table';",
+    );
+    final existingTables = tableRows.map((r) => r['name'] as String).toSet();
+
+    final requiredTables = <String>{
+      'songs',
+      'playback_queues',
+      'queue_songs',
+      'playback_settings_table',
+      'active_session_table',
+      if (userVersion >= 2) ...['playlists', 'playlist_songs'],
+      if (userVersion >= 3) ...['playback_history', 'item_interactions'],
+      if (userVersion >= 5) 'app_preferences_table',
+      if (userVersion >= 6) ...['indexed_folders', 'excluded_folders'],
+    };
+
+    final missing = requiredTables.difference(existingTables);
+    if (missing.isNotEmpty) {
+      throw FormatException(
+        'Missing required tables: ${missing.join(', ')}.',
+      );
+    }
+
+    return userVersion;
+  } finally {
+    ro.close();
+  }
+}
+
+void _clearMissingCoverPathsOnStagedDb(
+  String dbPath,
+  int userVersion,
+) {
+  final rw = sqlite.sqlite3.open(dbPath);
+  try {
+    if (userVersion >= 11) {
+      rw.execute(
+        'UPDATE songs SET cover_art_path = NULL, has_no_cover = 0 '
+        'WHERE cover_art_path IS NOT NULL;',
+      );
+    } else {
+      rw.execute(
+        'UPDATE songs SET cover_art_path = NULL '
+        'WHERE cover_art_path IS NOT NULL;',
+      );
+    }
+  } finally {
+    rw.close();
+  }
+}
+
+Future<Map<String, Object?>> _runWorkerIsolate(
+  void Function(Map<String, Object?> args) entryPoint,
+  Map<String, Object?> args, {
+  BackupProgressCallback? onProgress,
+}) async {
+  final receivePort = ReceivePort();
+  final errorPort = ReceivePort();
+  final exitPort = ReceivePort();
+  final completer = Completer<Map<String, Object?>>();
+  Timer? exitFallbackTimer;
+
+  late final StreamSubscription<Object?> messageSub;
+  late final StreamSubscription<Object?> errorSub;
+  late final StreamSubscription<Object?> exitSub;
+
+  void finish(Map<String, Object?> result) {
+    if (!completer.isCompleted) {
+      completer.complete(result);
+    }
+  }
+
+  messageSub = receivePort.listen((Object? message) {
+    if (message is Map<Object?, Object?>) {
+      final type = message['type'];
+      if (type == 'progress') {
+        _dispatchProgress(message, onProgress);
+        return;
+      }
+      if (type == 'done') {
+        finish(
+          message.map(
+            (key, value) => MapEntry(key.toString(), value),
+          ),
+        );
+      }
+    }
+  });
+
+  errorSub = errorPort.listen((Object? errorMessage) {
+    final errorText = errorMessage is List && errorMessage.isNotEmpty
+        ? errorMessage.first.toString()
+        : errorMessage.toString();
+    finish(<String, Object?>{
+      'type': 'done',
+      'errorKind': 'isolate',
+      'error': errorText,
+    });
+  });
+
+  exitSub = exitPort.listen((Object? _) {
+    exitFallbackTimer?.cancel();
+    exitFallbackTimer = Timer(const Duration(milliseconds: 50), () {
+      finish(<String, Object?>{
+        'type': 'done',
+        'errorKind': 'isolate',
+        'error': 'Background isolate exited unexpectedly.',
+      });
+    });
+  });
+
+  try {
+    final payload = Map<String, Object?>.of(args)
+      ..['sendPort'] = receivePort.sendPort;
+    await Isolate.spawn<Map<String, Object?>>(
+      entryPoint,
+      payload,
+      onError: errorPort.sendPort,
+      onExit: exitPort.sendPort,
+    );
+    return await completer.future;
+  } catch (e) {
+    return <String, Object?>{
+      'type': 'done',
+      'errorKind': 'isolate',
+      'error': e.toString(),
+    };
+  } finally {
+    exitFallbackTimer?.cancel();
+    await messageSub.cancel();
+    await errorSub.cancel();
+    await exitSub.cancel();
+    receivePort.close();
+    errorPort.close();
+    exitPort.close();
+  }
+}
+
+Future<void> _createBackupWorker(Map<String, Object?> args) async {
+  final sendPort = args['sendPort']! as SendPort;
+  final zipPath = args['zipPath']! as String;
+  final snapshotPath = args['snapshotPath']! as String;
+  final coversPath = args['coversPath']! as String;
+  final includeCovers = args['includeCovers']! as bool;
+
+  try {
+    final coverFiles = <File>[];
+    if (includeCovers) {
+      final coversDir = Directory(coversPath);
+      if (coversDir.existsSync()) {
+        for (final entity in coversDir.listSync(followLinks: false)) {
+          if (entity is File) {
+            coverFiles.add(entity);
+          }
+        }
+      }
+    }
+
+    final totalItems = 1 + coverFiles.length;
+    _sendProgress(sendPort, BackupStage.archiving, 0, totalItems);
+
+    final encoder = ZipFileEncoder();
+    encoder.create(zipPath);
+
+    await encoder.addFile(
+      File(snapshotPath),
+      'nexo.sqlite',
+      ZipFileEncoder.GZIP,
+    );
+
+    var completed = 1;
+    _sendProgress(sendPort, BackupStage.archiving, completed, totalItems);
+
+    final stopwatch = Stopwatch()..start();
+    for (var i = 0; i < coverFiles.length; i++) {
+      final entity = coverFiles[i];
+      // Verified in archive 3.6.1 zip_encoder.dart: STORE skips Deflate and
+      // streams CRC32 in 1 MB chunks instead of loading entire cover files
+      // into RAM with toUint8List().
+      await encoder.addFile(
+        entity,
+        'covers/${p.basename(entity.path)}',
+        ZipFileEncoder.STORE,
+      );
+      completed++;
+      if (completed == totalItems ||
+          stopwatch.elapsedMilliseconds >= _progressThrottleMs) {
+        _sendProgress(sendPort, BackupStage.archiving, completed, totalItems);
+        stopwatch.reset();
+      }
+      if ((i + 1) % _yieldEveryItems == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    _sendProgress(
+      sendPort,
+      BackupStage.finalizingArchive,
+      totalItems,
+      totalItems,
+    );
+    await encoder.close();
+
+    sendPort.send(<String, Object?>{
+      'type': 'done',
+      'error': null,
+    });
+  } catch (e) {
+    try {
+      final partialZip = File(zipPath);
+      if (partialZip.existsSync()) {
+        partialZip.deleteSync();
+      }
+    } catch (_) {}
+    sendPort.send(<String, Object?>{
+      'type': 'done',
+      'error': e.toString(),
+    });
+  }
+}
+
+Future<void> _restoreBackupWorker(Map<String, Object?> args) async {
+  final sendPort = args['sendPort']! as SendPort;
+  final zipPath = args['zipPath']! as String;
+  final tempDirPath = args['tempDirPath']! as String;
+  final maxEntries = args['maxEntries']! as int;
+  final maxEntryBytes = args['maxEntryBytes']! as int;
+  final maxTotalBytes = args['maxTotalBytes']! as int;
+  final maxSchemaVersion = args['maxSchemaVersion']! as int;
+
+  // Phase 1A: Safe streaming extraction in background isolate.
+  InputFileStream? input;
+  Archive? archive;
+  try {
+    _sendProgress(sendPort, BackupStage.readingArchive, 0, 0);
+    input = InputFileStream(zipPath);
+    archive = ZipDecoder().decodeBuffer(input);
+
+    final canonicalTempDir = Directory(tempDirPath).resolveSymbolicLinksSync();
+    final totalEntries = archive.files.length;
+    _sendProgress(sendPort, BackupStage.extracting, 0, totalEntries);
+
+    final stopwatch = Stopwatch()..start();
+    var entryCount = 0;
+    var totalExtractedBytes = 0;
+    var seenDb = false;
+
+    for (final file in archive.files) {
+      entryCount++;
+      if (entryCount > maxEntries) {
+        throw FormatException(
+          'Backup exceeds maximum allowed file count ($maxEntries).',
+        );
+      }
+
+      if (file.isSymbolicLink) {
+        throw FormatException(
+          'Backup contains disallowed symbolic link: ${file.name}',
+        );
+      }
+
+      final rawName = file.name;
+      if (!file.isFile) {
+        final dirTrimmed = rawName.endsWith('/')
+            ? rawName.substring(0, rawName.length - 1)
+            : rawName;
+        if (dirTrimmed == 'covers') {
+          Directory(p.join(canonicalTempDir, 'covers'))
+              .createSync(recursive: true);
+          if (entryCount == totalEntries ||
+              stopwatch.elapsedMilliseconds >= _progressThrottleMs) {
+            _sendProgress(
+              sendPort,
+              BackupStage.extracting,
+              entryCount,
+              totalEntries,
+            );
+            stopwatch.reset();
+          }
+          continue;
+        }
+        throw FormatException(
+          'Backup contains disallowed directory entry: $rawName',
+        );
+      }
+
+      final allowedPath = _normalizeAllowedArchiveEntry(rawName);
+      if (allowedPath == null) {
+        throw FormatException(
+          'Backup contains disallowed entry: $rawName',
+        );
+      }
+
+      if (allowedPath == 'nexo.sqlite') {
+        if (seenDb) {
+          throw const FormatException(
+            'Backup contains duplicate nexo.sqlite entries.',
+          );
+        }
+        seenDb = true;
+      }
+
+      final targetPath = p.normalize(p.join(canonicalTempDir, allowedPath));
+      if (!p.isWithin(canonicalTempDir, targetPath)) {
+        throw FormatException(
+          'Archive entry escapes staging directory: $rawName',
+        );
+      }
+
+      final outFile = File(targetPath);
+      outFile.parent.createSync(recursive: true);
+
+      final output = OutputFileStream(
+        outFile.path,
+        bufferSize: _extractBufferBytes,
+      );
+      final counting = _CountingOutputStream(
+        inner: output,
+        maxEntryBytes: maxEntryBytes,
+        maxTotalBytes: maxTotalBytes,
+        initialTotalBytes: totalExtractedBytes,
+      );
+      try {
+        file.writeContent(counting);
+      } finally {
+        await output.close();
+      }
+      totalExtractedBytes = counting.totalBytesWritten;
+
+      if (entryCount == totalEntries ||
+          stopwatch.elapsedMilliseconds >= _progressThrottleMs) {
+        _sendProgress(
+          sendPort,
+          BackupStage.extracting,
+          entryCount,
+          totalEntries,
+        );
+        stopwatch.reset();
+      }
+      if (entryCount % _yieldEveryItems == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    _sendProgress(sendPort, BackupStage.extracting, totalEntries, totalEntries);
+  } catch (e) {
+    sendPort.send(<String, Object?>{
+      'type': 'done',
+      'errorKind': 'extract',
+      'error': e.toString(),
+    });
+    return;
+  } finally {
+    if (archive != null) {
+      try {
+        await archive.clear();
+      } catch (_) {}
+    }
+    if (input != null) {
+      try {
+        await input.close();
+      } catch (_) {}
+    }
+  }
+
+  final extractedDb = File(p.join(tempDirPath, 'nexo.sqlite'));
+  if (!extractedDb.existsSync()) {
+    sendPort.send(<String, Object?>{
+      'type': 'done',
+      'errorKind': 'missingDb',
+      'error': null,
+    });
+    return;
+  }
+
+  // Phase 1B: Validate SQLite integrity, schema compatibility, and tables off
+  // the main isolate before modifying covers or closing the live AppDatabase.
+  _sendProgress(sendPort, BackupStage.validatingDatabase, 0, 0);
+
+  final int restoredUserVersion;
+  try {
+    restoredUserVersion = _validateExtractedDatabase(
+      extractedDb.path,
+      maxSchemaVersion,
+    );
+  } catch (e) {
+    sendPort.send(<String, Object?>{
+      'type': 'done',
+      'errorKind': 'validate',
+      'error': e.toString(),
+    });
+    return;
+  }
+
+  // Clear dangling cover_art_path references on the staged DB when restoring
+  // a DB-only archive so UI renders clean placeholders instead of missing-file
+  // errors and Force Library Rescan / cover extraction can repopulate them.
+  final extractedCovers = Directory(p.join(tempDirPath, 'covers'));
+  if (!extractedCovers.existsSync()) {
+    try {
+      _clearMissingCoverPathsOnStagedDb(
+        extractedDb.path,
+        restoredUserVersion,
+      );
+    } catch (e) {
+      sendPort.send(<String, Object?>{
+        'type': 'done',
+        'errorKind': 'clearCovers',
+        'error': e.toString(),
+      });
+      return;
+    }
+  }
+
+  sendPort.send(<String, Object?>{
+    'type': 'done',
+    'errorKind': null,
+    'error': null,
+    'userVersion': restoredUserVersion,
+  });
+}
+
 class BackupRepositoryImpl implements BackupRepository {
   BackupRepositoryImpl(
     this._db,
@@ -166,6 +649,7 @@ class BackupRepositoryImpl implements BackupRepository {
   Future<Result<String, Failure>> createBackup({
     bool includeCovers = false,
     String? destinationDirectory,
+    BackupProgressCallback? onProgress,
   }) async {
     final dbFile = File(p.join(_baseDir, 'nexo.sqlite'));
     if (!await dbFile.exists()) {
@@ -193,6 +677,10 @@ class BackupRepositoryImpl implements BackupRepository {
       }
       await tempBackupDir.create(recursive: true);
 
+      onProgress?.call(
+        const BackupProgress(stage: BackupStage.preparingSnapshot),
+      );
+
       final tempSnapshotPath = p.join(tempBackupDir.path, 'nexo.sqlite');
       // VACUUM INTO writes a transactionally consistent, WAL-free SQLite
       // snapshot incorporating all committed WAL frames.
@@ -208,40 +696,18 @@ class BackupRepositoryImpl implements BackupRepository {
       final zipPath = p.join(backupDir.path, 'nexo_backup_$timestamp.zip');
       final coversPath = p.join(_baseDir, 'covers');
 
-      final errorMessage = await Isolate.run(() async {
-        try {
-          final encoder = ZipFileEncoder();
-          encoder.create(zipPath);
+      final workerResult = await _runWorkerIsolate(
+        _createBackupWorker,
+        <String, Object?>{
+          'zipPath': zipPath,
+          'snapshotPath': tempSnapshotPath,
+          'coversPath': coversPath,
+          'includeCovers': includeCovers,
+        },
+        onProgress: onProgress,
+      );
 
-          await encoder.addFile(File(tempSnapshotPath), 'nexo.sqlite');
-
-          if (includeCovers) {
-            final coversDir = Directory(coversPath);
-            if (coversDir.existsSync()) {
-              for (final entity in coversDir.listSync(followLinks: false)) {
-                if (entity is File) {
-                  await encoder.addFile(
-                    entity,
-                    'covers/${p.basename(entity.path)}',
-                  );
-                }
-              }
-            }
-          }
-
-          await encoder.close();
-          return null;
-        } catch (e) {
-          try {
-            final partialZip = File(zipPath);
-            if (partialZip.existsSync()) {
-              partialZip.deleteSync();
-            }
-          } catch (_) {}
-          return e.toString();
-        }
-      });
-
+      final errorMessage = workerResult['error'] as String?;
       if (errorMessage != null) {
         return Err(UnexpectedFailure('Backup failed: $errorMessage'));
       }
@@ -259,7 +725,10 @@ class BackupRepositoryImpl implements BackupRepository {
   }
 
   @override
-  Future<Result<void, Failure>> restoreBackup(String zipPath) async {
+  Future<Result<void, Failure>> restoreBackup(
+    String zipPath, {
+    BackupProgressCallback? onProgress,
+  }) async {
     final zipFile = File(zipPath);
     if (!await zipFile.exists()) {
       return const Err(ValidationFailure('Backup file does not exist.'));
@@ -315,164 +784,55 @@ class BackupRepositoryImpl implements BackupRepository {
       await tempDir.create(recursive: true);
       await rollbackDir.create(recursive: true);
 
-      final maxEntries = _maxRestoreEntries;
-      final maxEntryBytes = _maxRestoreEntryBytes;
-      final maxTotalBytes = _maxRestoreTotalBytes;
-      final tempDirPath = tempDir.path;
+      // Phase 1A + 1B: Stream extraction, SQLite integrity/schema validation,
+      // and DB-only cover_art_path cleanup inside one background isolate.
+      final workerResult = await _runWorkerIsolate(
+        _restoreBackupWorker,
+        <String, Object?>{
+          'zipPath': zipPath,
+          'tempDirPath': tempDir.path,
+          'maxEntries': _maxRestoreEntries,
+          'maxEntryBytes': _maxRestoreEntryBytes,
+          'maxTotalBytes': _maxRestoreTotalBytes,
+          'maxSchemaVersion': _db.schemaVersion,
+        },
+        onProgress: onProgress,
+      );
 
-      // Phase 1A: Safe streaming extraction in background isolate.
-      final extractError = await Isolate.run(() async {
-        InputFileStream? input;
-        Archive? archive;
-        try {
-          input = InputFileStream(zipPath);
-          archive = ZipDecoder().decodeBuffer(input);
-
-          final canonicalTempDir =
-              Directory(tempDirPath).resolveSymbolicLinksSync();
-          var entryCount = 0;
-          var totalExtractedBytes = 0;
-          var seenDb = false;
-
-          for (final file in archive.files) {
-            entryCount++;
-            if (entryCount > maxEntries) {
-              throw FormatException(
-                'Backup exceeds maximum allowed file count ($maxEntries).',
-              );
-            }
-
-            if (file.isSymbolicLink) {
-              throw FormatException(
-                'Backup contains disallowed symbolic link: ${file.name}',
-              );
-            }
-
-            final rawName = file.name;
-            if (!file.isFile) {
-              final dirTrimmed = rawName.endsWith('/')
-                  ? rawName.substring(0, rawName.length - 1)
-                  : rawName;
-              if (dirTrimmed == 'covers') {
-                Directory(p.join(canonicalTempDir, 'covers'))
-                    .createSync(recursive: true);
-                continue;
-              }
-              throw FormatException(
-                'Backup contains disallowed directory entry: $rawName',
-              );
-            }
-
-            final allowedPath = _normalizeAllowedArchiveEntry(rawName);
-            if (allowedPath == null) {
-              throw FormatException(
-                'Backup contains disallowed entry: $rawName',
-              );
-            }
-
-            if (allowedPath == 'nexo.sqlite') {
-              if (seenDb) {
-                throw const FormatException(
-                  'Backup contains duplicate nexo.sqlite entries.',
-                );
-              }
-              seenDb = true;
-            }
-
-            final targetPath =
-                p.normalize(p.join(canonicalTempDir, allowedPath));
-            if (!p.isWithin(canonicalTempDir, targetPath)) {
-              throw FormatException(
-                'Archive entry escapes staging directory: $rawName',
-              );
-            }
-
-            final outFile = File(targetPath);
-            outFile.parent.createSync(recursive: true);
-
-            final output = OutputFileStream(
-              outFile.path,
-              bufferSize: _extractBufferBytes,
-            );
-            final counting = _CountingOutputStream(
-              inner: output,
-              maxEntryBytes: maxEntryBytes,
-              maxTotalBytes: maxTotalBytes,
-              initialTotalBytes: totalExtractedBytes,
-            );
-            try {
-              file.writeContent(counting);
-            } finally {
-              await output.close();
-            }
-            totalExtractedBytes = counting.totalBytesWritten;
-          }
-
-          return null;
-        } catch (e) {
-          return e.toString();
-        } finally {
-          if (archive != null) {
-            try {
-              await archive.clear();
-            } catch (_) {}
-          }
-          if (input != null) {
-            try {
-              await input.close();
-            } catch (_) {}
-          }
-        }
-      });
-
-      if (extractError != null) {
+      final errorKind = workerResult['errorKind'] as String?;
+      final errorMessage = workerResult['error'] as String?;
+      if (errorKind != null) {
         await cleanupTempDirs();
-        return Err(
-            ValidationFailure('Failed to extract backup: $extractError'));
+        switch (errorKind) {
+          case 'missingDb':
+            return const Err(
+              ValidationFailure('Invalid backup file: nexo.sqlite not found.'),
+            );
+          case 'validate':
+            return Err(
+              ValidationFailure('Invalid backup database: $errorMessage'),
+            );
+          case 'clearCovers':
+            return Err(
+              ValidationFailure(
+                'Failed to prepare restored database without covers: '
+                '$errorMessage',
+              ),
+            );
+          default:
+            return Err(
+              ValidationFailure('Failed to extract backup: $errorMessage'),
+            );
+        }
       }
 
+      final restoredUserVersion = workerResult['userVersion'] as int;
       final extractedDb = File(p.join(tempDir.path, 'nexo.sqlite'));
-      if (!await extractedDb.exists()) {
-        await cleanupTempDirs();
-        return const Err(
-          ValidationFailure('Invalid backup file: nexo.sqlite not found.'),
-        );
-      }
-
-      // Phase 1B: Validate SQLite integrity, schema compatibility, and tables
-      // before modifying covers or closing the live AppDatabase.
-      final int restoredUserVersion;
-      try {
-        restoredUserVersion = _validateExtractedDatabase(
-          extractedDb.path,
-          _db.schemaVersion,
-        );
-      } catch (e) {
-        await cleanupTempDirs();
-        return Err(
-          ValidationFailure('Invalid backup database: $e'),
-        );
-      }
-
-      // Clear dangling cover_art_path references on the staged DB when restoring
-      // a DB-only archive so UI renders clean placeholders instead of missing-file
-      // errors and Force Library Rescan / cover extraction can repopulate them.
       final extractedCovers = Directory(p.join(tempDir.path, 'covers'));
-      if (!await extractedCovers.exists()) {
-        try {
-          _clearMissingCoverPathsOnStagedDb(
-            extractedDb.path,
-            restoredUserVersion,
-          );
-        } catch (e) {
-          await cleanupTempDirs();
-          return Err(
-            ValidationFailure(
-              'Failed to prepare restored database without covers: $e',
-            ),
-          );
-        }
-      }
+
+      onProgress?.call(
+        const BackupProgress(stage: BackupStage.applyingBackup),
+      );
 
       // Phase 1C: Stage covers swap with rollback BEFORE closing _db.
       try {
@@ -553,76 +913,6 @@ class BackupRepositoryImpl implements BackupRepository {
           cause: e,
         ),
       );
-    }
-  }
-
-  int _validateExtractedDatabase(String dbPath, int maxSchemaVersion) {
-    final ro = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
-    try {
-      final integrityRows = ro.select('PRAGMA integrity_check;');
-      if (integrityRows.isEmpty ||
-          integrityRows.first['integrity_check'] != 'ok') {
-        throw const FormatException('SQLite integrity check failed.');
-      }
-
-      final versionRows = ro.select('PRAGMA user_version;');
-      final userVersion = versionRows.first['user_version'] as int;
-      if (userVersion <= 0 || userVersion > maxSchemaVersion) {
-        throw FormatException(
-          'Incompatible backup schema version: $userVersion '
-          '(max supported: $maxSchemaVersion).',
-        );
-      }
-
-      final tableRows = ro.select(
-        "SELECT name FROM sqlite_master WHERE type = 'table';",
-      );
-      final existingTables = tableRows.map((r) => r['name'] as String).toSet();
-
-      final requiredTables = <String>{
-        'songs',
-        'playback_queues',
-        'queue_songs',
-        'playback_settings_table',
-        'active_session_table',
-        if (userVersion >= 2) ...['playlists', 'playlist_songs'],
-        if (userVersion >= 3) ...['playback_history', 'item_interactions'],
-        if (userVersion >= 5) 'app_preferences_table',
-        if (userVersion >= 6) ...['indexed_folders', 'excluded_folders'],
-      };
-
-      final missing = requiredTables.difference(existingTables);
-      if (missing.isNotEmpty) {
-        throw FormatException(
-          'Missing required tables: ${missing.join(', ')}.',
-        );
-      }
-
-      return userVersion;
-    } finally {
-      ro.close();
-    }
-  }
-
-  void _clearMissingCoverPathsOnStagedDb(
-    String dbPath,
-    int userVersion,
-  ) {
-    final rw = sqlite.sqlite3.open(dbPath);
-    try {
-      if (userVersion >= 11) {
-        rw.execute(
-          'UPDATE songs SET cover_art_path = NULL, has_no_cover = 0 '
-          'WHERE cover_art_path IS NOT NULL;',
-        );
-      } else {
-        rw.execute(
-          'UPDATE songs SET cover_art_path = NULL '
-          'WHERE cover_art_path IS NOT NULL;',
-        );
-      }
-    } finally {
-      rw.close();
     }
   }
 

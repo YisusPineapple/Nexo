@@ -63,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 20;
+  int get schemaVersion => 21;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -85,6 +85,7 @@ class AppDatabase extends _$AppDatabase {
               playLogThreshold: const Value(PlayLogThreshold.quarter),
               playLogThresholdPercent: const Value(25),
               playLogMaxCapMinutes: const Value(4),
+              playLogMaxCapSeconds: const Value(60),
             ),
           );
         },
@@ -174,8 +175,46 @@ class AppDatabase extends _$AppDatabase {
           if (from < 20) {
             await _addPlayLogSliderColumns(m);
           }
+          if (from < 21) {
+            await _addPlayLogMaxCapSecondsColumn(m);
+          }
         },
       );
+
+  /// Schema 21 migration: adds `play_log_max_cap_seconds` (0..300 in 15s
+  /// steps, default 60 where 0 disables the cap). Converts existing schema-20
+  /// `play_log_max_cap_minutes` values via `MIN(minutes * 60, 300)` while
+  /// preserving `0`.
+  Future<void> _addPlayLogMaxCapSecondsColumn(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    if (!existingCols.contains('play_log_max_cap_seconds')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.playLogMaxCapSeconds,
+      );
+      if (existingCols.contains('play_log_max_cap_minutes')) {
+        await customStatement('''
+          UPDATE app_preferences_table
+          SET play_log_max_cap_seconds = CASE
+            WHEN play_log_max_cap_minutes <= 0 THEN 0
+            WHEN play_log_max_cap_minutes * 60 > 300 THEN 300
+            ELSE play_log_max_cap_minutes * 60
+          END;
+        ''');
+      }
+    }
+  }
 
   /// Schema 20 migration: adds configurable percentage and minute-cap columns
   /// for offline play history (`play_log_threshold_percent` 1..100, default 25;

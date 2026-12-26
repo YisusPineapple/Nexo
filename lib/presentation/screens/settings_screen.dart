@@ -13,6 +13,7 @@ import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/app_preferences.dart';
+import '../../domain/entities/backup_progress.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/app_version_provider.dart';
@@ -188,28 +189,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     _isBackupRunning = true;
 
+    final progressNotifier = ValueNotifier<BackupProgress?>(null);
+    var isFinished = false;
+
     final navigator = Navigator.of(context, rootNavigator: true);
     final loadingRoute = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Creating backup...'),
-              SizedBox(height: 8),
-              Text(
-                'This may take a few minutes if cover art cache is included.',
-                style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _BackupProgressDialog(
+        progressListenable: progressNotifier,
+        isRestore: false,
       ),
     );
 
@@ -220,11 +209,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       result = await ref.read(backupControllerProvider).createBackup(
             includeCovers: includeCovers,
             destinationDirectory: destinationDirectory,
+            onProgress: (progress) {
+              if (!isFinished) {
+                progressNotifier.value = progress;
+              }
+            },
           );
     } finally {
+      isFinished = true;
       if (loadingRoute.isActive) {
         navigator.removeRoute(loadingRoute);
       }
+      progressNotifier.dispose();
       _isBackupRunning = false;
     }
 
@@ -301,22 +297,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     _isBackupRunning = true;
 
+    final progressNotifier = ValueNotifier<BackupProgress?>(null);
+    var isFinished = false;
+
     final navigator = Navigator.of(context, rootNavigator: true);
     final loadingRoute = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Restoring backup...'),
-            ],
-          ),
-        ),
+      builder: (_) => _BackupProgressDialog(
+        progressListenable: progressNotifier,
+        isRestore: true,
       ),
     );
 
@@ -324,11 +314,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final Result<void, Failure> result;
     try {
-      result = await ref.read(backupControllerProvider).restoreBackup(path);
+      result = await ref.read(backupControllerProvider).restoreBackup(
+        path,
+        onProgress: (progress) {
+          if (!isFinished) {
+            progressNotifier.value = progress;
+          }
+        },
+      );
     } finally {
+      isFinished = true;
       if (loadingRoute.isActive) {
         navigator.removeRoute(loadingRoute);
       }
+      progressNotifier.dispose();
       _isBackupRunning = false;
     }
 
@@ -474,6 +473,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return ((value / 5).round() * 5).clamp(5, 100);
   }
 
+  int _snapPlayLogMaxCapSeconds(double value) {
+    const step = AppPreferences.playLogMaxCapSecondsStep;
+    return ((value / step).round() * step).clamp(
+      AppPreferences.minPlayLogMaxCapSeconds,
+      AppPreferences.maxPlayLogMaxCapSeconds,
+    );
+  }
+
+  String _formatPlayLogMaxCapLabel(int seconds) {
+    if (seconds <= 0) {
+      return 'Long-Track Cap: No cap';
+    }
+    final mins = seconds ~/ 60;
+    final secs = seconds % 60;
+    if (mins == 0) {
+      return 'Long-Track Cap: ${secs}s';
+    }
+    if (secs == 0) {
+      return 'Long-Track Cap: $mins min';
+    }
+    return 'Long-Track Cap: ${mins}m ${secs}s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(playbackSettingsProvider);
@@ -515,10 +537,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     AppPreferences.minPlayLogThresholdPercent.toDouble(),
                     AppPreferences.maxPlayLogThresholdPercent.toDouble(),
                   );
-          final persistedMaxCapMinutes =
-              prefs.playLogMaxCapMinutes.toDouble().clamp(
-                    AppPreferences.minPlayLogMaxCapMinutes.toDouble(),
-                    AppPreferences.maxPlayLogMaxCapMinutes.toDouble(),
+          final persistedMaxCapSeconds =
+              prefs.playLogMaxCapSeconds.toDouble().clamp(
+                    AppPreferences.minPlayLogMaxCapSeconds.toDouble(),
+                    AppPreferences.maxPlayLogMaxCapSeconds.toDouble(),
                   );
 
           return ListView(
@@ -782,20 +804,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
                       child: _SmoothSliderControl(
-                        key: const ValueKey('play_log_max_cap_minutes_slider'),
-                        value: persistedMaxCapMinutes,
-                        min: AppPreferences.minPlayLogMaxCapMinutes.toDouble(),
-                        max: AppPreferences.maxPlayLogMaxCapMinutes.toDouble(),
-                        labelBuilder: (val) {
-                          final mins = val.round();
-                          return mins == 0
-                              ? 'Long-Track Cap: No cap'
-                              : 'Long-Track Cap: $mins min';
-                        },
-                        snapValue: (val) => val.round().toDouble(),
+                        key: const ValueKey('play_log_max_cap_seconds_slider'),
+                        value: persistedMaxCapSeconds,
+                        min: AppPreferences.minPlayLogMaxCapSeconds.toDouble(),
+                        max: AppPreferences.maxPlayLogMaxCapSeconds.toDouble(),
+                        labelBuilder: (val) => _formatPlayLogMaxCapLabel(
+                          _snapPlayLogMaxCapSeconds(val),
+                        ),
+                        snapValue: (val) =>
+                            _snapPlayLogMaxCapSeconds(val).toDouble(),
                         onCommit: (val) => ref
                             .read(appPreferencesProvider.notifier)
-                            .updatePlayLogMaxCapMinutes(val.round()),
+                            .updatePlayLogMaxCapSeconds(
+                              _snapPlayLogMaxCapSeconds(val),
+                            ),
                       ),
                     ),
                   const _GroupDivider(),
@@ -1128,6 +1150,84 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+
+class _BackupProgressDialog extends StatelessWidget {
+  const _BackupProgressDialog({
+    required this.progressListenable,
+    required this.isRestore,
+  });
+
+  final ValueListenable<BackupProgress?> progressListenable;
+  final bool isRestore;
+
+  String _stageLabel(BackupProgress? progress) {
+    if (progress == null) {
+      return isRestore ? 'Restoring backup...' : 'Creating backup...';
+    }
+    switch (progress.stage) {
+      case BackupStage.preparingSnapshot:
+        return 'Creating database snapshot...';
+      case BackupStage.archiving:
+        return 'Archiving files...';
+      case BackupStage.finalizingArchive:
+        return 'Finalizing archive...';
+      case BackupStage.readingArchive:
+        return 'Reading backup archive...';
+      case BackupStage.extracting:
+        return 'Extracting files...';
+      case BackupStage.validatingDatabase:
+        return 'Validating database integrity...';
+      case BackupStage.applyingBackup:
+        return 'Applying backup...';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: RepaintBoundary(
+          child: ValueListenableBuilder<BackupProgress?>(
+            valueListenable: progressListenable,
+            builder: (context, progress, _) {
+              final hasCount = progress != null && progress.total > 0;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LinearProgressIndicator(value: progress?.fraction),
+                  const SizedBox(height: 16),
+                  Text(
+                    _stageLabel(progress),
+                    textAlign: TextAlign.center,
+                  ),
+                  if (hasCount) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '${progress.completed} / ${progress.total}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  if (!isRestore) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'This may take a few minutes if cover art cache is included.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }

@@ -19,7 +19,7 @@ class AppPreferencesMapper {
       lyricsHighlightWords: row.lyricsHighlightWords,
       useSystemFont: row.useSystemFont,
       playLogThresholdPercent: row.playLogThresholdPercent,
-      playLogMaxCapMinutes: row.playLogMaxCapMinutes,
+      playLogMaxCapSeconds: row.playLogMaxCapSeconds,
     );
   }
 
@@ -35,7 +35,7 @@ class AppPreferencesMapper {
       lyricsHighlightWords: Value(entity.lyricsHighlightWords),
       useSystemFont: Value(entity.useSystemFont),
       playLogThresholdPercent: Value(entity.playLogThresholdPercent),
-      playLogMaxCapMinutes: Value(entity.playLogMaxCapMinutes),
+      playLogMaxCapSeconds: Value(entity.playLogMaxCapSeconds),
     );
   }
 }

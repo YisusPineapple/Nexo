@@ -20,7 +20,7 @@ void main() {
           Duration(seconds: sec),
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         );
@@ -31,7 +31,7 @@ void main() {
         const Duration(seconds: 50),
         isPlaying: true,
         thresholdPercent: 25,
-        maxCapMinutes: 4,
+        maxCapSeconds: 60,
         duration: duration,
         songId: songId,
       );
@@ -42,7 +42,7 @@ void main() {
           const Duration(seconds: 120),
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),
@@ -61,7 +61,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 1,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -74,7 +74,7 @@ void main() {
           const Duration(seconds: 2),
           isPlaying: true,
           thresholdPercent: 1,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),
@@ -83,17 +83,19 @@ void main() {
       expect(tracker.onCompleted(songId: songId), isNull);
     });
 
-    test('long-track minute cap caps 50% at 4m, while 0 disables the cap', () {
+    test(
+        'long-track seconds cap enforces 60s default and 15s steps, while 0 '
+        'disables the cap', () {
       const cappedSong = SongId(3);
-      const longDuration = Duration(minutes: 10); // 50% = 5m (300s)
+      const longDuration = Duration(minutes: 10); // 25% = 150s, 50% = 300s
 
-      for (var sec = 0; sec <= 239; sec++) {
+      for (var sec = 0; sec <= 59; sec++) {
         expect(
           tracker.onPosition(
             Duration(seconds: sec),
             isPlaying: true,
-            thresholdPercent: 50,
-            maxCapMinutes: 4,
+            thresholdPercent: 25,
+            maxCapSeconds: 60,
             duration: longDuration,
             songId: cappedSong,
           ),
@@ -102,10 +104,10 @@ void main() {
       }
       expect(
         tracker.onPosition(
-          const Duration(seconds: 240),
+          const Duration(seconds: 60),
           isPlaying: true,
-          thresholdPercent: 50,
-          maxCapMinutes: 4,
+          thresholdPercent: 25,
+          maxCapSeconds: 60,
           duration: longDuration,
           songId: cappedSong,
         ),
@@ -113,14 +115,41 @@ void main() {
       );
 
       tracker.reset();
-      const uncappedSong = SongId(4);
+      const steppedSong = SongId(4);
+      for (var sec = 0; sec <= 74; sec++) {
+        expect(
+          tracker.onPosition(
+            Duration(seconds: sec),
+            isPlaying: true,
+            thresholdPercent: 50,
+            maxCapSeconds: 75,
+            duration: longDuration,
+            songId: steppedSong,
+          ),
+          isNull,
+        );
+      }
+      expect(
+        tracker.onPosition(
+          const Duration(seconds: 75),
+          isPlaying: true,
+          thresholdPercent: 50,
+          maxCapSeconds: 75,
+          duration: longDuration,
+          songId: steppedSong,
+        ),
+        steppedSong,
+      );
+
+      tracker.reset();
+      const uncappedSong = SongId(9);
       for (var sec = 0; sec <= 299; sec++) {
         expect(
           tracker.onPosition(
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 50,
-            maxCapMinutes: 0,
+            maxCapSeconds: 0,
             duration: longDuration,
             songId: uncappedSong,
           ),
@@ -132,7 +161,7 @@ void main() {
           const Duration(seconds: 300),
           isPlaying: true,
           thresholdPercent: 50,
-          maxCapMinutes: 0,
+          maxCapSeconds: 0,
           duration: longDuration,
           songId: uncappedSong,
         ),
@@ -150,7 +179,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 100,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -171,7 +200,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 25,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -193,7 +222,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 25,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -206,7 +235,7 @@ void main() {
           const Duration(seconds: 190),
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),
@@ -223,7 +252,7 @@ void main() {
           Duration.zero,
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),
@@ -236,7 +265,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: false,
             thresholdPercent: 25,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -250,7 +279,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 25,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -262,7 +291,7 @@ void main() {
           const Duration(seconds: 55),
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),
@@ -276,7 +305,7 @@ void main() {
             Duration(seconds: sec),
             isPlaying: true,
             thresholdPercent: 25,
-            maxCapMinutes: 4,
+            maxCapSeconds: 60,
             duration: duration,
             songId: songId,
           ),
@@ -288,7 +317,7 @@ void main() {
           const Duration(seconds: 25),
           isPlaying: true,
           thresholdPercent: 25,
-          maxCapMinutes: 4,
+          maxCapSeconds: 60,
           duration: duration,
           songId: songId,
         ),

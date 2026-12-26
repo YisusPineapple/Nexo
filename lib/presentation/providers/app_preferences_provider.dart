@@ -59,8 +59,8 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     await _save(updated);
   }
 
-  Future<void> updatePlayLogMaxCapMinutes(int minutes) async {
-    final updated = state.copyWith(playLogMaxCapMinutes: minutes);
+  Future<void> updatePlayLogMaxCapSeconds(int seconds) async {
+    final updated = state.copyWith(playLogMaxCapSeconds: seconds);
     await _save(updated);
   }
 

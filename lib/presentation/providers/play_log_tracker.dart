@@ -30,12 +30,12 @@ class PlayLogTracker {
 
   /// Evaluates a position update and returns the [SongId] to log when the
   /// configured [thresholdPercent] (1..100, `100` = completion only) or
-  /// [maxCapMinutes] (0..15, `0` = no cap) is reached, or `null` otherwise.
+  /// [maxCapSeconds] (0..300, `0` = no cap) is reached, or `null` otherwise.
   SongId? onPosition(
     Duration position, {
     required bool isPlaying,
     required int thresholdPercent,
-    required int maxCapMinutes,
+    required int maxCapSeconds,
     required Duration? duration,
     required SongId? songId,
   }) {
@@ -88,7 +88,7 @@ class PlayLogTracker {
     final requiredMs = _requiredListenMs(
       _currentDuration,
       thresholdPercent,
-      maxCapMinutes,
+      maxCapSeconds,
     );
     if (requiredMs != null && _accumulatedListenMs >= requiredMs) {
       _hasLoggedCurrentPlay = true;
@@ -121,7 +121,7 @@ class PlayLogTracker {
   int? _requiredListenMs(
     Duration? duration,
     int thresholdPercent,
-    int maxCapMinutes,
+    int maxCapSeconds,
   ) {
     if (duration == null ||
         duration < minDurationForPartialThreshold ||
@@ -131,10 +131,10 @@ class PlayLogTracker {
     final clampedPercent = thresholdPercent.clamp(1, 99);
     final percentMs =
         (duration.inMilliseconds * (clampedPercent / 100.0)).round();
-    if (maxCapMinutes > 0) {
+    if (maxCapSeconds > 0) {
       return math.min(
         percentMs,
-        Duration(minutes: maxCapMinutes).inMilliseconds,
+        Duration(seconds: maxCapSeconds).inMilliseconds,
       );
     }
     return percentMs;

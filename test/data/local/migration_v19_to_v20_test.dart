@@ -48,12 +48,12 @@ void main() {
 
   group('Schema 20 — configurable play threshold percent & max cap minutes',
       () {
-    test('fresh install (onCreate) creates v20 schema with defaults (25%, 4m)',
+    test('fresh install (onCreate) creates v21 schema with defaults (25%, 4m)',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 20);
+        expect(await _readSchemaVersion(db), 21);
 
         final cols = await _readPrefsColumns(db);
         expect(
@@ -61,12 +61,14 @@ void main() {
           containsAll(const [
             'play_log_threshold_percent',
             'play_log_max_cap_minutes',
+            'play_log_max_cap_seconds',
           ]),
         );
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogThresholdPercent, 25);
         expect(row.playLogMaxCapMinutes, 4);
+        expect(row.playLogMaxCapSeconds, 60);
       } finally {
         await db.close();
       }
@@ -94,7 +96,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 20);
+        expect(await _readSchemaVersion(db), 21);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.isOnboardingCompleted, isTrue);
@@ -102,6 +104,7 @@ void main() {
         expect(row.themeMode, AppThemeMode.dark);
         expect(row.playLogThresholdPercent, 50);
         expect(row.playLogMaxCapMinutes, 4);
+        expect(row.playLogMaxCapSeconds, 240);
       } finally {
         await db.close();
       }
@@ -127,11 +130,12 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 20);
+        expect(await _readSchemaVersion(db), 21);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogThresholdPercent, 100);
         expect(row.playLogMaxCapMinutes, 4);
+        expect(row.playLogMaxCapSeconds, 240);
       } finally {
         await db.close();
       }

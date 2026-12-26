@@ -3905,6 +3905,14 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(4));
+  static const VerificationMeta _playLogMaxCapSecondsMeta =
+      const VerificationMeta('playLogMaxCapSeconds');
+  @override
+  late final GeneratedColumn<int> playLogMaxCapSeconds = GeneratedColumn<int>(
+      'play_log_max_cap_seconds', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(60));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -3918,7 +3926,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
         useSystemFont,
         playLogThreshold,
         playLogThresholdPercent,
-        playLogMaxCapMinutes
+        playLogMaxCapMinutes,
+        playLogMaxCapSeconds
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3970,6 +3979,12 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           playLogMaxCapMinutes.isAcceptableOrUnknown(
               data['play_log_max_cap_minutes']!, _playLogMaxCapMinutesMeta));
     }
+    if (data.containsKey('play_log_max_cap_seconds')) {
+      context.handle(
+          _playLogMaxCapSecondsMeta,
+          playLogMaxCapSeconds.isAcceptableOrUnknown(
+              data['play_log_max_cap_seconds']!, _playLogMaxCapSecondsMeta));
+    }
     return context;
   }
 
@@ -4010,6 +4025,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           data['${effectivePrefix}play_log_threshold_percent'])!,
       playLogMaxCapMinutes: attachedDatabase.typeMapping.read(DriftSqlType.int,
           data['${effectivePrefix}play_log_max_cap_minutes'])!,
+      playLogMaxCapSeconds: attachedDatabase.typeMapping.read(DriftSqlType.int,
+          data['${effectivePrefix}play_log_max_cap_seconds'])!,
     );
   }
 
@@ -4048,8 +4065,11 @@ class AppPreferencesRow extends DataClass
   /// Percentage (1..100) of track duration to log a play (`100` = completion).
   final int playLogThresholdPercent;
 
-  /// Max minutes cap (0..15) for long tracks (`0` = no cap).
+  /// Legacy schema-20 column kept for backwards-safe migration.
   final int playLogMaxCapMinutes;
+
+  /// Max seconds cap (0..300 in 15s steps) for long tracks (`0` = no cap).
+  final int playLogMaxCapSeconds;
   const AppPreferencesRow(
       {required this.id,
       required this.isOnboardingCompleted,
@@ -4062,7 +4082,8 @@ class AppPreferencesRow extends DataClass
       required this.useSystemFont,
       required this.playLogThreshold,
       required this.playLogThresholdPercent,
-      required this.playLogMaxCapMinutes});
+      required this.playLogMaxCapMinutes,
+      required this.playLogMaxCapSeconds});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -4097,6 +4118,7 @@ class AppPreferencesRow extends DataClass
     }
     map['play_log_threshold_percent'] = Variable<int>(playLogThresholdPercent);
     map['play_log_max_cap_minutes'] = Variable<int>(playLogMaxCapMinutes);
+    map['play_log_max_cap_seconds'] = Variable<int>(playLogMaxCapSeconds);
     return map;
   }
 
@@ -4114,6 +4136,7 @@ class AppPreferencesRow extends DataClass
       playLogThreshold: Value(playLogThreshold),
       playLogThresholdPercent: Value(playLogThresholdPercent),
       playLogMaxCapMinutes: Value(playLogMaxCapMinutes),
+      playLogMaxCapSeconds: Value(playLogMaxCapSeconds),
     );
   }
 
@@ -4141,6 +4164,8 @@ class AppPreferencesRow extends DataClass
           serializer.fromJson<int>(json['playLogThresholdPercent']),
       playLogMaxCapMinutes:
           serializer.fromJson<int>(json['playLogMaxCapMinutes']),
+      playLogMaxCapSeconds:
+          serializer.fromJson<int>(json['playLogMaxCapSeconds']),
     );
   }
   @override
@@ -4161,6 +4186,7 @@ class AppPreferencesRow extends DataClass
       'playLogThresholdPercent':
           serializer.toJson<int>(playLogThresholdPercent),
       'playLogMaxCapMinutes': serializer.toJson<int>(playLogMaxCapMinutes),
+      'playLogMaxCapSeconds': serializer.toJson<int>(playLogMaxCapSeconds),
     };
   }
 
@@ -4176,7 +4202,8 @@ class AppPreferencesRow extends DataClass
           bool? useSystemFont,
           PlayLogThreshold? playLogThreshold,
           int? playLogThresholdPercent,
-          int? playLogMaxCapMinutes}) =>
+          int? playLogMaxCapMinutes,
+          int? playLogMaxCapSeconds}) =>
       AppPreferencesRow(
         id: id ?? this.id,
         isOnboardingCompleted:
@@ -4192,6 +4219,7 @@ class AppPreferencesRow extends DataClass
         playLogThresholdPercent:
             playLogThresholdPercent ?? this.playLogThresholdPercent,
         playLogMaxCapMinutes: playLogMaxCapMinutes ?? this.playLogMaxCapMinutes,
+        playLogMaxCapSeconds: playLogMaxCapSeconds ?? this.playLogMaxCapSeconds,
       );
   AppPreferencesRow copyWithCompanion(AppPreferencesTableCompanion data) {
     return AppPreferencesRow(
@@ -4227,6 +4255,9 @@ class AppPreferencesRow extends DataClass
       playLogMaxCapMinutes: data.playLogMaxCapMinutes.present
           ? data.playLogMaxCapMinutes.value
           : this.playLogMaxCapMinutes,
+      playLogMaxCapSeconds: data.playLogMaxCapSeconds.present
+          ? data.playLogMaxCapSeconds.value
+          : this.playLogMaxCapSeconds,
     );
   }
 
@@ -4244,7 +4275,8 @@ class AppPreferencesRow extends DataClass
           ..write('useSystemFont: $useSystemFont, ')
           ..write('playLogThreshold: $playLogThreshold, ')
           ..write('playLogThresholdPercent: $playLogThresholdPercent, ')
-          ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes')
+          ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes, ')
+          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds')
           ..write(')'))
         .toString();
   }
@@ -4262,7 +4294,8 @@ class AppPreferencesRow extends DataClass
       useSystemFont,
       playLogThreshold,
       playLogThresholdPercent,
-      playLogMaxCapMinutes);
+      playLogMaxCapMinutes,
+      playLogMaxCapSeconds);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4278,7 +4311,8 @@ class AppPreferencesRow extends DataClass
           other.useSystemFont == this.useSystemFont &&
           other.playLogThreshold == this.playLogThreshold &&
           other.playLogThresholdPercent == this.playLogThresholdPercent &&
-          other.playLogMaxCapMinutes == this.playLogMaxCapMinutes);
+          other.playLogMaxCapMinutes == this.playLogMaxCapMinutes &&
+          other.playLogMaxCapSeconds == this.playLogMaxCapSeconds);
 }
 
 class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
@@ -4294,6 +4328,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
   final Value<PlayLogThreshold> playLogThreshold;
   final Value<int> playLogThresholdPercent;
   final Value<int> playLogMaxCapMinutes;
+  final Value<int> playLogMaxCapSeconds;
   const AppPreferencesTableCompanion({
     this.id = const Value.absent(),
     this.isOnboardingCompleted = const Value.absent(),
@@ -4307,6 +4342,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.playLogThreshold = const Value.absent(),
     this.playLogThresholdPercent = const Value.absent(),
     this.playLogMaxCapMinutes = const Value.absent(),
+    this.playLogMaxCapSeconds = const Value.absent(),
   });
   AppPreferencesTableCompanion.insert({
     this.id = const Value.absent(),
@@ -4321,6 +4357,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.playLogThreshold = const Value.absent(),
     this.playLogThresholdPercent = const Value.absent(),
     this.playLogMaxCapMinutes = const Value.absent(),
+    this.playLogMaxCapSeconds = const Value.absent(),
   })  : performanceProfile = Value(performanceProfile),
         themeMode = Value(themeMode);
   static Insertable<AppPreferencesRow> custom({
@@ -4336,6 +4373,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     Expression<String>? playLogThreshold,
     Expression<int>? playLogThresholdPercent,
     Expression<int>? playLogMaxCapMinutes,
+    Expression<int>? playLogMaxCapSeconds,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4354,6 +4392,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
         'play_log_threshold_percent': playLogThresholdPercent,
       if (playLogMaxCapMinutes != null)
         'play_log_max_cap_minutes': playLogMaxCapMinutes,
+      if (playLogMaxCapSeconds != null)
+        'play_log_max_cap_seconds': playLogMaxCapSeconds,
     });
   }
 
@@ -4369,7 +4409,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       Value<bool>? useSystemFont,
       Value<PlayLogThreshold>? playLogThreshold,
       Value<int>? playLogThresholdPercent,
-      Value<int>? playLogMaxCapMinutes}) {
+      Value<int>? playLogMaxCapMinutes,
+      Value<int>? playLogMaxCapSeconds}) {
     return AppPreferencesTableCompanion(
       id: id ?? this.id,
       isOnboardingCompleted:
@@ -4385,6 +4426,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       playLogThresholdPercent:
           playLogThresholdPercent ?? this.playLogThresholdPercent,
       playLogMaxCapMinutes: playLogMaxCapMinutes ?? this.playLogMaxCapMinutes,
+      playLogMaxCapSeconds: playLogMaxCapSeconds ?? this.playLogMaxCapSeconds,
     );
   }
 
@@ -4440,6 +4482,10 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       map['play_log_max_cap_minutes'] =
           Variable<int>(playLogMaxCapMinutes.value);
     }
+    if (playLogMaxCapSeconds.present) {
+      map['play_log_max_cap_seconds'] =
+          Variable<int>(playLogMaxCapSeconds.value);
+    }
     return map;
   }
 
@@ -4457,7 +4503,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           ..write('useSystemFont: $useSystemFont, ')
           ..write('playLogThreshold: $playLogThreshold, ')
           ..write('playLogThresholdPercent: $playLogThresholdPercent, ')
-          ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes')
+          ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes, ')
+          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds')
           ..write(')'))
         .toString();
   }
@@ -7669,6 +7716,7 @@ typedef $$AppPreferencesTableTableCreateCompanionBuilder
   Value<PlayLogThreshold> playLogThreshold,
   Value<int> playLogThresholdPercent,
   Value<int> playLogMaxCapMinutes,
+  Value<int> playLogMaxCapSeconds,
 });
 typedef $$AppPreferencesTableTableUpdateCompanionBuilder
     = AppPreferencesTableCompanion Function({
@@ -7684,6 +7732,7 @@ typedef $$AppPreferencesTableTableUpdateCompanionBuilder
   Value<PlayLogThreshold> playLogThreshold,
   Value<int> playLogThresholdPercent,
   Value<int> playLogMaxCapMinutes,
+  Value<int> playLogMaxCapSeconds,
 });
 
 class $$AppPreferencesTableTableFilterComposer
@@ -7745,6 +7794,10 @@ class $$AppPreferencesTableTableFilterComposer
   ColumnFilters<int> get playLogMaxCapMinutes => $composableBuilder(
       column: $table.playLogMaxCapMinutes,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get playLogMaxCapSeconds => $composableBuilder(
+      column: $table.playLogMaxCapSeconds,
+      builder: (column) => ColumnFilters(column));
 }
 
 class $$AppPreferencesTableTableOrderingComposer
@@ -7801,6 +7854,10 @@ class $$AppPreferencesTableTableOrderingComposer
   ColumnOrderings<int> get playLogMaxCapMinutes => $composableBuilder(
       column: $table.playLogMaxCapMinutes,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get playLogMaxCapSeconds => $composableBuilder(
+      column: $table.playLogMaxCapSeconds,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$AppPreferencesTableTableAnnotationComposer
@@ -7851,6 +7908,9 @@ class $$AppPreferencesTableTableAnnotationComposer
 
   GeneratedColumn<int> get playLogMaxCapMinutes => $composableBuilder(
       column: $table.playLogMaxCapMinutes, builder: (column) => column);
+
+  GeneratedColumn<int> get playLogMaxCapSeconds => $composableBuilder(
+      column: $table.playLogMaxCapSeconds, builder: (column) => column);
 }
 
 class $$AppPreferencesTableTableTableManager extends RootTableManager<
@@ -7895,6 +7955,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<PlayLogThreshold> playLogThreshold = const Value.absent(),
             Value<int> playLogThresholdPercent = const Value.absent(),
             Value<int> playLogMaxCapMinutes = const Value.absent(),
+            Value<int> playLogMaxCapSeconds = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion(
             id: id,
@@ -7909,6 +7970,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             playLogThreshold: playLogThreshold,
             playLogThresholdPercent: playLogThresholdPercent,
             playLogMaxCapMinutes: playLogMaxCapMinutes,
+            playLogMaxCapSeconds: playLogMaxCapSeconds,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -7923,6 +7985,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<PlayLogThreshold> playLogThreshold = const Value.absent(),
             Value<int> playLogThresholdPercent = const Value.absent(),
             Value<int> playLogMaxCapMinutes = const Value.absent(),
+            Value<int> playLogMaxCapSeconds = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion.insert(
             id: id,
@@ -7937,6 +8000,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             playLogThreshold: playLogThreshold,
             playLogThresholdPercent: playLogThresholdPercent,
             playLogMaxCapMinutes: playLogMaxCapMinutes,
+            playLogMaxCapSeconds: playLogMaxCapSeconds,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

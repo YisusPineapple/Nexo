@@ -52,7 +52,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 20);
+        expect(await _readSchemaVersion(db), 21);
 
         final cols = await _readPrefsColumns(db);
         expect(cols, contains('play_log_threshold'));
@@ -87,7 +87,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 20);
+        expect(await _readSchemaVersion(db), 21);
 
         final cols = await _readPrefsColumns(db);
         expect(cols, contains('play_log_threshold'));

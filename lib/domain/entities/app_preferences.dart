@@ -30,7 +30,7 @@ enum LyricsFontSize {
 
 /// Legacy schema-19 enum kept solely for Drift column compatibility.
 /// Active configuration uses [AppPreferences.playLogThresholdPercent] and
-/// [AppPreferences.playLogMaxCapMinutes].
+/// [AppPreferences.playLogMaxCapSeconds].
 enum PlayLogThreshold {
   quarter,
   half,
@@ -48,16 +48,17 @@ final class AppPreferences {
     required this.lyricsHighlightWords,
     required this.useSystemFont,
     required this.playLogThresholdPercent,
-    required this.playLogMaxCapMinutes,
+    required this.playLogMaxCapSeconds,
   });
 
   static const int minPlayLogThresholdPercent = 1;
   static const int maxPlayLogThresholdPercent = 100;
   static const int defaultPlayLogThresholdPercent = 25;
 
-  static const int minPlayLogMaxCapMinutes = 0; // 0 disables the cap.
-  static const int maxPlayLogMaxCapMinutes = 15;
-  static const int defaultPlayLogMaxCapMinutes = 4;
+  static const int minPlayLogMaxCapSeconds = 0; // 0 disables the cap.
+  static const int maxPlayLogMaxCapSeconds = 300;
+  static const int defaultPlayLogMaxCapSeconds = 60;
+  static const int playLogMaxCapSecondsStep = 15;
 
   final bool isOnboardingCompleted;
   final PerformanceProfile performanceProfile;
@@ -72,9 +73,9 @@ final class AppPreferences {
   /// history (1..100). `100` records only on natural completion.
   final int playLogThresholdPercent;
 
-  /// Maximum listening cap in minutes for long tracks (0..15). `0` disables
-  /// the cap and uses [playLogThresholdPercent] strictly.
-  final int playLogMaxCapMinutes;
+  /// Maximum listening cap in seconds for long tracks (0..300, 15s steps).
+  /// `0` disables the cap and uses [playLogThresholdPercent] strictly.
+  final int playLogMaxCapSeconds;
 
   static const AppPreferences defaults = AppPreferences._(
     isOnboardingCompleted: false,
@@ -86,7 +87,7 @@ final class AppPreferences {
     lyricsHighlightWords: true,
     useSystemFont: false,
     playLogThresholdPercent: defaultPlayLogThresholdPercent,
-    playLogMaxCapMinutes: defaultPlayLogMaxCapMinutes,
+    playLogMaxCapSeconds: defaultPlayLogMaxCapSeconds,
   );
 
   static Result<AppPreferences, Failure> create({
@@ -99,7 +100,7 @@ final class AppPreferences {
     bool lyricsHighlightWords = true,
     bool useSystemFont = false,
     int playLogThresholdPercent = defaultPlayLogThresholdPercent,
-    int playLogMaxCapMinutes = defaultPlayLogMaxCapMinutes,
+    int playLogMaxCapSeconds = defaultPlayLogMaxCapSeconds,
   }) {
     return Ok(AppPreferences._(
       isOnboardingCompleted: isOnboardingCompleted,
@@ -114,9 +115,9 @@ final class AppPreferences {
         minPlayLogThresholdPercent,
         maxPlayLogThresholdPercent,
       ),
-      playLogMaxCapMinutes: playLogMaxCapMinutes.clamp(
-        minPlayLogMaxCapMinutes,
-        maxPlayLogMaxCapMinutes,
+      playLogMaxCapSeconds: playLogMaxCapSeconds.clamp(
+        minPlayLogMaxCapSeconds,
+        maxPlayLogMaxCapSeconds,
       ),
     ));
   }
@@ -131,7 +132,7 @@ final class AppPreferences {
     bool? lyricsHighlightWords,
     bool? useSystemFont,
     int? playLogThresholdPercent,
-    int? playLogMaxCapMinutes,
+    int? playLogMaxCapSeconds,
   }) {
     return AppPreferences._(
       isOnboardingCompleted:
@@ -148,8 +149,8 @@ final class AppPreferences {
         minPlayLogThresholdPercent,
         maxPlayLogThresholdPercent,
       ),
-      playLogMaxCapMinutes: (playLogMaxCapMinutes ?? this.playLogMaxCapMinutes)
-          .clamp(minPlayLogMaxCapMinutes, maxPlayLogMaxCapMinutes),
+      playLogMaxCapSeconds: (playLogMaxCapSeconds ?? this.playLogMaxCapSeconds)
+          .clamp(minPlayLogMaxCapSeconds, maxPlayLogMaxCapSeconds),
     );
   }
 
@@ -166,7 +167,7 @@ final class AppPreferences {
           other.lyricsHighlightWords == lyricsHighlightWords &&
           other.useSystemFont == useSystemFont &&
           other.playLogThresholdPercent == playLogThresholdPercent &&
-          other.playLogMaxCapMinutes == playLogMaxCapMinutes);
+          other.playLogMaxCapSeconds == playLogMaxCapSeconds);
 
   @override
   int get hashCode => Object.hash(
@@ -179,6 +180,6 @@ final class AppPreferences {
         lyricsHighlightWords,
         useSystemFont,
         playLogThresholdPercent,
-        playLogMaxCapMinutes,
+        playLogMaxCapSeconds,
       );
 }

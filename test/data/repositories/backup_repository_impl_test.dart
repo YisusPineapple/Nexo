@@ -10,6 +10,7 @@ import 'package:nexo/data/repositories/app_preferences_repository_impl.dart';
 import 'package:nexo/data/repositories/backup_repository_impl.dart';
 import 'package:nexo/domain/entities/app_preferences.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
+import 'package:nexo/domain/entities/backup_progress.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -42,6 +43,29 @@ Uint8List _patchCentralDirAsSymlink(Uint8List zipBytes, String entryName) {
 
   expect(patched, isTrue, reason: 'Central directory entry not found.');
   return out;
+}
+
+/// Reads Central Directory compression methods (`0` = STORE, `8` = DEFLATE)
+/// keyed by entry name.
+Map<String, int> _readCentralDirCompressionMethods(Uint8List zipBytes) {
+  final methods = <String, int>{};
+  for (var i = 0; i <= zipBytes.length - 46; i++) {
+    if (zipBytes[i] == 0x50 &&
+        zipBytes[i + 1] == 0x4B &&
+        zipBytes[i + 2] == 0x01 &&
+        zipBytes[i + 3] == 0x02) {
+      final method = zipBytes[i + 10] | (zipBytes[i + 11] << 8);
+      final nameLen = zipBytes[i + 28] | (zipBytes[i + 29] << 8);
+      if (nameLen > 0 && i + 46 + nameLen <= zipBytes.length) {
+        final name = utf8.decode(
+          zipBytes.sublist(i + 46, i + 46 + nameLen),
+          allowMalformed: true,
+        );
+        methods[name] = method;
+      }
+    }
+  }
+  return methods;
 }
 
 void main() {
@@ -221,22 +245,46 @@ void main() {
       }
     });
 
-    test('createBackup(includeCovers: true) bundles covers cleanly', () async {
+    test(
+        'createBackup(includeCovers: true) bundles covers with STORE, '
+        'compresses nexo.sqlite, and emits progress stages', () async {
       await seedSong('Original Song', '/music/original.mp3');
       final coversDir = Directory(p.join(supportDir.path, 'covers'))
         ..createSync(recursive: true);
       File(p.join(coversDir.path, 'abc.jpg')).writeAsBytesSync([9, 8, 7]);
+      File(p.join(coversDir.path, 'def.png')).writeAsBytesSync([4, 5, 6]);
 
+      final events = <BackupProgress>[];
       final result = await repo.createBackup(
         includeCovers: true,
         destinationDirectory: exportDir.path,
+        onProgress: events.add,
       );
 
       expect(result.isOk, isTrue);
-      final decoded =
-          ZipDecoder().decodeBytes(File(result.valueOrNull!).readAsBytesSync());
+      final zipBytes = File(result.valueOrNull!).readAsBytesSync();
+      final decoded = ZipDecoder().decodeBytes(zipBytes);
       expect(decoded.findFile('nexo.sqlite'), isNotNull);
       expect(decoded.findFile('covers/abc.jpg'), isNotNull);
+      expect(decoded.findFile('covers/def.png'), isNotNull);
+
+      final methods = _readCentralDirCompressionMethods(zipBytes);
+      expect(methods['nexo.sqlite'], 8); // DEFLATE
+      expect(methods['covers/abc.jpg'], 0); // STORE
+      expect(methods['covers/def.png'], 0); // STORE
+
+      expect(
+        events.map((e) => e.stage).toSet(),
+        containsAll(const [
+          BackupStage.preparingSnapshot,
+          BackupStage.archiving,
+          BackupStage.finalizingArchive,
+        ]),
+      );
+      final lastArchiving =
+          events.lastWhere((e) => e.stage == BackupStage.archiving);
+      expect(lastArchiving.completed, 3);
+      expect(lastArchiving.total, 3);
     });
 
     test('createBackup returns ValidationFailure when nexo.sqlite is missing',
@@ -388,7 +436,7 @@ void main() {
         final wrongDbFile = File(p.join(rawDir.path, 'nexo.sqlite'));
         final raw = sqlite.sqlite3.open(wrongDbFile.path);
         raw.execute('CREATE TABLE unrelated (x INTEGER);');
-        raw.execute('PRAGMA user_version = 20;');
+        raw.execute('PRAGMA user_version = 21;');
         raw.close();
 
         final bytes = wrongDbFile.readAsBytesSync();
@@ -609,8 +657,9 @@ void main() {
       }
     });
 
-    test('preserves cover_art_path when backup includes covers directory',
-        () async {
+    test(
+        'preserves cover_art_path when backup includes covers directory and '
+        'reports restore progress stages', () async {
       final validDb = await buildValidSqliteFile(
         'nexo.sqlite',
         songTitle: 'Restored With Covers',
@@ -623,12 +672,30 @@ void main() {
           ..addFile(ArchiveFile('covers/keep.jpg', 3, [9, 8, 7]));
         final zip = writeZipFromArchive(archive, 'with_covers.zip');
 
-        final result = await repo.restoreBackup(zip.path);
+        final events = <BackupProgress>[];
+        final result = await repo.restoreBackup(
+          zip.path,
+          onProgress: events.add,
+        );
         expect(result.isOk, isTrue);
         expect(
           File(p.join(supportDir.path, 'covers', 'keep.jpg')).existsSync(),
           isTrue,
         );
+
+        expect(
+          events.map((e) => e.stage).toSet(),
+          containsAll(const [
+            BackupStage.readingArchive,
+            BackupStage.extracting,
+            BackupStage.validatingDatabase,
+            BackupStage.applyingBackup,
+          ]),
+        );
+        final lastExtract =
+            events.lastWhere((e) => e.stage == BackupStage.extracting);
+        expect(lastExtract.completed, lastExtract.total);
+        expect(lastExtract.total, greaterThanOrEqualTo(2));
 
         final reopened = AppDatabase(openConnection(dbFile));
         try {
@@ -715,7 +782,7 @@ void main() {
           expect(songs.map((s) => s.title), ['Legacy v16 Song']);
           final ver =
               await reopened.customSelect('PRAGMA user_version;').getSingle();
-          expect(ver.data['user_version'], 20);
+          expect(ver.data['user_version'], 21);
         } finally {
           await reopened.close();
         }

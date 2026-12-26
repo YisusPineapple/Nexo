@@ -113,7 +113,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
         position,
         isPlaying: isPlaying,
         thresholdPercent: prefs.playLogThresholdPercent,
-        maxCapMinutes: prefs.playLogMaxCapMinutes,
+        maxCapSeconds: prefs.playLogMaxCapSeconds,
         duration: duration,
         songId: currentSong?.id,
       );

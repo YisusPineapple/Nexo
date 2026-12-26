@@ -36,9 +36,13 @@ class AppPreferencesTable extends Table {
   IntColumn get playLogThresholdPercent =>
       integer().withDefault(const Constant(25))();
 
-  /// Max minutes cap (0..15) for long tracks (`0` = no cap).
+  /// Legacy schema-20 column kept for backwards-safe migration.
   IntColumn get playLogMaxCapMinutes =>
       integer().withDefault(const Constant(4))();
+
+  /// Max seconds cap (0..300 in 15s steps) for long tracks (`0` = no cap).
+  IntColumn get playLogMaxCapSeconds =>
+      integer().withDefault(const Constant(60))();
 
   @override
   Set<Column> get primaryKey => {id};
