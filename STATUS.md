@@ -9,20 +9,20 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `f904824` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `5c27eae` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat f904824..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 5c27eae..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
-- **Drift `schemaVersion`:** 20.
+- **Drift `schemaVersion`:** 21.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `f904824`, `2026-12-24`).
-- **`flutter test`:** 428 passed, 1 skipped (run on `f904824`). The skipped
+- **`flutter analyze`:** 0 issues (run on `5c27eae`, `2026-12-26`).
+- **`flutter test`:** 431 passed, 1 skipped (run on `5c27eae`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -39,10 +39,10 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-Active queue, in order (see `docs/AUDIT.md` for evidence):
+Active queue, in order (see `docs/AUDIT.md` for evidence; Phase 1A physical-device
+verification and benchmark remain tracked under section 5):
 
-1. **Phase 1A — Backup/Restore & Play-History Cap fixes:** move restore SQLite validation/cover-path cleanup off the main isolate, add real backup/restore progress reporting, inspect/benchmark `archive 3.6.1` `ZipEncoder` with `STORE` for covers, and change `Long-Track Cap` to **`0–300 s` in `15 s` steps (default `60 s`)**.
-2. **Phase 1B — Core reliability & performance fixes:** fix Crossfade/AutoMix stale progress, resume duration, speed scaling, and unpopulated `silenceTrim`; replace eager `getAllQueues()` hydration; fix `PlaylistsScreen` delete confirmation, Undo, error propagation (`AddToPlaylistDialog`), and controller disposal; fix `LyricOffsetNotifier` stale queue read and `MarqueeText` loop race; offload `readEmbeddedLyrics` and fix `LyricsParser` bugs; optimize `audio_file_scanner.dart` symlink resolution; virtualize `SearchScreen` song list; add `playback_history` indexes; defer notification permission request after `runApp()` and wire live `imageCache` cap.
+1. **Phase 1B — Core reliability & performance fixes:** fix Crossfade/AutoMix stale progress, resume duration, speed scaling, and unpopulated `silenceTrim`; replace eager `getAllQueues()` hydration; fix `PlaylistsScreen` delete confirmation, Undo, error propagation (`AddToPlaylistDialog`), and controller disposal; fix `LyricOffsetNotifier` stale queue read and `MarqueeText` loop race; offload `readEmbeddedLyrics` and fix `LyricsParser` bugs; optimize `audio_file_scanner.dart` symlink resolution; virtualize `SearchScreen` song list; add `playback_history` indexes; defer notification permission request after `runApp()` and wire live `imageCache` cap.
 
 ## 4. Gates and blockers
 
@@ -67,6 +67,12 @@ Active queue, in order (see `docs/AUDIT.md` for evidence):
 Organized from `docs/AUDIT.md` and owner product roadmap:
 
 ### Pending Verification & Evidence
+- **Phase 1A (`5c27eae`) device verification, `STORE` benchmark & UI screencast.**
+  Implementation, `archive 3.6.1` `zip_encoder.dart` inspection, and tests
+  passed on `5c27eae`; real large-backup restore check on TECNO KJ5 (absence of
+  UI freeze, live progress dialogs), real `STORE` vs `GZIP` RAM/duration
+  benchmark, and 30s screencast (including `0–300 s` cap slider) remain pending
+  (`AGENTS.md` §6, §10).
 - **T5 / *For You* threshold sliders / pluralization device verification.**
   Implementation and tests passed on `f904824`; 30s screencast and device check
   (sliders, live recording, Artist/Genre scroll, `refresh()` hiding missing
@@ -79,9 +85,10 @@ Organized from `docs/AUDIT.md` and owner product roadmap:
 - **N1 / T2 / Fase 1b device screencasts.** Pending 30s screencasts.
 - **T7 platform format-decode audit.** Standalone AC4 containers and full
   cross-platform matrix.
-- **TECNO KJ5 `scan_profile` & `archive 3.6.1` `zip_encoder.dart` inspection.**
-  Measure real scan bottleneck and `ZipFileEncoder.STORE` behavior before
-  native rewrites or backup compression changes.
+- **TECNO KJ5 `scan_profile` & `STORE` vs `GZIP` backup benchmark.**
+  `archive 3.6.1` `zip_encoder.dart` inspection confirmed `STORE` skips
+  `toUint8List()` + `Deflate` and streams CRC32 in 1 MB chunks; measure real
+  scan bottleneck and backup RAM/duration on device before native rewrites.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
 ### Phase 1C — Remaining Stability & Hygiene
@@ -116,7 +123,7 @@ Organized from `docs/AUDIT.md` and owner product roadmap:
 - **Process / CLI hygiene & Drift test warnings:** amend `AGENTS.md` §5 &
   `CONVENTIONS.md` if allowing targeted diffs, verify `repomix` ignores,
   address `setup-java` v5 / Node 24 CI warnings, and silence/fix multiple
-  `AppDatabase` warnings in repository tests (still printed on `f904824`).
+  `AppDatabase` warnings in repository tests (still printed on `5c27eae`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Customizable notifications & desktop media controls:** Android configurable
@@ -177,6 +184,7 @@ Organized from `docs/AUDIT.md` and owner product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 1A code & tests: Backup/Restore offload, progress/`STORE`, and `0–300 s` cap (schema 21) | `5c27eae` (`2026-12-26`) | Moved `_validateExtractedDatabase` and `_clearMissingCoverPathsOnStagedDb` into the restore worker isolate; added `BackupProgress` (`SendPort` + `ValueNotifier` UI progress dialogs); inspected `archive 3.6.1` `zip_encoder.dart` and switched `covers/*` to `ZipFileEncoder.STORE` (keeping `GZIP` on `nexo.sqlite`); migrated `Long-Track Cap` to `0–300 s` in `15 s` steps (default `60 s`) under Drift schema 21 (`migration_v20_to_v21_test.dart` + v14–v19 test updates). `dart format --output=none --set-exit-if-changed lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 431 passed, 1 skipped. Device verification, 30s screencast, and TECNO KJ5 `STORE` vs `GZIP` benchmark remain pending in section 5. |
 | Configurable *For You* play-threshold sliders (schema 20) & pluralization polish | `5ccede2`, `f904824` (`2026-12-24`) | Replaced dropdown with configurable percentage slider (`1%–100%` in 5% steps, default `25%`, `100%` = completion) and long-track minute-cap slider (`0–15 min`, default `4 min`, `0` = no cap) backed by Drift schema 20 (`migration_v19_to_v20_test.dart` + v14–v19 migration/backup updates), pure `PlayLogTracker` (`play_log_tracker_test.dart`, ignores seek jumps, counts `<30s` on completion), and singular/plural labels (`song`/`album`/`collab`) in `ArtistsScreen`, `AlbumsScreen`, and `QueueScreen`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 428 passed, 1 skipped. Device UI verification pending in section 5. |
 | Orphan song policy (`is_missing = 1` soft-delete) | `298afb7` (`2026-12-24`) | `SongRepositoryImpl.refresh()` marks deleted, renamed, moved, excluded, and removed-folder paths as `is_missing = 1` without hard-deleting (`indexDirectories` subset scans leave other indexed folders untouched; restoring original path clears `is_missing` and preserves `SongId`), all catalog/grouped/search queries filter `is_missing = 0`, docstrings aligned in `song_id.dart` and `songs_table.dart`, and `FakeSongRepository` + `song_repository_orphan_policy_test.dart` added. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 416 passed, 1 skipped. |
 | T5: SQL query & pagination for `multiArtistSongsProvider` and `genreSongsProvider` | `ec59ce4` (`2026-12-24`) | Replaced full-library Dart filtering with exact SQL `INSTR(char(31)...)` genre pagination and FTS5 prefilter + `artist_splitter` multi-artist pagination (`MultiArtistRole`: `all`, `main`, `collaboration`) via `UseCase`s and 50-row / 4-page LRU `AutoDisposeFamilyNotifier`s (`grouped_library_providers.dart`), plus `song_repository_group_queries_test.dart` and `grouped_library_providers_test.dart`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 414 passed, 1 skipped. |
