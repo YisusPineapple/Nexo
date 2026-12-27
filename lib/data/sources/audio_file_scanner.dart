@@ -108,11 +108,30 @@ class AudioFileScanner {
       visited.add(canonicalPath);
 
       await for (final entity
-          in dir.list(recursive: false, followLinks: true)) {
+          in dir.list(recursive: false, followLinks: false)) {
         if (entity is Directory) {
           yield* _scanRecursive(entity, excludedPaths, visited);
+        } else if (entity is Link) {
+          final targetType =
+              FileSystemEntity.typeSync(entity.path, followLinks: true);
+          if (targetType == FileSystemEntityType.directory) {
+            yield* _scanRecursive(
+                Directory(entity.path), excludedPaths, visited);
+          } else if (targetType == FileSystemEntityType.file) {
+            final resolvedPath = _canonicalFilePath(File(entity.path));
+            final format = formatForPath(resolvedPath);
+            if (format != null) {
+              if (profile != null) {
+                profile!.filesProcessed++;
+              }
+              yield (resolvedPath, format);
+            }
+          }
         } else if (entity is File) {
-          final normalizedPath = _canonicalFilePath(entity);
+          // Directory `canonicalPath` is already resolved once per folder, so
+          // regular files avoid per-file `resolveSymbolicLinksSync` syscalls.
+          final normalizedPath =
+              p.normalize(p.join(canonicalPath, p.basename(entity.path)));
           final format = formatForPath(normalizedPath);
           if (format != null) {
             if (profile != null) {

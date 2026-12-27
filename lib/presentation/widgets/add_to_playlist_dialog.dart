@@ -31,13 +31,21 @@ class AddToPlaylistDialog extends ConsumerWidget {
                 final playlist = playlists[index];
                 return ListTile(
                   title: Text(playlist.name),
-                  onTap: () {
-                    ref
+                  onTap: () async {
+                    final navigator = Navigator.of(context);
+                    final messenger = ScaffoldMessenger.of(context);
+                    final error = await ref
                         .read(playlistControllerProvider)
                         .addSong(playlist.id.value, songId);
-                    Navigator.of(context).pop();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Added to ${playlist.name}')),
+                    if (context.mounted) {
+                      navigator.pop();
+                    }
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          error ?? 'Added to ${playlist.name}',
+                        ),
+                      ),
                     );
                   },
                 );

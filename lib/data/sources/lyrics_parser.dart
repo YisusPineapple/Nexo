@@ -13,19 +13,45 @@ class LyricsParser {
     caseSensitive: false,
   );
 
-  static final RegExp _speakerPrefixRegex = RegExp(
-    r'^(?:\[(?:v\d+|c\d+|male|female|duet|f|m|vox|voice\s*\d*)\]|\b(?:v\d+|c\d+|male|female|duet|vox|voice\s*\d*)\b[:.]?)\s*',
+  static final RegExp _offsetRegex = RegExp(
+    r'^\[offset:\s*([+-]?\d+)\s*\]$',
     caseSensitive: false,
   );
 
-  static String _cleanText(String text) {
+  static final RegExp _speakerPrefixRegex = RegExp(
+    r'^(?:\[(?:v\d+|c\d+|male|female|duet|f|m|vox|voice\s*\d*)\]|\b(?:v\d+|c\d+|male|female|duet|vox|voice\s*\d*)\b[:.])\s*',
+    caseSensitive: false,
+  );
+
+  static String _stripSpeakerPrefix(String text) {
     return text.replaceFirst(_speakerPrefixRegex, '').trim();
+  }
+
+  static String _cleanSegmentText(String text) {
+    return text.trim();
+  }
+
+  static Duration _applyOffset(Duration ts, int offsetMs) {
+    if (offsetMs == 0) {
+      return ts;
+    }
+    final adjusted = ts - Duration(milliseconds: offsetMs);
+    return adjusted.isNegative ? Duration.zero : adjusted;
   }
 
   static List<LyricLine> parse(String content) {
     final lines = <LyricLine>[];
     bool hasTimestamps = false;
+    var fileOffsetMs = 0;
     final rawLines = content.split(RegExp(r'\r?\n'));
+
+    for (final rawLine in rawLines) {
+      final trimmed = rawLine.trim();
+      final offsetMatch = _offsetRegex.firstMatch(trimmed);
+      if (offsetMatch != null) {
+        fileOffsetMs = int.tryParse(offsetMatch.group(1)!) ?? 0;
+      }
+    }
 
     for (final rawLine in rawLines) {
       final trimmed = rawLine.trim();
@@ -40,19 +66,27 @@ class LyricsParser {
       if (matches.isNotEmpty) {
         hasTimestamps = true;
 
-        // Collect all consecutive leading timestamps on the line (supports
-        // compressed LRC chorus lines such as `[00:10.00][01:05.50]Chorus`).
+        // Collect all consecutive leading bracket timestamps `[mm:ss.xx]`
+        // (supports compressed LRC chorus lines such as
+        // `[00:10.00][01:05.50]Chorus` without swallowing enhanced `<mm:ss>`
+        // word tags).
         final leadingTimestamps = <Duration>[_durationFromMatch(matches.first)];
         int firstTextMatchIndex = 0;
 
-        for (var i = 1; i < matches.length; i++) {
-          final between =
-              trimmed.substring(matches[i - 1].end, matches[i].start).trim();
-          if (between.isEmpty) {
-            leadingTimestamps.add(_durationFromMatch(matches[i]));
-            firstTextMatchIndex = i;
-          } else {
-            break;
+        if ((matches.first.group(0) ?? '').startsWith('[')) {
+          for (var i = 1; i < matches.length; i++) {
+            final matchText = matches[i].group(0) ?? '';
+            if (!matchText.startsWith('[')) {
+              break;
+            }
+            final between =
+                trimmed.substring(matches[i - 1].end, matches[i].start).trim();
+            if (between.isEmpty) {
+              leadingTimestamps.add(_durationFromMatch(matches[i]));
+              firstTextMatchIndex = i;
+            } else {
+              break;
+            }
           }
         }
 
@@ -61,12 +95,13 @@ class LyricsParser {
 
         if (trailingMatches.isEmpty) {
           final rawText = trimmed.substring(firstAfterLeading.end);
-          final text = _cleanText(rawText);
+          final text = _stripSpeakerPrefix(rawText);
           if (text.isNotEmpty) {
             for (final ts in leadingTimestamps) {
+              final adjustedTs = _applyOffset(ts, fileOffsetMs);
               lines.add(LyricLine(
-                lineTimestamp: ts,
-                segments: [LyricSegment(timestamp: ts, text: text)],
+                lineTimestamp: adjustedTs,
+                segments: [LyricSegment(timestamp: adjustedTs, text: text)],
                 text: text,
               ));
             }
@@ -74,15 +109,21 @@ class LyricsParser {
           continue;
         }
 
-        // Enhanced LRC word/syllable segments after the leading timestamp.
+        // Enhanced LRC word/syllable segments after the leading timestamp(s).
         final baseTimestamp = leadingTimestamps.first;
         final segments = <LyricSegment>[];
         var cursor = firstAfterLeading.end;
         var currentSegmentTimestamp = baseTimestamp;
+        final canStripLeadingSpeaker =
+            (firstAfterLeading.group(0) ?? '').startsWith('[');
+        var isFirstTextChunk = true;
 
         for (final match in trailingMatches) {
           final rawTextBefore = trimmed.substring(cursor, match.start);
-          final textBefore = _cleanText(rawTextBefore);
+          final textBefore = (isFirstTextChunk && canStripLeadingSpeaker)
+              ? _stripSpeakerPrefix(rawTextBefore)
+              : _cleanSegmentText(rawTextBefore);
+          isFirstTextChunk = false;
           if (textBefore.isNotEmpty) {
             segments.add(LyricSegment(
               timestamp: currentSegmentTimestamp,
@@ -94,7 +135,7 @@ class LyricsParser {
         }
 
         final rawTrailingText = trimmed.substring(cursor);
-        final trailingText = _cleanText(rawTrailingText);
+        final trailingText = _cleanSegmentText(rawTrailingText);
         if (trailingText.isNotEmpty) {
           segments.add(LyricSegment(
             timestamp: currentSegmentTimestamp,
@@ -103,10 +144,20 @@ class LyricsParser {
         }
 
         if (segments.isNotEmpty) {
-          lines.add(LyricLine(
-            lineTimestamp: baseTimestamp,
-            segments: segments,
-          ));
+          for (final ts in leadingTimestamps) {
+            final shift = ts - baseTimestamp;
+            final shiftedSegments = <LyricSegment>[
+              for (final seg in segments)
+                LyricSegment(
+                  timestamp: _applyOffset(seg.timestamp + shift, fileOffsetMs),
+                  text: seg.text,
+                ),
+            ];
+            lines.add(LyricLine(
+              lineTimestamp: _applyOffset(ts, fileOffsetMs),
+              segments: shiftedSegments,
+            ));
+          }
         }
       }
     }
@@ -117,7 +168,7 @@ class LyricsParser {
         if (trimmed.isEmpty || _metadataRegex.hasMatch(trimmed)) {
           continue;
         }
-        final cleaned = _cleanText(trimmed);
+        final cleaned = _stripSpeakerPrefix(trimmed);
         if (cleaned.isEmpty) {
           continue;
         }

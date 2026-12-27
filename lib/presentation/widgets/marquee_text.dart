@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 class MarqueeText extends StatefulWidget {
@@ -22,8 +23,7 @@ class MarqueeText extends StatefulWidget {
 class _MarqueeTextState extends State<MarqueeText> {
   final ScrollController _scrollController = ScrollController();
   bool _needsScroll = false;
-  Timer? _timer;
-  bool _isAnimating = false;
+  int _animationGeneration = 0;
 
   @override
   void initState() {
@@ -34,7 +34,10 @@ class _MarqueeTextState extends State<MarqueeText> {
   @override
   void didUpdateWidget(covariant MarqueeText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text || oldWidget.style != widget.style) {
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        oldWidget.pauseDuration != widget.pauseDuration ||
+        oldWidget.scrollVelocity != widget.scrollVelocity) {
       _stopAnimation();
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkAndStart());
     }
@@ -48,69 +51,77 @@ class _MarqueeTextState extends State<MarqueeText> {
   }
 
   void _stopAnimation() {
-    _timer?.cancel();
-    _isAnimating = false;
+    _animationGeneration++;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
   }
 
   void _checkAndStart() {
-    if (!mounted || !_scrollController.hasClients) return;
+    if (!mounted || !_scrollController.hasClients) {
+      return;
+    }
 
     final maxScroll = _scrollController.position.maxScrollExtent;
-    setState(() {
-      _needsScroll = maxScroll > 0;
-    });
+    final needsScroll = maxScroll > 0 && widget.scrollVelocity > 0;
+    if (_needsScroll != needsScroll) {
+      setState(() {
+        _needsScroll = needsScroll;
+      });
+    }
 
-    if (_needsScroll && !_isAnimating) {
-      _startAnimation(maxScroll);
+    if (needsScroll) {
+      final generation = ++_animationGeneration;
+      unawaited(_runAnimationLoop(maxScroll, generation));
     }
   }
 
-  void _startAnimation(double maxScroll) {
-    _isAnimating = true;
-    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
-      if (!mounted || !_scrollController.hasClients) {
-        timer.cancel();
+  Future<void> _runAnimationLoop(double maxScroll, int generation) async {
+    final durationMs = (maxScroll / widget.scrollVelocity * 1000).round();
+    if (durationMs <= 0) {
+      return;
+    }
+    final duration = Duration(milliseconds: durationMs);
+
+    while (mounted &&
+        _scrollController.hasClients &&
+        generation == _animationGeneration) {
+      await Future<void>.delayed(widget.pauseDuration);
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          generation != _animationGeneration) {
         return;
       }
-
-      timer.cancel();
-
-      await Future.delayed(widget.pauseDuration);
-      if (!mounted || !_scrollController.hasClients) return;
-
-      final duration = Duration(
-        milliseconds: (maxScroll / widget.scrollVelocity * 1000).toInt(),
-      );
 
       await _scrollController.animateTo(
         maxScroll,
         duration: duration,
         curve: Curves.linear,
       );
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          generation != _animationGeneration) {
+        return;
+      }
 
-      if (!mounted || !_scrollController.hasClients) return;
-
-      await Future.delayed(widget.pauseDuration);
-      if (!mounted || !_scrollController.hasClients) return;
+      await Future<void>.delayed(widget.pauseDuration);
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          generation != _animationGeneration) {
+        return;
+      }
 
       await _scrollController.animateTo(
         0,
         duration: duration,
         curve: Curves.linear,
       );
-
-      if (mounted && _needsScroll) {
-        _startAnimation(maxScroll);
-      }
-    });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget scrollView = SingleChildScrollView(
+    final Widget scrollView = SingleChildScrollView(
       controller: _scrollController,
       scrollDirection: Axis.horizontal,
       physics: const NeverScrollableScrollPhysics(),

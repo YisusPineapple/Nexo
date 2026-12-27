@@ -39,6 +39,20 @@ void main() {
       expect(lines.first.fullText, 'Hello world again');
     });
 
+    test(
+        'does not strip legitimate words like male, female, duet, or vox '
+        'inside word segments or unlabelled line starts', () {
+      const content =
+          '[00:10.00]I am <00:10.50>male <00:11.00>and <00:11.50>female '
+          '<00:12.00>duet <00:12.50>vox\n'
+          '[00:15.00]Male voice sings';
+      final lines = LyricsParser.parse(content);
+
+      expect(lines.length, 2);
+      expect(lines[0].fullText, 'I am male and female duet vox');
+      expect(lines[1].fullText, 'Male voice sings');
+    });
+
     test('parses CRLF lines and compressed multi-timestamp chorus lines', () {
       const content = '[00:10.00][00:40.00]Chorus line\r\n[00:20.00]Verse\r\n';
       final lines = LyricsParser.parse(content);
@@ -50,6 +64,57 @@ void main() {
       expect(lines[1].fullText, 'Verse');
       expect(lines[2].lineTimestamp, const Duration(seconds: 40));
       expect(lines[2].fullText, 'Chorus line');
+    });
+
+    test(
+        'emits all occurrences with shifted segments on compressed '
+        'enhanced LRC chorus lines', () {
+      const content = '[00:10.00][01:05.50]<00:10.00>La <00:10.50>la';
+      final lines = LyricsParser.parse(content);
+
+      expect(lines.length, 2);
+      expect(lines[0].lineTimestamp, const Duration(seconds: 10));
+      expect(lines[0].segments, const [
+        LyricSegment(timestamp: Duration(seconds: 10), text: 'La'),
+        LyricSegment(
+            timestamp: Duration(seconds: 10, milliseconds: 500), text: 'la'),
+      ]);
+      expect(
+        lines[1].lineTimestamp,
+        const Duration(minutes: 1, seconds: 5, milliseconds: 500),
+      );
+      expect(lines[1].segments, const [
+        LyricSegment(
+          timestamp: Duration(minutes: 1, seconds: 5, milliseconds: 500),
+          text: 'La',
+        ),
+        LyricSegment(
+          timestamp: Duration(minutes: 1, seconds: 6),
+          text: 'la',
+        ),
+      ]);
+    });
+
+    test('applies [offset:...] metadata tag and clamps negative timestamps',
+        () {
+      const positiveOffset = '[offset:+500]\n[00:00.20]Early\n[00:10.00]Line';
+      final shiftedEarlier = LyricsParser.parse(positiveOffset);
+
+      expect(shiftedEarlier.length, 2);
+      expect(shiftedEarlier[0].lineTimestamp, Duration.zero);
+      expect(
+        shiftedEarlier[1].lineTimestamp,
+        const Duration(seconds: 9, milliseconds: 500),
+      );
+
+      const negativeOffset = '[offset:-500]\n[00:10.00]Delayed';
+      final shiftedLater = LyricsParser.parse(negativeOffset);
+
+      expect(shiftedLater.length, 1);
+      expect(
+        shiftedLater[0].lineTimestamp,
+        const Duration(seconds: 10, milliseconds: 500),
+      );
     });
 
     test('ignores metadata tags and empty lines', () {

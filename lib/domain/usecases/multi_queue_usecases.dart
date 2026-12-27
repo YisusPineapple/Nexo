@@ -1,9 +1,19 @@
 import '../../core/error/failures.dart';
 import '../../core/utils/result.dart';
 import '../entities/playback_queue.dart';
+import '../entities/queue_summary.dart';
 import '../repositories/audio_player_repository.dart';
 import '../repositories/playback_repository.dart';
 import '../value_objects/queue_id.dart';
+
+final class GetQueueSummariesUseCase {
+  GetQueueSummariesUseCase(this._playbackRepo);
+  final PlaybackRepository _playbackRepo;
+
+  Future<Result<List<QueueSummary>, Failure>> call() {
+    return _playbackRepo.getQueueSummaries();
+  }
+}
 
 typedef OpenQueueParams = ({PlaybackQueue queue, bool asNewTab});
 
@@ -16,7 +26,7 @@ final class OpenQueueUseCase {
     var queueToOpen = params.queue;
 
     if (params.asNewTab) {
-      final queuesResult = await _playbackRepo.getAllQueues();
+      final queuesResult = await _playbackRepo.getQueueSummaries();
       if (queuesResult.isErr) {
         return Err(
             queuesResult.when(ok: (_) => throw Exception(), err: (e) => e));
@@ -106,7 +116,7 @@ final class CloseQueueUseCase {
     }
 
     if (params.queueIdToClose == params.activeQueueId) {
-      final queuesResult = await _playbackRepo.getAllQueues();
+      final queuesResult = await _playbackRepo.getQueueSummaries();
       if (queuesResult.isErr) {
         return Err(
             queuesResult.when(ok: (_) => throw Exception(), err: (e) => e));

@@ -1,18 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/entities/playback_queue.dart';
+import '../../domain/entities/queue_summary.dart';
+import '../../domain/usecases/multi_queue_usecases.dart';
 import 'repository_providers.dart';
 
 final queueManagerControllerProvider =
-    AsyncNotifierProvider<QueueManagerController, List<PlaybackQueue>>(
+    AsyncNotifierProvider<QueueManagerController, List<QueueSummary>>(
   QueueManagerController.new,
 );
 
-class QueueManagerController extends AsyncNotifier<List<PlaybackQueue>> {
+class QueueManagerController extends AsyncNotifier<List<QueueSummary>> {
   @override
-  Future<List<PlaybackQueue>> build() async {
-    final repo = ref.watch(playbackRepositoryProvider);
-    final result = await repo.getAllQueues();
+  Future<List<QueueSummary>> build() async {
+    final useCase = GetQueueSummariesUseCase(
+      ref.watch(playbackRepositoryProvider),
+    );
+    final result = await useCase.call();
     return result.when(
       ok: (queues) => queues,
       err: (e) => throw e,

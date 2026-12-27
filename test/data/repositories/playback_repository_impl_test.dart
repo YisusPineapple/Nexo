@@ -82,6 +82,54 @@ void main() {
       expect(result.valueOrNull?.position, const Duration(seconds: 45));
     });
 
+    test(
+        'getQueueSummaries returns lightweight metadata and counts only '
+        'current list entries', () async {
+      final a = await persistedSong(1);
+      final b = await persistedSong(2);
+      final c = await persistedSong(3);
+
+      final q1 = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [a, b, a],
+        currentIndex: 1,
+        source: const ManualQueueSource(),
+        position: const Duration(seconds: 12),
+      ).valueOrNull!;
+
+      final q2 = PlaybackQueue.create(
+        id: const QueueId('q2'),
+        songs: [a, b, c],
+        currentIndex: 0,
+        source: const ArtistQueueSource(
+          artistId: ArtistId('artist-1'),
+          artistName: 'Artist 1',
+        ),
+      ).valueOrNull!.withShuffleEnabled(
+          shuffled: [c, b, a], newCurrentIndex: 2).valueOrNull!;
+
+      await repo.saveQueue(q1);
+      await repo.saveQueue(q2);
+
+      final result = await repo.getQueueSummaries();
+      expect(result.isOk, isTrue);
+
+      final byId = {for (final s in result.valueOrNull!) s.id.value: s};
+      expect(byId.keys, containsAll(const ['q1', 'q2']));
+      expect(byId['q1']?.songCount, 3);
+      expect(byId['q1']?.currentIndex, 1);
+      expect(byId['q1']?.position, const Duration(seconds: 12));
+      expect(byId['q2']?.songCount, 3);
+      expect(byId['q2']?.shuffleEnabled, isTrue);
+      expect(
+        byId['q2']?.source,
+        const ArtistQueueSource(
+          artistId: ArtistId('artist-1'),
+          artistName: 'Artist 1',
+        ),
+      );
+    });
+
     test('updateQueuePosition updates only the positionMs column', () async {
       final a = await persistedSong(1);
       final queue = PlaybackQueue.create(
@@ -264,6 +312,24 @@ void main() {
 
       expect(result.isErr, isTrue,
           reason: 'getQueue must return Err, not throw, when the DB fails.');
+      expect(
+        result.when(ok: (_) => null, err: (e) => e),
+        isA<UnexpectedFailure>(),
+      );
+    });
+
+    test(
+        'getQueueSummaries returns Err(UnexpectedFailure) when the DB is closed',
+        () async {
+      await db.close();
+      final result = await repo.getQueueSummaries();
+
+      expect(
+        result.isErr,
+        isTrue,
+        reason:
+            'getQueueSummaries must return Err, not throw, when the DB fails.',
+      );
       expect(
         result.when(ok: (_) => null, err: (e) => e),
         isA<UnexpectedFailure>(),

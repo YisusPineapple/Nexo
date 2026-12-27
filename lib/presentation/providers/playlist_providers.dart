@@ -28,27 +28,31 @@ class PlaylistController {
   PlaylistController(this._ref);
   final Ref _ref;
 
-  Future<void> createPlaylist(String name) async {
+  Future<String?> createPlaylist(String name) async {
     final useCase =
         CreatePlaylistUseCase(_ref.read(playlistRepositoryProvider));
     final result = await useCase.call(name);
     if (result.isOk) {
       _ref.invalidate(playlistsProvider);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
-  Future<void> deletePlaylist(String id) async {
+  Future<String?> deletePlaylist(String id) async {
     final useCase =
         DeletePlaylistUseCase(_ref.read(playlistRepositoryProvider));
     final result = await useCase.call(PlaylistId(id));
     if (result.isOk) {
       _ref.invalidate(playlistsProvider);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
   /// [songId] is an int: the stable SQLite-assigned id introduced by
   /// schema 15. See SongId's docstring.
-  Future<void> addSong(String playlistId, int songId) async {
+  Future<String?> addSong(String playlistId, int songId) async {
     final useCase =
         AddSongToPlaylistUseCase(_ref.read(playlistRepositoryProvider));
     final result = await useCase.call((
@@ -57,10 +61,12 @@ class PlaylistController {
     ));
     if (result.isOk) {
       _ref.invalidate(playlistSongsProvider(playlistId));
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
-  Future<void> removeSong(String playlistId, int position) async {
+  Future<String?> removeSong(String playlistId, int position) async {
     final useCase =
         RemoveSongFromPlaylistUseCase(_ref.read(playlistRepositoryProvider));
     final result = await useCase.call((
@@ -69,10 +75,31 @@ class PlaylistController {
     ));
     if (result.isOk) {
       _ref.invalidate(playlistSongsProvider(playlistId));
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
-  Future<void> renamePlaylist(String id, String newName) async {
+  Future<String?> restoreSong(
+    String playlistId,
+    int songId,
+    int position,
+  ) async {
+    final useCase =
+        RestoreSongToPlaylistUseCase(_ref.read(playlistRepositoryProvider));
+    final result = await useCase.call((
+      playlistId: PlaylistId(playlistId),
+      songId: SongId(songId),
+      position: position,
+    ));
+    if (result.isOk) {
+      _ref.invalidate(playlistSongsProvider(playlistId));
+      return null;
+    }
+    return result.when(ok: (_) => null, err: (e) => e.message);
+  }
+
+  Future<String?> renamePlaylist(String id, String newName) async {
     final useCase =
         RenamePlaylistUseCase(_ref.read(playlistRepositoryProvider));
     final result = await useCase.call((
@@ -81,7 +108,9 @@ class PlaylistController {
     ));
     if (result.isOk) {
       _ref.invalidate(playlistsProvider);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
   Future<String?> exportPlaylist(String id, String exportDirectory) async {

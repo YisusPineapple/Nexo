@@ -14,6 +14,8 @@ import '../providers/playback_providers.dart';
 import 'library/albums_screen.dart';
 import 'library/artists_screen.dart';
 
+const double _searchSongItemExtent = 72.0;
+
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -215,141 +217,146 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           return const Center(child: Text('No results found.'));
                         }
 
-                        return ListView(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          children: [
+                        return CustomScrollView(
+                          slivers: [
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 8),
+                            ),
                             if (displayArtists.isNotEmpty) ...[
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  'Artists',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              SliverToBoxAdapter(
+                                child: _SearchSectionHeader(
+                                  title: 'Artists',
+                                  theme: theme,
                                 ),
                               ),
-                              for (final artistName in displayArtists)
-                                ListTile(
-                                  leading: const CircleAvatar(
-                                    child: Icon(PhosphorIconsRegular.user),
-                                  ),
-                                  title: Text(artistName),
-                                  subtitle: const Text('Artist'),
-                                  onTap: () {
-                                    final summary =
-                                        _buildArtistSummary(artistName, songs);
-                                    unawaited(
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => ArtistDetailScreen(
-                                            artist: summary,
+                              SliverList.builder(
+                                itemCount: displayArtists.length,
+                                itemBuilder: (context, index) {
+                                  final artistName = displayArtists[index];
+                                  return ListTile(
+                                    leading: const CircleAvatar(
+                                      child: Icon(PhosphorIconsRegular.user),
+                                    ),
+                                    title: Text(artistName),
+                                    subtitle: const Text('Artist'),
+                                    onTap: () {
+                                      final summary = _buildArtistSummary(
+                                        artistName,
+                                        songs,
+                                      );
+                                      unawaited(
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => ArtistDetailScreen(
+                                              artist: summary,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              const Divider(),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                              const SliverToBoxAdapter(child: Divider()),
                             ],
                             if (albums.isNotEmpty) ...[
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  'Albums',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              SliverToBoxAdapter(
+                                child: _SearchSectionHeader(
+                                  title: 'Albums',
+                                  theme: theme,
                                 ),
                               ),
-                              for (final albumName in albums)
-                                ListTile(
-                                  leading: Container(
-                                    width: 48,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: theme
-                                          .colorScheme.surfaceContainerHighest,
-                                      borderRadius: BorderRadius.circular(8),
+                              SliverList.builder(
+                                itemCount: albums.length,
+                                itemBuilder: (context, index) {
+                                  final albumName = albums[index];
+                                  return ListTile(
+                                    leading: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme
+                                            .surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child:
+                                          const Icon(PhosphorIconsRegular.disc),
                                     ),
-                                    child:
-                                        const Icon(PhosphorIconsRegular.disc),
-                                  ),
-                                  title: Text(
-                                    albumName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: const Text('Album'),
-                                  onTap: () {
-                                    final summary =
-                                        _buildAlbumSummary(albumName, songs);
-                                    unawaited(
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => AlbumDetailScreen(
-                                            album: summary,
+                                    title: Text(
+                                      albumName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: const Text('Album'),
+                                    onTap: () {
+                                      final summary =
+                                          _buildAlbumSummary(albumName, songs);
+                                      unawaited(
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => AlbumDetailScreen(
+                                              album: summary,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              const Divider(),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                              const SliverToBoxAdapter(child: Divider()),
                             ],
                             if (songs.isNotEmpty) ...[
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  'Songs',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              SliverToBoxAdapter(
+                                child: _SearchSectionHeader(
+                                  title: 'Songs',
+                                  theme: theme,
                                 ),
                               ),
-                              for (int i = 0; i < songs.length; i++)
-                                ListTile(
-                                  leading: ClipRRect(
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: songs[i].coverArtPath != null
-                                        ? Image.file(
-                                            File(songs[i].coverArtPath!),
-                                            width: 48,
-                                            height: 48,
-                                            fit: BoxFit.cover,
-                                            cacheWidth: cacheSize,
-                                            errorBuilder: (_, __, ___) =>
-                                                _SearchSongArtFallback(
+                              SliverFixedExtentList.builder(
+                                itemExtent: _searchSongItemExtent,
+                                itemCount: songs.length,
+                                itemBuilder: (context, index) {
+                                  final song = songs[index];
+                                  return ListTile(
+                                    leading: ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: song.coverArtPath != null
+                                          ? Image.file(
+                                              File(song.coverArtPath!),
+                                              width: 48,
+                                              height: 48,
+                                              fit: BoxFit.cover,
+                                              cacheWidth: cacheSize,
+                                              errorBuilder: (_, __, ___) =>
+                                                  _SearchSongArtFallback(
+                                                theme: theme,
+                                              ),
+                                            )
+                                          : _SearchSongArtFallback(
                                               theme: theme,
                                             ),
-                                          )
-                                        : _SearchSongArtFallback(theme: theme),
-                                  ),
-                                  title: Text(
-                                    songs[i].title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    songs[i].trackArtistId.value,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onTap: () =>
-                                      unawaited(_playSearchSongs(songs, i)),
-                                ),
+                                    ),
+                                    title: Text(
+                                      song.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      song.trackArtistId.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onTap: () => unawaited(
+                                      _playSearchSongs(songs, index),
+                                    ),
+                                  );
+                                },
+                              ),
                             ],
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 8),
+                            ),
                           ],
                         );
                       },
@@ -359,6 +366,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchSectionHeader extends StatelessWidget {
+  const _SearchSectionHeader({
+    required this.title,
+    required this.theme,
+  });
+
+  final String title;
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 8,
+      ),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.primary,
+          fontWeight: FontWeight.bold,
         ),
       ),
     );

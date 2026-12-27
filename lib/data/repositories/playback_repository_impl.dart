@@ -6,6 +6,7 @@ import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_speed.dart';
+import '../../domain/entities/queue_summary.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/playback_repository.dart';
 import '../../domain/value_objects/queue_id.dart';
@@ -38,6 +39,42 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
     } catch (e) {
       return Err(
           UnexpectedFailure('Failed to fetch queue "${id.value}".', cause: e));
+    }
+  }
+
+  @override
+  Future<Result<List<QueueSummary>, Failure>> getQueueSummaries() async {
+    try {
+      final rows = await _db.select(_db.playbackQueues).get();
+      if (rows.isEmpty) {
+        return const Ok(<QueueSummary>[]);
+      }
+      final countRows = await _db
+          .customSelect(
+            "SELECT queue_id, COUNT(*) AS song_count "
+            "FROM queue_songs WHERE list_kind = 'current' GROUP BY queue_id",
+          )
+          .get();
+      final counts = <String, int>{
+        for (final r in countRows)
+          r.data['queue_id'] as String: r.data['song_count'] as int,
+      };
+      return Ok([
+        for (final row in rows)
+          QueueSummary(
+            id: QueueId(row.id),
+            source: row.source,
+            currentIndex: row.currentIndex,
+            repeatMode: row.repeatMode,
+            shuffleEnabled: row.shuffleEnabled,
+            position: Duration(milliseconds: row.positionMs),
+            songCount: counts[row.id] ?? 0,
+          ),
+      ]);
+    } catch (e) {
+      return Err(
+        UnexpectedFailure('Failed to fetch queue summaries.', cause: e),
+      );
     }
   }
 
@@ -201,7 +238,9 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
   Future<Result<PlaybackSettings, Failure>> getPlaybackSettings() async {
     try {
       final rows = await _db.select(_db.playbackSettingsTable).get();
-      if (rows.isEmpty) return const Ok(PlaybackSettings.defaults);
+      if (rows.isEmpty) {
+        return const Ok(PlaybackSettings.defaults);
+      }
 
       final row = rows.last;
 
@@ -290,7 +329,9 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
   Future<Result<ActiveSessionSnapshot?, Failure>> getLastSession() async {
     try {
       final rows = await _db.select(_db.activeSessionTable).get();
-      if (rows.isEmpty) return const Ok(null);
+      if (rows.isEmpty) {
+        return const Ok(null);
+      }
 
       final row = rows.last;
       return Ok((

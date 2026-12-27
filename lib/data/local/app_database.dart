@@ -63,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 21;
+  int get schemaVersion => 22;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -71,6 +71,7 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
           await _createSearchSchema();
           await _createSortIndexes();
+          await _createPlaybackHistoryIndexes();
           await into(appPreferencesTable).insert(
             AppPreferencesTableCompanion.insert(
               id: const Value(0),
@@ -178,8 +179,33 @@ class AppDatabase extends _$AppDatabase {
           if (from < 21) {
             await _addPlayLogMaxCapSecondsColumn(m);
           }
+          if (from < 22) {
+            await _createPlaybackHistoryIndexes();
+          }
         },
       );
+
+  /// Schema 22 migration: adds secondary indexes on `playback_history` for
+  /// song-level lookups (`song_id`) and chronological queries
+  /// (`timestamp_utc_ms`).
+  Future<void> _createPlaybackHistoryIndexes() async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='playback_history'",
+    ).get();
+    if (tables.isEmpty) {
+      return;
+    }
+
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_playback_history_song_id '
+      'ON playback_history (song_id);',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_playback_history_timestamp '
+      'ON playback_history (timestamp_utc_ms);',
+    );
+    await customStatement('ANALYZE;');
+  }
 
   /// Schema 21 migration: adds `play_log_max_cap_seconds` (0..300 in 15s
   /// steps, default 60 where 0 disables the cap). Converts existing schema-20

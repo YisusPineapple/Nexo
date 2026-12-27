@@ -8,7 +8,9 @@ import 'package:nexo/data/audio/nexo_audio_handler.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/crossfade_config.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
+import 'package:nexo/domain/entities/silence_trim_points.dart';
 import 'package:nexo/domain/entities/song.dart';
+import 'package:nexo/domain/value_objects/album_id.dart';
 import 'package:nexo/domain/value_objects/artist_id.dart';
 import 'package:nexo/domain/value_objects/song_id.dart';
 
@@ -16,15 +18,23 @@ Song _song(
   int id, {
   Duration duration = const Duration(seconds: 20),
   AudioFormat format = AudioFormat.mp3,
+  AlbumId? albumId,
+  int? trackNumber,
+  int? discNumber,
+  SilenceTrimPoints silenceTrim = SilenceTrimPoints.none,
 }) {
   return Song.create(
     id: SongId(id),
     title: 'Title $id',
     trackArtistId: const ArtistId('artist-1'),
+    albumId: albumId,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
     duration: duration,
     filePath: '/music/$id.${format.name}',
     format: format,
     fileSizeBytes: 1000,
+    silenceTrim: silenceTrim,
     dateAddedUtc: DateTime.utc(2026, 1, 1),
   ).valueOrNull!;
 }
@@ -834,6 +844,211 @@ void main() {
         PlaybackFailureReason.decodeError,
       );
       expect(playerA.loadedFilePath, isNull);
+    });
+  });
+
+  group(
+      'NexoAudioHandler — Phase 1B.1 crossfade progress, resume, speed '
+      '& silenceTrim', () {
+    late _FakeAudioPlayerPort playerA;
+    late _FakeAudioPlayerPort playerB;
+    late NexoAudioHandler handler;
+
+    setUp(() {
+      playerA = _FakeAudioPlayerPort();
+      playerB = _FakeAudioPlayerPort();
+      handler = NexoAudioHandler.forTest(
+        playerA: playerA,
+        playerB: playerB,
+      );
+      handler.init();
+    });
+
+    tearDown(() async {
+      await handler.dispose();
+    });
+
+    test(
+        'completeCrossfade resets _crossfadeProgress so pausing before the '
+        'first tick of the next crossfade freezes at 0.0 instead of 1.0',
+        () async {
+      final advanced = <int>[];
+      handler.onQueueAdvanced = advanced.add;
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue(
+        [_song(1), _song(2), _song(3)],
+        0,
+        RepeatMode.off,
+      );
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19600));
+      await pumpEventQueue();
+      handler.completeCrossfadeForTest();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(advanced, [1]);
+      expect(handler.crossfadeProgressForTest, 0.0);
+      expect(handler.crossfadeTotalDurationForTest, Duration.zero);
+
+      playerB.emitPosition(const Duration(milliseconds: 19600));
+      await handler.pause();
+
+      expect(handler.frozenProgressForTest, 0.0);
+      expect(advanced, [1]);
+    });
+
+    test(
+        'pausing after >= 1 tick and resuming with play() completes using the '
+        'remaining fade duration instead of stretching to full config duration',
+        () async {
+      final advanced = <int>[];
+      handler.onQueueAdvanced = advanced.add;
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19600));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await handler.pause();
+
+      expect(handler.frozenProgressForTest, greaterThan(0.0));
+      expect(handler.frozenProgressForTest, lessThan(1.0));
+      expect(
+        handler.crossfadeTotalDurationForTest,
+        const Duration(milliseconds: 400),
+      );
+      expect(playerA.playing, isFalse);
+      expect(playerB.playing, isFalse);
+
+      await handler.play();
+      expect(playerA.playing, isTrue);
+      expect(playerB.playing, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 520));
+      expect(advanced, [1]);
+    });
+
+    test(
+        'crossfade progress scales with playback speed (2.0x completes faster '
+        'than wall-clock remaining track time)', () async {
+      final advanced = <int>[];
+      handler.onQueueAdvanced = advanced.add;
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.fixed,
+          duration: const Duration(seconds: 4),
+        ).valueOrNull!,
+      );
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.off);
+      await handler.setSpeed(2.0);
+      await handler.play();
+
+      playerA.emitPosition(const Duration(milliseconds: 19000));
+      await pumpEventQueue();
+      expect(playerB.speed, 2.0);
+
+      // 1000 ms track-time at 2.0x should complete in ~500 ms wall-clock.
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      expect(advanced, [1]);
+    });
+
+    test(
+        'unpopulated silenceTrim keeps consecutive album tracks gapless in '
+        'intelligent/autoMix modes and falls back conservatively otherwise',
+        () async {
+      final albumTracks = [
+        _song(
+          1,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-1'),
+          discNumber: 1,
+          trackNumber: 1,
+        ),
+        _song(
+          2,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-1'),
+          discNumber: 1,
+          trackNumber: 2,
+        ),
+      ];
+
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.intelligent,
+          duration: const Duration(seconds: 4),
+          isAutoDuration: true,
+        ).valueOrNull!,
+      );
+      await handler.syncQueue(albumTracks, 0, RepeatMode.off);
+      expect(handler.getActualCrossfadeDurationForTest(), Duration.zero);
+
+      handler.setCrossfadeConfig(
+        CrossfadeConfig.create(
+          mode: CrossfadeMode.autoMix,
+          duration: const Duration(seconds: 4),
+          isAutoDuration: true,
+        ).valueOrNull!,
+      );
+      expect(handler.getActualCrossfadeDurationForTest(), Duration.zero);
+
+      final mixedTracks = [
+        _song(
+          10,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-1'),
+        ),
+        _song(
+          11,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-2'),
+        ),
+      ];
+      await handler.syncQueue(mixedTracks, 0, RepeatMode.off);
+      expect(
+        handler.getActualCrossfadeDurationForTest(),
+        const Duration(seconds: 4),
+      );
+
+      final analyzedTracks = [
+        _song(
+          20,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-1'),
+          silenceTrim: const SilenceTrimPoints(
+            leadingSilenceMs: 0,
+            trailingSilenceMs: 200,
+          ),
+        ),
+        _song(
+          21,
+          duration: const Duration(seconds: 30),
+          albumId: const AlbumId('album-2'),
+          silenceTrim: const SilenceTrimPoints(
+            leadingSilenceMs: 100,
+            trailingSilenceMs: 0,
+          ),
+        ),
+      ];
+      await handler.syncQueue(analyzedTracks, 0, RepeatMode.off);
+      expect(
+        handler.getActualCrossfadeDurationForTest(),
+        const Duration(seconds: 8),
+      );
     });
   });
 }

@@ -48,12 +48,12 @@ void main() {
 
   group('Schema 20 — configurable play threshold percent & max cap minutes',
       () {
-    test('fresh install (onCreate) creates v21 schema with defaults (25%, 4m)',
+    test('fresh install (onCreate) creates v22 schema with defaults (25%, 4m)',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 21);
+        expect(await _readSchemaVersion(db), 22);
 
         final cols = await _readPrefsColumns(db);
         expect(
@@ -96,7 +96,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 21);
+        expect(await _readSchemaVersion(db), 22);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.isOnboardingCompleted, isTrue);
@@ -130,7 +130,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 21);
+        expect(await _readSchemaVersion(db), 22);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogThresholdPercent, 100);

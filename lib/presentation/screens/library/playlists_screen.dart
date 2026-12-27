@@ -37,51 +37,74 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
     BuildContext context, {
     Playlist? existingPlaylist,
   }) async {
-    final controller =
-        TextEditingController(text: existingPlaylist?.name ?? '');
-    final theme = Theme.of(context);
     final isRename = existingPlaylist != null;
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = ref.read(playlistControllerProvider);
 
-    await showDialog<void>(
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _PlaylistNameDialog(
+        title: isRename ? 'Rename Playlist' : 'New Playlist',
+        confirmLabel: isRename ? 'Save' : 'Create',
+        initialName: existingPlaylist?.name ?? '',
+      ),
+    );
+
+    if (name == null || name.isEmpty) {
+      return;
+    }
+
+    final String? error;
+    if (isRename) {
+      error = await controller.renamePlaylist(existingPlaylist.id.value, name);
+    } else {
+      error = await controller.createPlaylist(name);
+    }
+
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _confirmDeletePlaylist(
+    BuildContext context,
+    Playlist playlist,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = ref.read(playlistControllerProvider);
+
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: Text(isRename ? 'Rename Playlist' : 'New Playlist'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Playlist name'),
+        title: const Text('Delete Playlist?'),
+        content: Text(
+          'Delete "${playlist.name}"? Your songs will not be removed from '
+          'your library.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                if (isRename) {
-                  unawaited(
-                    ref
-                        .read(playlistControllerProvider)
-                        .renamePlaylist(existingPlaylist.id.value, name),
-                  );
-                } else {
-                  unawaited(
-                    ref.read(playlistControllerProvider).createPlaylist(name),
-                  );
-                }
-                Navigator.of(dialogCtx).pop();
-              }
-            },
-            child: Text(isRename ? 'Save' : 'Create'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
+
+    if (confirmed != true) {
+      return;
+    }
+
+    final error = await controller.deletePlaylist(playlist.id.value);
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+    }
   }
 
   Future<void> _handleExport(BuildContext context, Playlist playlist) async {
@@ -217,9 +240,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
                                 unawaited(_handleExport(context, playlist));
                               case _PlaylistAction.delete:
                                 unawaited(
-                                  ref
-                                      .read(playlistControllerProvider)
-                                      .deletePlaylist(playlist.id.value),
+                                  _confirmDeletePlaylist(context, playlist),
                                 );
                             }
                           },
@@ -274,6 +295,73 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
   }
 }
 
+class _PlaylistNameDialog extends StatefulWidget {
+  const _PlaylistNameDialog({
+    required this.title,
+    required this.confirmLabel,
+    required this.initialName,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String initialName;
+
+  @override
+  State<_PlaylistNameDialog> createState() => _PlaylistNameDialogState();
+}
+
+class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) {
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: 'Playlist name'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'Cancel',
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
 class PlaylistDetailScreen extends ConsumerWidget {
   const PlaylistDetailScreen({super.key, required this.playlist});
 
@@ -318,11 +406,36 @@ class PlaylistDetailScreen extends ConsumerWidget {
                     color: theme.colorScheme.onError,
                   ),
                 ),
-                onDismissed: (_) {
-                  unawaited(
-                    ref
-                        .read(playlistControllerProvider)
-                        .removeSong(playlist.id.value, index),
+                onDismissed: (_) async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final controller = ref.read(playlistControllerProvider);
+                  final error =
+                      await controller.removeSong(playlist.id.value, index);
+                  if (error != null) {
+                    messenger.showSnackBar(SnackBar(content: Text(error)));
+                    return;
+                  }
+
+                  messenger.hideCurrentSnackBar();
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Removed "${song.title}"'),
+                      action: SnackBarAction(
+                        label: 'Undo',
+                        onPressed: () async {
+                          final undoError = await controller.restoreSong(
+                            playlist.id.value,
+                            song.id.value,
+                            index,
+                          );
+                          if (undoError != null) {
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(undoError)),
+                            );
+                          }
+                        },
+                      ),
+                    ),
                   );
                 },
                 child: ListTile(

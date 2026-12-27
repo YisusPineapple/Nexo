@@ -35,8 +35,25 @@ PlaybackQueue _queue(String id) {
 }
 
 void main() {
+  group('GetQueueSummariesUseCase', () {
+    test('loads summaries without calling getAllQueues', () async {
+      final playbackRepo = FakePlaybackRepository(
+        initialQueues: [_queue('q1'), _queue('q2')],
+      );
+      final useCase = GetQueueSummariesUseCase(playbackRepo);
+
+      final result = await useCase.call();
+
+      expect(result.isOk, isTrue);
+      expect(result.valueOrNull?.length, 2);
+      expect(playbackRepo.getQueueSummariesCalls, 1);
+      expect(playbackRepo.getAllQueuesCalls, 0);
+    });
+  });
+
   group('OpenQueueUseCase', () {
-    test('saves queue and syncs audio when under limit', () async {
+    test('saves queue and syncs audio when under limit without getAllQueues',
+        () async {
       final playbackRepo = FakePlaybackRepository();
       final audioRepo = FakeAudioPlayerRepository();
       final useCase = OpenQueueUseCase(playbackRepo, audioRepo);
@@ -44,6 +61,8 @@ void main() {
       final result = await useCase.call((queue: _queue('q1'), asNewTab: true));
 
       expect(result.isOk, isTrue);
+      expect(playbackRepo.getQueueSummariesCalls, 1);
+      expect(playbackRepo.getAllQueuesCalls, 0);
       final saved = await playbackRepo.getQueue(const QueueId('q1'));
       expect(saved.isOk, isTrue);
       expect(audioRepo.syncedQueue?.length, 1);
@@ -58,6 +77,8 @@ void main() {
       final result = await useCase.call((queue: _queue('q6'), asNewTab: true));
 
       expect(result.isErr, isTrue);
+      expect(playbackRepo.getQueueSummariesCalls, 1);
+      expect(playbackRepo.getAllQueuesCalls, 0);
       expect(result.when(ok: (_) => null, err: (e) => e),
           isA<ValidationFailure>());
     });
@@ -82,7 +103,7 @@ void main() {
           await playbackRepo.getQueue(const QueueId('album_42'));
       expect(overwritten.isOk, isTrue);
 
-      final all = await playbackRepo.getAllQueues();
+      final all = await playbackRepo.getQueueSummaries();
       expect(all.valueOrNull?.length, 1);
     });
 
@@ -122,7 +143,9 @@ void main() {
   });
 
   group('CloseQueueUseCase', () {
-    test('deletes queue and switches to another if it was active', () async {
+    test(
+        'deletes queue and switches to another without calling getAllQueues '
+        'when active', () async {
       final q1 = _queue('q1');
       final q2 = _queue('q2');
       final playbackRepo = FakePlaybackRepository(initialQueues: [q1, q2]);
@@ -136,6 +159,8 @@ void main() {
 
       expect(result.isOk, isTrue);
       expect(result.valueOrNull?.id, const QueueId('q1'));
+      expect(playbackRepo.getQueueSummariesCalls, 1);
+      expect(playbackRepo.getAllQueuesCalls, 0);
 
       final deleted = await playbackRepo.getQueue(const QueueId('q2'));
       expect(deleted.isErr, isTrue);

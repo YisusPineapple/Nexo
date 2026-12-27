@@ -436,7 +436,7 @@ void main() {
         final wrongDbFile = File(p.join(rawDir.path, 'nexo.sqlite'));
         final raw = sqlite.sqlite3.open(wrongDbFile.path);
         raw.execute('CREATE TABLE unrelated (x INTEGER);');
-        raw.execute('PRAGMA user_version = 21;');
+        raw.execute('PRAGMA user_version = 22;');
         raw.close();
 
         final bytes = wrongDbFile.readAsBytesSync();
@@ -782,7 +782,7 @@ void main() {
           expect(songs.map((s) => s.title), ['Legacy v16 Song']);
           final ver =
               await reopened.customSelect('PRAGMA user_version;').getSingle();
-          expect(ver.data['user_version'], 21);
+          expect(ver.data['user_version'], 22);
         } finally {
           await reopened.close();
         }

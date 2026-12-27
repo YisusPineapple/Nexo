@@ -68,6 +68,53 @@ final class RemoveSongFromPlaylistUseCase
   }
 }
 
+typedef RestoreSongParams = ({
+  PlaylistId playlistId,
+  SongId songId,
+  int position,
+});
+
+/// Re-inserts a removed song (Undo action) and moves it back to its previous
+/// [position] when possible.
+final class RestoreSongToPlaylistUseCase
+    implements UseCase<void, RestoreSongParams> {
+  RestoreSongToPlaylistUseCase(this._repository);
+  final PlaylistRepository _repository;
+
+  @override
+  Future<Result<void, Failure>> call(RestoreSongParams params) async {
+    final addResult =
+        await _repository.addSongToPlaylist(params.playlistId, params.songId);
+    if (addResult.isErr) {
+      return addResult;
+    }
+
+    if (params.position < 0) {
+      return const Ok(null);
+    }
+
+    final songsResult = await _repository.getPlaylistSongs(params.playlistId);
+    final List<Song> songs;
+    switch (songsResult) {
+      case Err(error: final e):
+        return Err(e);
+      case Ok(value: final v):
+        songs = v;
+    }
+
+    final lastIndex = songs.length - 1;
+    if (lastIndex <= 0 || params.position >= lastIndex) {
+      return const Ok(null);
+    }
+
+    return _repository.reorderPlaylist(
+      params.playlistId,
+      lastIndex,
+      params.position,
+    );
+  }
+}
+
 typedef RenamePlaylistParams = ({PlaylistId id, String newName});
 
 final class RenamePlaylistUseCase

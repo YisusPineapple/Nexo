@@ -2,6 +2,7 @@ import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/core/utils/result.dart';
 import 'package:nexo/domain/entities/playback_queue.dart';
 import 'package:nexo/domain/entities/playback_settings.dart';
+import 'package:nexo/domain/entities/queue_summary.dart';
 import 'package:nexo/domain/repositories/playback_repository.dart';
 import 'package:nexo/domain/value_objects/queue_id.dart';
 
@@ -16,6 +17,9 @@ class FakePlaybackRepository implements PlaybackRepository {
   PlaybackSettings _settings;
   ActiveSessionSnapshot? _lastSession;
 
+  int getAllQueuesCalls = 0;
+  int getQueueSummariesCalls = 0;
+
   @override
   Future<Result<PlaybackQueue, Failure>> getQueue(QueueId id) async {
     final queue = _queues[id];
@@ -26,7 +30,25 @@ class FakePlaybackRepository implements PlaybackRepository {
   }
 
   @override
+  Future<Result<List<QueueSummary>, Failure>> getQueueSummaries() async {
+    getQueueSummariesCalls++;
+    return Ok(List.unmodifiable([
+      for (final q in _queues.values)
+        QueueSummary(
+          id: q.id,
+          source: q.source,
+          currentIndex: q.currentIndex,
+          repeatMode: q.repeatMode,
+          shuffleEnabled: q.shuffleEnabled,
+          position: q.position,
+          songCount: q.songs.length,
+        ),
+    ]));
+  }
+
+  @override
   Future<Result<List<PlaybackQueue>, Failure>> getAllQueues() async {
+    getAllQueuesCalls++;
     return Ok(List.unmodifiable(_queues.values));
   }
 

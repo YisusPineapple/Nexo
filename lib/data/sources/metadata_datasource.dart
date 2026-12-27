@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as amr;
@@ -327,9 +328,21 @@ class MetadataDatasource {
     }
   }
 
-  /// Reads only embedded lyrics on demand without extracting cover bytes or
-  /// persisting lyrics into SQLite.
+  /// Reads only embedded lyrics on demand in a background isolate (when no
+  /// in-process timing/error hooks are attached) without extracting cover bytes
+  /// or persisting lyrics into SQLite.
   Future<String?> readEmbeddedLyrics(File file) async {
+    if (onTiming == null && onError == null) {
+      final filePath = file.path;
+      return Isolate.run(() async {
+        final meta = await const MetadataDatasource().read(
+          File(filePath),
+          extractCover: false,
+          readReplayGain: false,
+        );
+        return meta.lyrics;
+      });
+    }
     final meta = await read(
       file,
       extractCover: false,

@@ -182,6 +182,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   double _crossfadeProgress = 0.0;
   double _frozenProgress = 0.0;
+  Duration _crossfadeTotalDuration = Duration.zero;
   double _gainA = 1.0;
   double _gainB = 1.0;
 
@@ -191,6 +192,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void Function(int newIndex)? onQueueAdvanced;
   VoidCallback? onQueueEnded;
+
+  @visibleForTesting
+  double get crossfadeProgressForTest => _crossfadeProgress;
+
+  @visibleForTesting
+  double get frozenProgressForTest => _frozenProgress;
+
+  @visibleForTesting
+  Duration get crossfadeTotalDurationForTest => _crossfadeTotalDuration;
+
+  @visibleForTesting
+  Duration getActualCrossfadeDurationForTest() => _getActualCrossfadeDuration();
 
   NexoAudioPlayerPort get _activePlayer =>
       _isPlayerAActive ? _playerA : _playerB;
@@ -696,6 +709,25 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _fire(_instantSkip());
   }
 
+  bool _isConsecutiveSameAlbumTrack(Song outSong, Song inSong) {
+    final outAlbum = outSong.albumId;
+    final inAlbum = inSong.albumId;
+    if (outAlbum == null || inAlbum == null || outAlbum != inAlbum) {
+      return false;
+    }
+    final outDisc = outSong.discNumber ?? 1;
+    final inDisc = inSong.discNumber ?? 1;
+    if (outDisc != inDisc) {
+      return false;
+    }
+    final outTrack = outSong.trackNumber;
+    final inTrack = inSong.trackNumber;
+    if (outTrack == null || inTrack == null) {
+      return false;
+    }
+    return inTrack == outTrack + 1;
+  }
+
   Duration _getActualCrossfadeDuration() {
     if (_config.mode == CrossfadeMode.disabled) {
       return Duration.zero;
@@ -719,7 +751,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _config.mode == CrossfadeMode.autoMix) {
       final totalSilence = outSong.silenceTrim.trailingSilenceMs +
           inSong.silenceTrim.leadingSilenceMs;
-      if (totalSilence > 4000) {
+      if (totalSilence <= 0) {
+        // Real PCM silence analysis belongs to Phase 4. When silence metadata
+        // is unpopulated, avoid forcing an aggressive 8s fade: keep
+        // consecutive album tracks gapless and fall back conservatively.
+        if (_isConsecutiveSameAlbumTrack(outSong, inSong)) {
+          return Duration.zero;
+        }
+        final fallbackMs = _config.duration > Duration.zero
+            ? _config.duration.inMilliseconds
+            : 4000;
+        calculated = Duration(milliseconds: fallbackMs.clamp(2000, 8000));
+      } else if (totalSilence > 4000) {
         calculated = const Duration(seconds: 2);
       } else if (totalSilence < 500) {
         calculated = const Duration(seconds: 8);
@@ -770,18 +813,39 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
-  void _startCrossfade(Duration duration) {
+  void _startCrossfade(Duration duration, {bool resuming = false}) {
     if (_isTransitioning ||
         _inactivePlayer.processingState == ja.ProcessingState.idle) {
       return;
     }
+    if (duration.inMilliseconds <= 0) {
+      if (resuming) {
+        _completeCrossfade();
+      }
+      return;
+    }
+
     _isTransitioning = true;
     _isCrossfadePaused = false;
 
-    final startTime = DateTime.now();
-    final startProgress = _frozenProgress > 0.0 ? _frozenProgress : 0.0;
+    final startProgress = resuming ? _frozenProgress.clamp(0.0, 1.0) : 0.0;
+    if (!resuming) {
+      _crossfadeProgress = 0.0;
+      _crossfadeTotalDuration = duration;
+    }
     _frozenProgress = 0.0;
 
+    if (resuming && startProgress >= 1.0) {
+      _completeCrossfade();
+      return;
+    }
+
+    final remainingSpan = 1.0 - startProgress;
+    var lastTickTime = DateTime.now();
+    var accumulatedTrackMs = 0.0;
+
+    _fire(_activePlayer.setSpeed(_currentSpeed));
+    _fire(_inactivePlayer.setSpeed(_currentSpeed));
     if (!_activePlayer.playing) {
       _fire(_activePlayer.play());
     }
@@ -794,9 +858,16 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         : const Duration(milliseconds: 30);
 
     _crossfadeTimer = Timer.periodic(tickRate, (timer) {
-      final elapsed = DateTime.now().difference(startTime);
-      double rawProgress =
-          startProgress + (elapsed.inMilliseconds / duration.inMilliseconds);
+      final now = DateTime.now();
+      final wallDeltaMs =
+          max(0, now.difference(lastTickTime).inMicroseconds) / 1000.0;
+      lastTickTime = now;
+
+      final effectiveSpeed = _currentSpeed > 0.0 ? _currentSpeed : 1.0;
+      accumulatedTrackMs += wallDeltaMs * effectiveSpeed;
+
+      final rawProgress = startProgress +
+          (accumulatedTrackMs / duration.inMilliseconds) * remainingSpan;
 
       if (rawProgress >= 1.0) {
         _crossfadeProgress = 1.0;
@@ -827,6 +898,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _isTransitioning = false;
     _isCrossfadePaused = false;
     _frozenProgress = 0.0;
+    _crossfadeProgress = 0.0;
+    _crossfadeTotalDuration = Duration.zero;
     if (_crossfadeTimer != null) {
       _crossfadeTimer!.cancel();
       _crossfadeTimer = null;
@@ -879,6 +952,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _isCrossfadePaused = false;
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
+    _crossfadeTotalDuration = Duration.zero;
     _fire(_playerA.setVolume(_isPlayerAActive ? _gainA : 0.0));
     _fire(_playerB.setVolume(_isPlayerAActive ? 0.0 : _gainB));
     if (wasCrossfading) {
@@ -977,8 +1051,19 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
     if (_isCrossfadePaused || _frozenProgress > 0.0) {
       _isCrossfadePaused = false;
-      final crossfadeDur = _getActualCrossfadeDuration();
-      _startCrossfade(crossfadeDur);
+      final totalDuration = _crossfadeTotalDuration > Duration.zero
+          ? _crossfadeTotalDuration
+          : _getActualCrossfadeDuration();
+      final remainingFraction = (1.0 - _frozenProgress).clamp(0.0, 1.0);
+      final remainingDuration = Duration(
+        milliseconds:
+            (totalDuration.inMilliseconds * remainingFraction).round(),
+      );
+      if (remainingDuration.inMilliseconds <= 0) {
+        _completeCrossfade();
+        return;
+      }
+      _startCrossfade(remainingDuration, resuming: true);
     } else {
       _fire(_activePlayer.play());
     }
@@ -1042,6 +1127,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _isCrossfadePaused = false;
         _frozenProgress = 0.0;
         _crossfadeProgress = 0.0;
+        _crossfadeTotalDuration = Duration.zero;
 
         final outgoingPlayer = _activePlayer;
         _currentIndex = nextIndex;
@@ -1165,6 +1251,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> setSpeed(double speed) async {
     _currentSpeed = speed;
     await _activePlayer.setSpeed(speed);
+    if (_isTransitioning || _isCrossfadePaused) {
+      await _inactivePlayer.setSpeed(speed);
+    }
   }
 
   Future<void> setPitch(double pitch) async {

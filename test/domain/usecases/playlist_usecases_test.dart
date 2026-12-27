@@ -33,6 +33,7 @@ class _FakePlaylistRepository implements PlaylistRepository {
   Failure? failAddWith;
   final List<Playlist> savedPlaylists = [];
   final Map<String, List<SongId>> playlistSongIds = {};
+  int reorderCalls = 0;
 
   @override
   Future<Result<List<Playlist>, Failure>> getAllPlaylists() async =>
@@ -65,8 +66,13 @@ class _FakePlaylistRepository implements PlaylistRepository {
   }
 
   @override
-  Future<Result<List<Song>, Failure>> getPlaylistSongs(PlaylistId id) async =>
-      const Ok([]);
+  Future<Result<List<Song>, Failure>> getPlaylistSongs(PlaylistId id) async {
+    final ids = playlistSongIds[id.value] ?? const <SongId>[];
+    return Ok([
+      for (final songId in ids)
+        _song(songId.value, '/music/${songId.value}.mp3'),
+    ]);
+  }
 
   @override
   Future<Result<void, Failure>> addSongToPlaylist(
@@ -84,16 +90,33 @@ class _FakePlaylistRepository implements PlaylistRepository {
   Future<Result<void, Failure>> removeSongFromPlaylist(
     PlaylistId playlistId,
     int position,
-  ) async =>
-      const Ok(null);
+  ) async {
+    final ids = playlistSongIds[playlistId.value];
+    if (ids != null && position >= 0 && position < ids.length) {
+      ids.removeAt(position);
+    }
+    return const Ok(null);
+  }
 
   @override
   Future<Result<void, Failure>> reorderPlaylist(
     PlaylistId playlistId,
     int oldIndex,
     int newIndex,
-  ) async =>
-      const Ok(null);
+  ) async {
+    reorderCalls++;
+    final ids = playlistSongIds[playlistId.value];
+    if (ids == null ||
+        oldIndex < 0 ||
+        oldIndex >= ids.length ||
+        newIndex < 0 ||
+        newIndex >= ids.length) {
+      return const Err(ValidationFailure('Invalid reorder indices.'));
+    }
+    final moved = ids.removeAt(oldIndex);
+    ids.insert(newIndex, moved);
+    return const Ok(null);
+  }
 }
 
 void main() {
@@ -119,6 +142,67 @@ void main() {
     expect(
       res.when(ok: (_) => null, err: (e) => e),
       isA<ValidationFailure>(),
+    );
+  });
+
+  test('RestoreSongToPlaylistUseCase re-inserts song at its original position',
+      () async {
+    final repo = _FakePlaylistRepository()
+      ..playlistSongIds['pl1'] = [const SongId(1), const SongId(3)];
+    final useCase = RestoreSongToPlaylistUseCase(repo);
+
+    final res = await useCase.call((
+      playlistId: const PlaylistId('pl1'),
+      songId: const SongId(2),
+      position: 1,
+    ));
+
+    expect(res.isOk, isTrue);
+    expect(repo.reorderCalls, 1);
+    expect(repo.playlistSongIds['pl1'], const [
+      SongId(1),
+      SongId(2),
+      SongId(3),
+    ]);
+  });
+
+  test('RestoreSongToPlaylistUseCase leaves song at end when position >= end',
+      () async {
+    final repo = _FakePlaylistRepository()
+      ..playlistSongIds['pl1'] = [const SongId(1), const SongId(2)];
+    final useCase = RestoreSongToPlaylistUseCase(repo);
+
+    final res = await useCase.call((
+      playlistId: const PlaylistId('pl1'),
+      songId: const SongId(3),
+      position: 2,
+    ));
+
+    expect(res.isOk, isTrue);
+    expect(repo.reorderCalls, 0);
+    expect(repo.playlistSongIds['pl1'], const [
+      SongId(1),
+      SongId(2),
+      SongId(3),
+    ]);
+  });
+
+  test('RestoreSongToPlaylistUseCase propagates addSongToPlaylist Err',
+      () async {
+    final repo = _FakePlaylistRepository()
+      ..failAddWith = const UnexpectedFailure('insert failed');
+    final useCase = RestoreSongToPlaylistUseCase(repo);
+
+    final res = await useCase.call((
+      playlistId: const PlaylistId('pl1'),
+      songId: const SongId(2),
+      position: 0,
+    ));
+
+    expect(res.isErr, isTrue);
+    expect(
+      res.when(ok: (_) => null, err: (e) => e.message),
+      'insert failed',
     );
   });
 

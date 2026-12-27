@@ -104,8 +104,9 @@ void main() {
     expect(result.valueOrNull!.single.fullText, 'Embedded line');
   });
 
-  test('returns empty list when neither sidecar nor embedded lyrics exist',
-      () async {
+  test(
+      'returns empty list via real isolate readEmbeddedLyrics when neither '
+      'sidecar nor embedded lyrics exist', () async {
     final repo = LyricsRepositoryImpl(
       FakeSongRepository(initialSongs: [song]),
     );

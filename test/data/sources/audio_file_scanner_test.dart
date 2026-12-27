@@ -34,6 +34,50 @@ void main() {
       );
     });
 
+    test('avoids per-file resolveSymbolicLinksSync calls for regular files',
+        () async {
+      for (var i = 0; i < 5; i++) {
+        await File(p.join(tempDir.path, 'track_$i.mp3')).create();
+      }
+
+      final profile = AudioFileScannerProfile();
+      final scanner = AudioFileScanner(profile: profile);
+      final found = await scanner.scan(tempDir.path).toList();
+
+      expect(found.length, 5);
+      expect(profile.filesProcessed, 5);
+      // 1 `_scanRecursive` entry + 1 directory `resolveSymbolicLinksSync`,
+      // zero per-file symlink resolutions.
+      expect(profile.calls, 2);
+    });
+
+    test('resolves file symlinks when present without breaking regular scans',
+        () async {
+      final realTargetDir =
+          await Directory.systemTemp.createTemp('nexo_scanner_target_');
+      try {
+        final targetFile = File(p.join(realTargetDir.path, 'linked.flac'))
+          ..createSync();
+        final linkPath = p.join(tempDir.path, 'alias.flac');
+        try {
+          Link(linkPath).createSync(targetFile.path);
+        } on FileSystemException {
+          // Some Windows environments disallow unprivileged symlinks.
+          return;
+        }
+
+        const scanner = AudioFileScanner();
+        final found = await scanner.scan(tempDir.path).toList();
+
+        expect(found.length, 1);
+        expect(found.single.$1,
+            p.normalize(targetFile.resolveSymbolicLinksSync()));
+        expect(found.single.$2, AudioFormat.flac);
+      } finally {
+        await realTargetDir.delete(recursive: true);
+      }
+    });
+
     test('skips excluded directories even with a trailing slash', () async {
       await File(p.join(tempDir.path, 'keep.mp3')).create();
       final excluded = Directory(p.join(tempDir.path, 'podcasts'))

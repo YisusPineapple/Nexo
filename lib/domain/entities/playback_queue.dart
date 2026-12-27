@@ -1,6 +1,7 @@
 import '../../core/error/failures.dart';
 import '../../core/utils/result.dart';
 import '../value_objects/queue_id.dart';
+import '../value_objects/song_id.dart';
 import 'queue_source.dart';
 import 'repeat_mode.dart';
 import 'song.dart';
@@ -86,6 +87,53 @@ final class PlaybackQueue {
     );
   }
 
+  PlaybackQueue withSongLyricOffset(SongId songId, int lyricOffsetMs) {
+    final (updatedSongs, songsChanged) =
+        _mapSongLyricOffset(songs, songId, lyricOffsetMs);
+    var preChanged = false;
+    List<Song>? updatedPreShuffle = preShuffleOrder;
+    if (preShuffleOrder != null) {
+      final (mappedPre, changed) =
+          _mapSongLyricOffset(preShuffleOrder!, songId, lyricOffsetMs);
+      preChanged = changed;
+      if (changed) {
+        updatedPreShuffle = List.unmodifiable(mappedPre);
+      }
+    }
+    if (!songsChanged && !preChanged) {
+      return this;
+    }
+    return PlaybackQueue._(
+      id: id,
+      songs: songsChanged ? List.unmodifiable(updatedSongs) : songs,
+      currentIndex: currentIndex,
+      repeatMode: repeatMode,
+      source: source,
+      shuffleEnabled: shuffleEnabled,
+      preShuffleOrder: updatedPreShuffle,
+      preShuffleCurrentIndex: preShuffleCurrentIndex,
+      position: position,
+    );
+  }
+
+  static (List<Song>, bool) _mapSongLyricOffset(
+    List<Song> list,
+    SongId songId,
+    int lyricOffsetMs,
+  ) {
+    var changed = false;
+    final out = <Song>[];
+    for (final song in list) {
+      if (song.id == songId && song.lyricOffsetMs != lyricOffsetMs) {
+        changed = true;
+        out.add(song.copyWith(lyricOffsetMs: lyricOffsetMs));
+      } else {
+        out.add(song);
+      }
+    }
+    return (out, changed);
+  }
+
   Result<PlaybackQueue, Failure> withPosition(Duration newPosition) {
     if (newPosition.isNegative) {
       return Err(ValidationFailure(
@@ -144,7 +192,9 @@ final class PlaybackQueue {
     int oldIndex,
     int newIndex,
   ) {
-    if (trackedIndex == oldIndex) return newIndex;
+    if (trackedIndex == oldIndex) {
+      return newIndex;
+    }
     if (oldIndex < trackedIndex && trackedIndex <= newIndex) {
       return trackedIndex - 1;
     }
@@ -212,7 +262,9 @@ final class PlaybackQueue {
     required List<Song> shuffled,
     required int newCurrentIndex,
   }) {
-    if (shuffleEnabled) return Ok(this);
+    if (shuffleEnabled) {
+      return Ok(this);
+    }
     if (shuffled.length != songs.length) {
       return Err(ValidationFailure(
         'Shuffled list must contain the same ${songs.length} songs, '
@@ -241,7 +293,9 @@ final class PlaybackQueue {
   }
 
   PlaybackQueue withShuffleDisabled() {
-    if (!shuffleEnabled || preShuffleOrder == null) return this;
+    if (!shuffleEnabled || preShuffleOrder == null) {
+      return this;
+    }
     return PlaybackQueue._(
       id: id,
       songs: preShuffleOrder!,

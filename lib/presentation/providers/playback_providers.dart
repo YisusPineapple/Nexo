@@ -171,6 +171,17 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     ref.invalidate(forYouControllerProvider);
   }
 
+  void updateSongLyricOffset(SongId songId, int lyricOffsetMs) {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return;
+    }
+    final updated = currentQueue.withSongLyricOffset(songId, lyricOffsetMs);
+    if (!identical(updated, currentQueue)) {
+      state = AsyncData(updated);
+    }
+  }
+
   Future<void> _persistCurrentPosition(PlaybackQueue currentQueue) async {
     final pos = ref.read(positionStreamProvider).valueOrNull ?? Duration.zero;
     final repo = ref.read(playbackRepositoryProvider);

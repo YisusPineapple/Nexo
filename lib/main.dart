@@ -26,13 +26,18 @@ import 'presentation/screens/home_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/theme/app_theme.dart';
 
+void applyImageCacheLimit(PerformanceProfile profile) {
+  if (profile == PerformanceProfile.eco) {
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 15 * 1024 * 1024;
+  } else {
+    PaintingBinding.instance.imageCache.maximumSizeBytes =
+        Platform.isAndroid ? 25 * 1024 * 1024 : 40 * 1024 * 1024;
+  }
+}
+
 Future<void> main() async {
   try {
     WidgetsFlutterBinding.ensureInitialized();
-
-    if (Platform.isAndroid) {
-      await Permission.notification.request();
-    }
 
     final supportDir = await getApplicationSupportDirectory();
 
@@ -75,12 +80,7 @@ Future<void> main() async {
       supportDir: supportDir.path,
     ));
 
-    if (initialPrefs.performanceProfile == PerformanceProfile.eco) {
-      PaintingBinding.instance.imageCache.maximumSizeBytes = 15 * 1024 * 1024;
-    } else {
-      PaintingBinding.instance.imageCache.maximumSizeBytes =
-          Platform.isAndroid ? 25 * 1024 * 1024 : 40 * 1024 * 1024;
-    }
+    applyImageCacheLimit(initialPrefs.performanceProfile);
 
     PerformanceMonitor.start();
 
@@ -278,12 +278,35 @@ Future<void> _purgeCoverArtCache(String directoryPath) async {
   }
 }
 
-class NexoApp extends ConsumerWidget {
+class NexoApp extends ConsumerStatefulWidget {
   const NexoApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NexoApp> createState() => _NexoAppState();
+}
+
+class _NexoAppState extends ConsumerState<NexoApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Defer Android notification permission prompt until after runApp() so
+    // the first frame renders immediately; OnboardingScreen prompts new users.
+    if (Platform.isAndroid &&
+        ref.read(appPreferencesProvider).isOnboardingCompleted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(Permission.notification.request());
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final prefs = ref.watch(appPreferencesProvider);
+
+    ref.listen(
+      appPreferencesProvider.select((p) => p.performanceProfile),
+      (_, next) => applyImageCacheLimit(next),
+    );
 
     final themeMode = switch (prefs.themeMode) {
       AppThemeMode.light => ThemeMode.light,
