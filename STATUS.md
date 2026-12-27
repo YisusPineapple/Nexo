@@ -9,9 +9,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `657a44f` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `25f9a02` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 657a44f..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 25f9a02..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,19 +21,17 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `657a44f`, `2026-12-26`).
-- **`flutter test`:** 449 passed, 1 skipped (run on `657a44f`). The skipped
+- **`flutter analyze`:** 0 issues (run on `25f9a02`, `2026-12-27`).
+- **`flutter test`:** 450 passed, 1 skipped (run on `25f9a02`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
-  `dart_test.yaml`). CI Run #173 (`2026-12-27`) passed Quality gate plus
-  Android APK (`31.5 MB`), Linux x64 (`13.8 MB`), and Windows x64 (`23 MB`).
-  Neither local command compiles `linux/runner`; that code is covered by the
-  CI build and the measurements in ADR-004.
+  `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
+  covered by the CI build and the measurements in ADR-004.
 
 ## 2. Minimum reading
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`/`657a44f`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`/`657a44f`/`25f9a02`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -41,16 +39,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 3. Now
 
-Active queue, in order (Phase 1A/1B remaining device checks tracked in section 5):
+Active queue, in order (pending verification items tracked in section 5):
 
-1. **Phase 1C — Desktop Perf, Remaining Stability & Hygiene:** tackle the
-   highest-impact E5800/GT 610 fluidity items first (disable/avoid
-   `ImageFiltered` lyrics blur by default on desktop, inspect/debounce
-   `watchAllArtists`/`watchAllGenres`/`watchAllFolders`, evaluate replacing
-   `IndexedStack` in `HomeShell`, simplify `SoftCard` Tickers, make
-   `CrashLogger` async + keep tail, fix `QueueTabStrip` per-build post-frame
-   scroll, add Android `FilePicker` pre-dialog feedback on huge backups), then
-   remaining cleanups listed in section 5.
+1. **Phase 1C — Remaining Stability & Hygiene:** add `_coalesceStream` regression test in `song_repository_impl_test.dart`, add Android `FilePicker` pre-dialog feedback on huge backups, surface `scan_errors` count in UI, finish audit cleanups (`alphabetical_scroll_view.dart`, `song_context_menu.dart`, `audio_player_repository_impl.dart`, `user_metrics_repository_impl.dart`, `playback_repository_impl.dart`, `SearchScreen` counts + context menu, `UseCase` routing for remaining presentation files, uppercase `.LRC`, `FolderManagementScreen` rescan prompt, `OnboardingScreen` duplicate permission prompt, `SettingsController`/`UserMetricsController` error propagation), fix Windows `"Nexo"` title/metadata, add `watchSongsByFolder` prefix test, and investigate Linux `APPLICATION_ID`/Wayland/`.desktop`/NVIDIA 390.157 exit `SIGSEGV`.
 
 ## 4. Gates and blockers
 
@@ -77,6 +68,12 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **Phase 1C desktop perf batch (`25f9a02`) E5800/GT 610 verification & coalesce test.**
+  Code & `450 passed` on `25f9a02`; real E5800 + GT 610 fluidity check
+  (Now Playing lyrics without GPU blur, `SoftCard` grid scroll, on-demand
+  `HomeShell` tab switching, scan responsiveness) and a dedicated
+  `_coalesceStream` regression test in `song_repository_impl_test.dart`
+  (`AGENTS.md` §6) remain pending.
 - **Phase 1B (`657a44f`, CI Run #173 green) device verification & UI screencast.**
   Verify on Android/PC: Crossfade pause/resume/speed scaling & gapless
   consecutive album tracks, multi-queue tab strip (`QueueSummary`), lyric
@@ -107,19 +104,12 @@ product roadmap:
   cross-platform matrix.
 - **TECNO KJ5 `scan_profile` & E5800 GT 610 raster profile.** Measure real scan
   bottleneck before native rewrites, and profile desktop raster vs Dart build
-  time (`flutter run --release --trace-skia` / DevTools) after Phase 1C perf
-  fixes before considering any toolkit migration.
+  time (`flutter run --release --trace-skia` / DevTools) on `25f9a02+` before
+  considering any toolkit migration.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
-### Phase 1C — Desktop Perf, Remaining Stability & Hygiene
-- **Desktop/GT 610 fluidity batch (from `2026-12-27` review):** disable or opt-in
-  `ImageFiltered` lyrics blur on desktop (`now_playing_screen.dart`), inspect
-  and debounce `watchAllArtists`/`watchAllGenres`/`watchAllFolders`
-  (`song_repository_impl.dart`), replace `IndexedStack` with on-demand tabs in
-  `home_shell.dart`, remove per-item `AnimationController`/`AnimatedContainer`
-  from `soft_card.dart`, move `CrashLogger` writes off the UI thread and keep
-  log tail on rotation, fix `QueueTabStrip` per-build post-frame scroll
-  scheduling, and optionally set `imageCache.maximumSize`.
+### Phase 1C — Remaining Stability & Hygiene
+- **Add `_coalesceStream` regression test in `test/data/repositories/song_repository_impl_test.dart`** (`AGENTS.md` §6) and optionally set `imageCache.maximumSize`.
 - **Android `FilePicker` feedback before `"Restore Backup?"` dialog** for
   multi-GB `.zip` archives.
 - **Surface failed-scan count in UI (SnackBar/summary).** (`d4460e6` logs via
@@ -151,7 +141,7 @@ product roadmap:
   `CONVENTIONS.md` if allowing targeted diffs, verify `repomix` ignores,
   address `setup-java@v4` / Node 20 deprecation warnings seen in CI Run #173,
   and silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `657a44f`).
+  printed on `25f9a02`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Customizable notifications & desktop media controls:** Android configurable
@@ -215,6 +205,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 1C desktop/GT 610 fluidity & async `CrashLogger` batch | `25f9a02` (`2026-12-27`) | Disabled `ImageFiltered` lyrics blur on Linux/Windows (`now_playing_screen.dart`), removed per-card `AnimationController`/`AnimatedContainer` from `SoftCard`, replaced `IndexedStack` with on-demand active tabs in `HomeShell` (preserving `SearchScreen` query text on remount), eliminated `QueueTabStrip` per-build post-frame scheduling, converted `CrashLogger` to serialized async writes preserving log tail on rotation (`crash_logger_test.dart`), and added 350 ms `_coalesceStream` debouncing to `watchAllArtists`/`watchAllGenres`/`watchAllFolders`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 450 passed, 1 skipped. E5800/GT 610 check and `_coalesceStream` unit test remain pending in section 5. |
 | Phase 1B code, tests & CI #173: crossfade, `QueueSummary`, `playback_history` indexes (schema 22), lyrics, scanner, playlists & search virtualization | `657a44f` (`2026-12-26`, CI `2026-12-27`) | Reset stale `_crossfadeProgress`, fixed resume remaining duration & speed scaling, guarded unpopulated `silenceTrim` (gapless consecutive album tracks, conservative fallback); replaced eager `getAllQueues()` hydration with `QueueSummary` + `GetQueueSummariesUseCase`; added `idx_playback_history_song_id` and `idx_playback_history_timestamp` (schema 22, `migration_v21_to_v22_test.dart`); offloaded `readEmbeddedLyrics` via `Isolate.run`, fixed `LyricsParser` (`[offset:...]`, compressed enhanced chorus lines, segment speaker regex), and fixed `LyricOffsetNotifier` stale queue read + Riverpod assertion; eliminated per-file `resolveSymbolicLinksSync` in `audio_file_scanner.dart`; deferred Android notification prompt post-`runApp()` & wired live `imageCache` cap; added `PlaylistsScreen` delete dialog, Undo (`RestoreSongToPlaylistUseCase`), `TextEditingController` disposal, and `AddToPlaylistDialog` error propagation; fixed `MarqueeText` generation token race; virtualized `SearchScreen` via `SliverFixedExtentList.builder`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 449 passed, 1 skipped; CI Run #173 green across Android/Linux/Windows. Device checks pending in section 5. |
 | Phase 1A code & tests: Backup/Restore offload, progress/`STORE`, and `0–300 s` cap (schema 21) | `5c27eae` (`2026-12-26`) | Moved `_validateExtractedDatabase` and `_clearMissingCoverPathsOnStagedDb` into restore worker isolate; added `BackupProgress` (`SendPort` + `ValueNotifier` UI progress dialogs); verified `archive 3.6.1` `zip_encoder.dart` and switched `covers/*` to `STORE` (`GZIP` kept on `nexo.sqlite`); migrated `Long-Track Cap` to `0–300 s` in `15 s` steps (default `60 s`) under Drift schema 21. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 431 passed, 1 skipped. Linux & Android TECNO KJ5 verified (`~1.49 GB` in `~65 s`, `max_rss_mb = 247.5 MB`); 30s screencast & cap play-log check remain pending in section 5. |
 | Configurable *For You* play-threshold sliders (schema 20) & pluralization polish | `5ccede2`, `f904824` (`2026-12-24`) | Replaced dropdown with configurable percentage slider (`1%–100%` in 5% steps, default `25%`, `100%` = completion) and long-track minute-cap slider (`0–15 min`, default `4 min`, `0` = no cap) backed by Drift schema 20 (`migration_v19_to_v20_test.dart` + v14–v19 migration/backup updates), pure `PlayLogTracker` (`play_log_tracker_test.dart`, ignores seek jumps, counts `<30s` on completion), and singular/plural labels (`song`/`album`/`collab`) in `ArtistsScreen`, `AlbumsScreen`, and `QueueScreen`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 428 passed, 1 skipped. Device UI verification pending in section 5. |
