@@ -24,8 +24,16 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  final _searchController = TextEditingController();
+  late final TextEditingController _searchController;
   Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(
+      text: ref.read(globalSearchQueryProvider),
+    );
+  }
 
   @override
   void dispose() {

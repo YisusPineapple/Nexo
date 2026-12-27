@@ -50,6 +50,23 @@ void main() {
       expect(content, contains('after_rotation'));
     });
 
+    test('rotation preserves the recent multi-line tail instead of wiping all',
+        () async {
+      CrashLogger.maxLogSizeBytes = 240;
+
+      for (var i = 0; i < 6; i++) {
+        CrashLogger.logEvent('old', 'entry_$i');
+      }
+      CrashLogger.logEvent('recent', 'keep_this_recent_line');
+      CrashLogger.logEvent('recent', 'trigger_rotation');
+
+      final content = await CrashLogger.readLog();
+      expect(content, startsWith('--- LOG ROTATED ---\n'));
+      expect(content, isNot(contains('entry_0')));
+      expect(content, contains('keep_this_recent_line'));
+      expect(content, contains('trigger_rotation'));
+    });
+
     test('clearLog removes the log file', () async {
       CrashLogger.logEvent('test', 'temporary');
       await CrashLogger.clearLog();

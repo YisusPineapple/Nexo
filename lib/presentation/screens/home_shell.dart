@@ -145,10 +145,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
         final body = Padding(
           padding: EdgeInsets.only(bottom: hasQueue ? 80.0 : 0.0),
-          child: IndexedStack(
-            index: selectedIndex,
-            children: _screens,
-          ),
+          child: _screens[selectedIndex],
         );
 
         void onSelect(int i) {

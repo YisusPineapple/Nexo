@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../domain/entities/queue_source.dart';
+import '../../domain/value_objects/queue_id.dart';
 import '../providers/playback_providers.dart';
 import '../providers/queue_manager_provider.dart';
 
@@ -18,18 +21,34 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
   final GlobalKey _activeItemKey = GlobalKey();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActive());
+  }
+
+  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
   }
 
+  void _scheduleScrollToActive() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActive());
+  }
+
   void _scrollToActive() {
-    if (_activeItemKey.currentContext != null) {
-      Scrollable.ensureVisible(
-        _activeItemKey.currentContext!,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOutCubic,
-        alignment: 0.5,
+    if (!mounted || !_scrollController.hasClients) {
+      return;
+    }
+    final activeContext = _activeItemKey.currentContext;
+    if (activeContext != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          activeContext,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOutCubic,
+          alignment: 0.5,
+        ),
       );
     }
   }
@@ -59,13 +78,27 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
   @override
   Widget build(BuildContext context) {
     final queuesAsync = ref.watch(queueManagerControllerProvider);
-    final activeQueue = ref.watch(playbackControllerProvider).valueOrNull;
+    final activeQueueId = ref.watch(
+      playbackControllerProvider.select((q) => q.valueOrNull?.id),
+    );
 
-    ref.listen(playbackControllerProvider, (prev, next) {
-      if (prev?.valueOrNull?.id != next.valueOrNull?.id) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActive());
-      }
-    });
+    ref.listen<QueueId?>(
+      playbackControllerProvider.select((q) => q.valueOrNull?.id),
+      (prev, next) {
+        if (prev != next) {
+          _scheduleScrollToActive();
+        }
+      },
+    );
+
+    ref.listen<int?>(
+      queueManagerControllerProvider.select((q) => q.valueOrNull?.length),
+      (prev, next) {
+        if (next != null && next > 1 && prev != next) {
+          _scheduleScrollToActive();
+        }
+      },
+    );
 
     return queuesAsync.when(
       data: (queues) {
@@ -73,7 +106,6 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
           return const SizedBox.shrink();
         }
 
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActive());
         final theme = Theme.of(context);
 
         return SizedBox(
@@ -86,7 +118,7 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final queue = queues[index];
-              final isActive = activeQueue?.id == queue.id;
+              final isActive = activeQueueId == queue.id;
 
               return Material(
                 key: isActive ? _activeItemKey : null,
@@ -94,9 +126,11 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
                 child: InkWell(
                   onTap: () {
                     if (!isActive) {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .switchQueue(queue.id);
+                      unawaited(
+                        ref
+                            .read(playbackControllerProvider.notifier)
+                            .switchQueue(queue.id),
+                      );
                     }
                   },
                   borderRadius: BorderRadius.circular(12),
@@ -166,9 +200,11 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
                               : theme.colorScheme.onSurfaceVariant
                                   .withValues(alpha: 0.7),
                           onPressed: () {
-                            ref
-                                .read(playbackControllerProvider.notifier)
-                                .closeQueue(queue.id);
+                            unawaited(
+                              ref
+                                  .read(playbackControllerProvider.notifier)
+                                  .closeQueue(queue.id),
+                            );
                           },
                         ),
                       ],

@@ -691,6 +691,61 @@ bool _matchesMultiArtist(
   };
 }
 
+/// Emits the initial DB snapshot immediately (`0 ms` UI latency) and coalesces
+/// rapid subsequent bursts (such as 50-row batch flushes during library scans)
+/// so expensive full-table isolate aggregations only re-run once per [window].
+Stream<T> _coalesceStream<T>(
+  Stream<T> source, {
+  Duration window = const Duration(milliseconds: 350),
+}) {
+  late final StreamController<T> controller;
+  StreamSubscription<T>? subscription;
+  Timer? timer;
+  var hasEmittedInitial = false;
+  var hasPending = false;
+  late T pendingValue;
+
+  void flush() {
+    timer?.cancel();
+    timer = null;
+    if (hasPending && !controller.isClosed) {
+      hasPending = false;
+      controller.add(pendingValue);
+    }
+  }
+
+  controller = StreamController<T>(
+    onListen: () {
+      subscription = source.listen(
+        (value) {
+          if (!hasEmittedInitial) {
+            hasEmittedInitial = true;
+            controller.add(value);
+            return;
+          }
+          pendingValue = value;
+          hasPending = true;
+          timer?.cancel();
+          timer = Timer(window, flush);
+        },
+        onError: controller.addError,
+        onDone: () {
+          flush();
+          unawaited(controller.close());
+        },
+      );
+    },
+    onCancel: () {
+      timer?.cancel();
+      timer = null;
+      hasPending = false;
+      return subscription?.cancel();
+    },
+  );
+
+  return controller.stream;
+}
+
 Future<void> _defaultScanWorkerSpawner(
   List<ScanWorkerFileInput> files,
   String coverArtCacheDirectory,
@@ -1671,73 +1726,69 @@ class SongRepositoryImpl implements SongRepository {
     ArtistSortOption sortOption = ArtistSortOption.name,
     bool isAscending = true,
   }) {
-    return _db
-        .customSelect(
-          'SELECT track_artist_id, album_id, cover_art_path FROM songs '
-          'WHERE is_missing = 0',
-          readsFrom: {_db.songs},
-        )
-        .watch()
-        .asyncMap((rows) async {
-          try {
-            final data = rows
-                .map((r) => (
-                      r.read<String>('track_artist_id'),
-                      r.read<String?>('album_id'),
-                      r.read<String?>('cover_art_path'),
-                    ))
-                .toList();
+    return _coalesceStream(
+      _db.customSelect(
+        'SELECT track_artist_id, album_id, cover_art_path FROM songs '
+        'WHERE is_missing = 0',
+        readsFrom: {_db.songs},
+      ).watch(),
+    ).asyncMap((rows) async {
+      try {
+        final data = rows
+            .map((r) => (
+                  r.read<String>('track_artist_id'),
+                  r.read<String?>('album_id'),
+                  r.read<String?>('cover_art_path'),
+                ))
+            .toList();
 
-            final artists = await Isolate.run(() => _computeArtists((
-                  data: data,
-                  sortOption: sortOption,
-                  isAscending: isAscending,
-                )));
+        final artists = await Isolate.run(() => _computeArtists((
+              data: data,
+              sortOption: sortOption,
+              isAscending: isAscending,
+            )));
 
-            return Ok(artists);
-          } catch (e) {
-            return Err(UnexpectedFailure('Failed to watch artists.', cause: e));
-          }
-        });
+        return Ok(artists);
+      } catch (e) {
+        return Err(UnexpectedFailure('Failed to watch artists.', cause: e));
+      }
+    });
   }
 
   @override
   Stream<Result<List<Genre>, Failure>> watchAllGenres() {
-    return _db
-        .customSelect(
-          'SELECT genre_names FROM songs WHERE is_missing = 0',
-          readsFrom: {_db.songs},
-        )
-        .watch()
-        .asyncMap((rows) async {
-          try {
-            final data =
-                rows.map((r) => r.read<String>('genre_names')).toList();
-            final genres = await Isolate.run(() => _computeGenres(data));
-            return Ok(genres);
-          } catch (e) {
-            return Err(UnexpectedFailure('Failed to watch genres.', cause: e));
-          }
-        });
+    return _coalesceStream(
+      _db.customSelect(
+        'SELECT genre_names FROM songs WHERE is_missing = 0',
+        readsFrom: {_db.songs},
+      ).watch(),
+    ).asyncMap((rows) async {
+      try {
+        final data = rows.map((r) => r.read<String>('genre_names')).toList();
+        final genres = await Isolate.run(() => _computeGenres(data));
+        return Ok(genres);
+      } catch (e) {
+        return Err(UnexpectedFailure('Failed to watch genres.', cause: e));
+      }
+    });
   }
 
   @override
   Stream<Result<List<FolderSummary>, Failure>> watchAllFolders() {
-    return _db
-        .customSelect(
-          'SELECT file_path FROM songs WHERE is_missing = 0',
-          readsFrom: {_db.songs},
-        )
-        .watch()
-        .asyncMap((rows) async {
-          try {
-            final data = rows.map((r) => r.read<String>('file_path')).toList();
-            final folders = await Isolate.run(() => _computeFolders(data));
-            return Ok(folders);
-          } catch (e) {
-            return Err(UnexpectedFailure('Failed to watch folders.', cause: e));
-          }
-        });
+    return _coalesceStream(
+      _db.customSelect(
+        'SELECT file_path FROM songs WHERE is_missing = 0',
+        readsFrom: {_db.songs},
+      ).watch(),
+    ).asyncMap((rows) async {
+      try {
+        final data = rows.map((r) => r.read<String>('file_path')).toList();
+        final folders = await Isolate.run(() => _computeFolders(data));
+        return Ok(folders);
+      } catch (e) {
+        return Err(UnexpectedFailure('Failed to watch folders.', cause: e));
+      }
+    });
   }
 
   @override
