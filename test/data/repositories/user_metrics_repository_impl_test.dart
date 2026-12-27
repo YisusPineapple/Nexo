@@ -148,6 +148,40 @@ void main() {
       expect(result.valueOrNull!.map((s) => s.id.value).toList(), [1]);
     });
 
+    test(
+        'getDailyMix filters is_missing = 0 inside likedQuery so missing '
+        'likes do not consume the likedLimit quota', () async {
+      await seedSong(1, isMissing: true);
+      await seedSong(2, isMissing: false);
+      await seedSong(3, isMissing: false);
+
+      // Insert the missing liked song first so an unfiltered LIMIT 1 would
+      // pick id=1 and drop id=2 completely.
+      await repo.setInteraction(
+        itemId: '1',
+        itemType: ItemType.song,
+        interaction: InteractionType.like,
+      );
+      await repo.setInteraction(
+        itemId: '2',
+        itemType: ItemType.song,
+        interaction: InteractionType.like,
+      );
+      // Seed one play for song 3 so the random fallback branch never runs.
+      await seedPlay(3, 100);
+
+      final result = await repo.getDailyMix(
+        likedLimit: 1,
+        topLimit: 1,
+        maxTotal: 5,
+      );
+      expect(result.isOk, isTrue);
+      expect(
+        result.valueOrNull!.map((s) => s.id.value).toSet(),
+        const {2, 3},
+      );
+    });
+
     test('logSongPlay inserts a timestamped history row', () async {
       await seedSong(1);
       final res = await repo.logSongPlay(const SongId(1));

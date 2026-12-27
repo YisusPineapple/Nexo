@@ -92,6 +92,20 @@ void main() {
     expect(result.valueOrNull!.single.fullText, 'From LRC');
   });
 
+  test('accepts uppercase .LRC sidecar extension on case-sensitive filesystems',
+      () async {
+    await File(p.join(tempDir.path, 'track.LRC'))
+        .writeAsString('[00:04.00]From UPPER LRC');
+
+    final repo = LyricsRepositoryImpl(
+      FakeSongRepository(initialSongs: [song]),
+    );
+
+    final result = await repo.getLyrics(song.id);
+    expect(result.isOk, isTrue);
+    expect(result.valueOrNull!.single.fullText, 'From UPPER LRC');
+  });
+
   test('falls back to embedded lyrics when no sidecar file exists', () async {
     final repo = LyricsRepositoryImpl(
       FakeSongRepository(initialSongs: [song]),

@@ -39,6 +39,22 @@ Song _song(
   ).valueOrNull!;
 }
 
+final class _FailingPlayHandler extends NexoAudioHandler {
+  _FailingPlayHandler({
+    required super.playerA,
+    required super.playerB,
+    required this.errorToThrow,
+  }) : super.forTest();
+
+  final Object errorToThrow;
+
+  @override
+  Future<void> play() async {
+    await Future<void>.delayed(Duration.zero);
+    throw errorToThrow;
+  }
+}
+
 final class _FakeAudioPlayerPort implements NexoAudioPlayerPort {
   ja.ProcessingState _processingState = ja.ProcessingState.idle;
   bool _playing = false;
@@ -1049,6 +1065,54 @@ void main() {
         handler.getActualCrossfadeDurationForTest(),
         const Duration(seconds: 8),
       );
+    });
+  });
+
+  group('AudioPlayerRepositoryImpl.resume error propagation', () {
+    test('returns Err(PlaybackFailure) when handler.play throws asynchronously',
+        () async {
+      final failingHandler = _FailingPlayHandler(
+        playerA: _FakeAudioPlayerPort(),
+        playerB: _FakeAudioPlayerPort(),
+        errorToThrow: StateError('audio focus failure'),
+      );
+      addTearDown(failingHandler.dispose);
+      final repo = AudioPlayerRepositoryImpl(failingHandler);
+
+      final result = await repo.resume();
+
+      expect(result.isErr, isTrue);
+      final failure = result.when(ok: (_) => null, err: (e) => e);
+      expect(failure, isA<PlaybackFailure>());
+      expect(
+        (failure as PlaybackFailure).reason,
+        PlaybackFailureReason.engineError,
+      );
+    });
+
+    test('preserves PlaybackFailure thrown asynchronously by handler.play',
+        () async {
+      final failingHandler = _FailingPlayHandler(
+        playerA: _FakeAudioPlayerPort(),
+        playerB: _FakeAudioPlayerPort(),
+        errorToThrow: const PlaybackFailure(
+          'decode failed',
+          reason: PlaybackFailureReason.decodeError,
+        ),
+      );
+      addTearDown(failingHandler.dispose);
+      final repo = AudioPlayerRepositoryImpl(failingHandler);
+
+      final result = await repo.resume();
+
+      expect(result.isErr, isTrue);
+      final failure = result.when(ok: (_) => null, err: (e) => e);
+      expect(failure, isA<PlaybackFailure>());
+      expect(
+        (failure as PlaybackFailure).reason,
+        PlaybackFailureReason.decodeError,
+      );
+      expect(failure.message, 'decode failed');
     });
   });
 }

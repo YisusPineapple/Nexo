@@ -211,6 +211,20 @@ void main() {
       expect(result.valueOrNull?.first.filePath, '/music/jazz/a.mp3');
     });
 
+    test(
+        'watchSongsByFolder respects folder prefix boundary '
+        '(/music/Pop excludes /music/Pop Rock/)', () async {
+      await seedSong(artist: 'art', path: '/music/Pop/a.mp3');
+      await seedSong(artist: 'art', path: '/music/Pop Rock/b.mp3');
+
+      final result = await repo.watchSongsByFolder('/music/Pop').first;
+
+      expect(result.isOk, isTrue);
+      expect(result.valueOrNull?.map((s) => s.filePath).toList(), [
+        '/music/Pop/a.mp3',
+      ]);
+    });
+
     test('getAllSongs returns every seeded song', () async {
       await seedSong(artist: 'artist-1', path: '/music/a.mp3');
       await seedSong(artist: 'artist-2', path: '/music/b.mp3');
@@ -232,6 +246,72 @@ void main() {
         isAscending: false,
       );
       expect(result.valueOrNull?.first.duration, const Duration(minutes: 5));
+    });
+  });
+
+  group('aggregate stream coalescing', () {
+    test(
+        'watchAllArtists, watchAllGenres, and watchAllFolders emit initial '
+        'snapshot immediately and coalesce rapid insert bursts', () async {
+      await seedSong(
+        artist: 'Seed Artist',
+        albumId: 'Seed Album',
+        title: 'Seed Track',
+        path: '/music/init/seed.mp3',
+      );
+
+      final artistEmissions = <int>[];
+      final genreEmissions = <int>[];
+      final folderEmissions = <int>[];
+
+      final artistSub = repo.watchAllArtists().listen(
+            (r) =>
+                r.when(ok: (v) => artistEmissions.add(v.length), err: (_) {}),
+          );
+      final genreSub = repo.watchAllGenres().listen(
+            (r) => r.when(ok: (v) => genreEmissions.add(v.length), err: (_) {}),
+          );
+      final folderSub = repo.watchAllFolders().listen(
+            (r) =>
+                r.when(ok: (v) => folderEmissions.add(v.length), err: (_) {}),
+          );
+
+      try {
+        await _waitFor(
+          () =>
+              artistEmissions.isNotEmpty &&
+              genreEmissions.isNotEmpty &&
+              folderEmissions.isNotEmpty,
+          reason: 'initial aggregate emissions',
+        );
+
+        for (var i = 0; i < 5; i++) {
+          await seedSong(
+            artist: 'Burst Artist $i',
+            albumId: 'Burst Album $i',
+            title: 'Burst Track $i',
+            path: '/music/burst_$i/track.mp3',
+          );
+        }
+
+        await _waitFor(
+          () =>
+              artistEmissions.length >= 2 &&
+              artistEmissions.last == 6 &&
+              folderEmissions.length >= 2 &&
+              folderEmissions.last == 6,
+          reason: 'coalesced aggregate re-emission',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+
+        expect(artistEmissions.length, 2);
+        expect(folderEmissions.length, 2);
+        expect(genreEmissions.length, lessThanOrEqualTo(2));
+      } finally {
+        await artistSub.cancel();
+        await genreSub.cancel();
+        await folderSub.cancel();
+      }
     });
   });
 
