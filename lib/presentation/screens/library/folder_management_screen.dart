@@ -67,7 +67,8 @@ class _FolderManagementScreenState
     if (error != null) {
       message = error;
     } else if (isExclusion) {
-      message = 'Folder excluded successfully.';
+      message =
+          'Folder excluded. Run a library scan to hide already-indexed tracks.';
     } else if (wasScanning) {
       message =
           'Folder added! Another scan is active; run an incremental scan once it finishes.';
@@ -146,9 +147,15 @@ class _FolderManagementScreenState
                           final error = await ref
                               .read(folderManagementControllerProvider)
                               .removeIndexedFolder(folder.path);
-                          if (context.mounted && error != null) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(error)),
+                              SnackBar(
+                                content: Text(
+                                  error ??
+                                      'Folder removed. Run a library scan to '
+                                          'hide its tracks.',
+                                ),
+                              ),
                             );
                           }
                         },
@@ -228,9 +235,15 @@ class _FolderManagementScreenState
                           final error = await ref
                               .read(folderManagementControllerProvider)
                               .removeExcludedFolder(folder.path);
-                          if (context.mounted && error != null) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(error)),
+                              SnackBar(
+                                content: Text(
+                                  error ??
+                                      'Exclusion removed. Run a library scan '
+                                          'to include its tracks.',
+                                ),
+                              ),
                             );
                           }
                         },

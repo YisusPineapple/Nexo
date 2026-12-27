@@ -13,7 +13,8 @@ import '../sources/metadata_datasource.dart';
 /// Loads synchronized or plain-text lyrics for a song.
 ///
 /// Resolution order:
-/// 1. Sidecar lyric files alongside the audio file: `.elrc`, `.srlc`, `.lrc`.
+/// 1. Sidecar lyric files alongside the audio file: `.elrc`, `.srlc`, `.lrc`
+///    (case-insensitive extension matching on case-sensitive filesystems).
 /// 2. Embedded lyric tags inside the audio file (USLT, Vorbis LYRICS, MP4 ©lyr,
 ///    APEv2 LYRICS), read on demand without bloating the SQLite database.
 class LyricsRepositoryImpl implements LyricsRepository {
@@ -25,7 +26,14 @@ class LyricsRepositoryImpl implements LyricsRepository {
   final SongRepository _songRepository;
   final MetadataDatasource _metadataDatasource;
 
-  static const _sidecarExtensions = <String>['.elrc', '.srlc', '.lrc'];
+  static const _sidecarExtensions = <String>[
+    '.elrc',
+    '.ELRC',
+    '.srlc',
+    '.SRLC',
+    '.lrc',
+    '.LRC',
+  ];
 
   @override
   Future<Result<List<LyricLine>, Failure>> getLyrics(SongId songId) async {

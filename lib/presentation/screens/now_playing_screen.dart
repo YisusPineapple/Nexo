@@ -801,10 +801,7 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
         lines.every((l) => l.lineTimestamp == Duration.zero);
 
     final isEco = prefs.performanceProfile == PerformanceProfile.eco;
-    final isDesktop = Platform.isLinux || Platform.isWindows;
-    // Offscreen Gaussian blur layers per inactive lyric line overload legacy
-    // desktop GPUs (e.g. GT 610); desktop keeps opacity fading without blur.
-    final blurEnabled = prefs.lyricsBlurEnabled && !isEco && !isDesktop;
+    final blurEnabled = prefs.lyricsBlurEnabled && !isEco;
 
     final textAlign = switch (prefs.lyricsAlignment) {
       LyricsAlignment.left => TextAlign.left,

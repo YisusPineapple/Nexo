@@ -47,6 +47,8 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
           itemCount: folders.length,
           itemBuilder: (context, index) {
             final folder = folders[index];
+            final countLabel =
+                folder.songCount == 1 ? '1 song' : '${folder.songCount} songs';
             return SoftCard(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               onTap: () {
@@ -98,7 +100,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text('${folder.songCount}', style: theme.textTheme.bodySmall),
+                  Text(countLabel, style: theme.textTheme.bodySmall),
                   const SizedBox(width: 8),
                   const Icon(PhosphorIconsRegular.caretRight, size: 16),
                 ],
@@ -147,6 +149,9 @@ class FolderDetailScreen extends ConsumerWidget {
       ),
       body: songsAsync.when(
         data: (songs) {
+          if (songs.isEmpty) {
+            return const Center(child: Text('No songs found.'));
+          }
           return ListView.builder(
             itemExtent: 72.0,
             itemCount: songs.length,

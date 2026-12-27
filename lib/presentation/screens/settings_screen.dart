@@ -725,7 +725,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     secondary: const Icon(PhosphorIconsRegular.sparkle),
                     title: const Text('3D Depth & Blur Effect'),
                     subtitle: const Text(
-                      'Blurs inactive lyric lines. Disabled automatically in Eco mode',
+                      'Blurs inactive lyric lines (heavy on older GPUs; '
+                      'disabled in Eco mode)',
                     ),
                     value: prefs.lyricsBlurEnabled,
                     onChanged: (val) => unawaited(

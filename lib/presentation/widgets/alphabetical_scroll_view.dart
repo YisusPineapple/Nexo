@@ -44,11 +44,13 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
   List<(String, int)> _sections = const [];
   final ValueNotifier<String?> _activeSection = ValueNotifier(null);
   int? _lastPointerBucket;
+  bool _isScrollable = true;
 
   @override
   void initState() {
     super.initState();
     _sections = widget.sectionIndex ?? _computeIndex();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollable());
   }
 
   @override
@@ -70,24 +72,44 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
     super.dispose();
   }
 
+  void _syncScrollable() {
+    if (!mounted || !widget.controller.hasClients) {
+      return;
+    }
+    final scrollable = widget.controller.position.maxScrollExtent > 0;
+    if (scrollable != _isScrollable) {
+      setState(() => _isScrollable = scrollable);
+    }
+  }
+
   String _cleanSectionKey(String raw) {
-    if (raw.isEmpty) return '#';
+    if (raw.isEmpty) {
+      return '#';
+    }
     final firstChar = raw.trim().characters.first.toUpperCase();
 
-    if (RegExp(r'[0-9]').hasMatch(firstChar)) return '#';
+    if (RegExp(r'[0-9]').hasMatch(firstChar)) {
+      return '#';
+    }
 
     const withDia = 'ÀÁÂÃÄÅÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÑ';
     const withoutDia = 'AAAAAAEEEEIIIIOOOOOUUUUN';
     final diaIndex = withDia.indexOf(firstChar);
-    if (diaIndex != -1) return withoutDia[diaIndex];
+    if (diaIndex != -1) {
+      return withoutDia[diaIndex];
+    }
 
-    if (RegExp(r'[A-ZА-Я]').hasMatch(firstChar)) return firstChar;
+    if (RegExp(r'[A-ZА-Я]').hasMatch(firstChar)) {
+      return firstChar;
+    }
 
     return '#';
   }
 
   List<(String, int)> _computeIndex() {
-    if (widget.itemCount == null || widget.labelBuilder == null) return [];
+    if (widget.itemCount == null || widget.labelBuilder == null) {
+      return [];
+    }
     final firstIndex = <String, int>{};
     for (var i = 0; i < widget.itemCount!; i++) {
       final raw = widget.labelBuilder!(i);
@@ -98,12 +120,16 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
   }
 
   void _handlePointer(Offset localPosition, double railHeight) {
-    if (_sections.isEmpty || railHeight <= 0) return;
+    if (_sections.isEmpty || railHeight <= 0 || !widget.controller.hasClients) {
+      return;
+    }
 
     final ratio = (localPosition.dy / railHeight).clamp(0.0, 0.999);
     final bucket = (ratio * _sections.length).floor();
 
-    if (bucket == _lastPointerBucket) return;
+    if (bucket == _lastPointerBucket) {
+      return;
+    }
     _lastPointerBucket = bucket;
 
     final section = _sections[bucket];
@@ -112,10 +138,7 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
 
     final targetIndex = section.$2;
     final rowIndex = targetIndex ~/ widget.crossAxisCount;
-
-    final maxExtent = widget.controller.hasClients
-        ? widget.controller.position.maxScrollExtent
-        : double.infinity;
+    final maxExtent = widget.controller.position.maxScrollExtent;
     final offset = (rowIndex * widget.itemExtent).clamp(0.0, maxExtent);
 
     widget.controller.jumpTo(offset);
@@ -129,15 +152,27 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final showRail = _sections.length > 1 && _isScrollable;
 
     return Stack(
       children: [
         Row(
           children: [
             Expanded(
-              child: RepaintBoundary(child: widget.child),
+              child: RepaintBoundary(
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (notification) {
+                    final scrollable = notification.metrics.maxScrollExtent > 0;
+                    if (scrollable != _isScrollable) {
+                      setState(() => _isScrollable = scrollable);
+                    }
+                    return false;
+                  },
+                  child: widget.child,
+                ),
+              ),
             ),
-            if (_sections.length > 1)
+            if (showRail)
               Padding(
                 padding: EdgeInsets.only(
                   top: widget.topPadding,

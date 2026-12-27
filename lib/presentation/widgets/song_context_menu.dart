@@ -303,16 +303,13 @@ class SongContextMenu extends ConsumerWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                     onPressed: () async {
-                      unawaited(
-                        ref
-                            .read(userMetricsControllerProvider)
-                            .toggleInteraction(
-                              song.id.value.toString(),
-                              ItemType.song,
-                              InteractionType.dislike,
-                            ),
-                      );
-                      await Future.delayed(const Duration(milliseconds: 300));
+                      await ref
+                          .read(userMetricsControllerProvider)
+                          .toggleInteraction(
+                            song.id.value.toString(),
+                            ItemType.song,
+                            InteractionType.dislike,
+                          );
                       if (context.mounted) {
                         Navigator.pop(context);
                       }
@@ -328,16 +325,13 @@ class SongContextMenu extends ConsumerWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                     onPressed: () async {
-                      unawaited(
-                        ref
-                            .read(userMetricsControllerProvider)
-                            .toggleInteraction(
-                              song.id.value.toString(),
-                              ItemType.song,
-                              InteractionType.like,
-                            ),
-                      );
-                      await Future.delayed(const Duration(milliseconds: 300));
+                      await ref
+                          .read(userMetricsControllerProvider)
+                          .toggleInteraction(
+                            song.id.value.toString(),
+                            ItemType.song,
+                            InteractionType.like,
+                          );
                       if (context.mounted) {
                         Navigator.pop(context);
                       }
@@ -488,7 +482,7 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
+          SelectableText(
             value,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface,

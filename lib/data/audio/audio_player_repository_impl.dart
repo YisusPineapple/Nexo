@@ -64,8 +64,10 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
   @override
   Future<Result<void, Failure>> resume() async {
     try {
-      unawaited(_handler.play());
+      await _handler.play();
       return const Ok(null);
+    } on PlaybackFailure catch (e) {
+      return Err(e);
     } catch (e) {
       return Err(PlaybackFailure(
         'Engine failed to resume playback.',

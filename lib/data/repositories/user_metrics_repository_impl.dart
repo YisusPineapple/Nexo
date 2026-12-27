@@ -135,14 +135,19 @@ class UserMetricsRepositoryImpl implements UserMetricsRepository {
     int maxTotal = 50,
   }) async {
     try {
-      // 1. Fetch Liked Songs. item_id is TEXT in the schema (it is shared
-      //    with album/artist/playlist identifiers) but holds the string
-      //    form of a SongId integer. Parse defensively.
+      // 1. Fetch non-missing Liked Songs so missing tracks do not under-fill
+      //    the liked quota. item_id is TEXT (shared across item types), so
+      //    restrict to integer strings before casting.
       final likedQuery = _db.customSelect(
         '''
-        SELECT item_id
-        FROM item_interactions
-        WHERE item_type = 'song' AND interaction = 1
+        SELECT ii.item_id
+        FROM item_interactions ii
+        JOIN songs s ON s.id = CAST(ii.item_id AS INTEGER)
+        WHERE ii.item_type = 'song'
+          AND ii.interaction = 1
+          AND ii.item_id GLOB '[0-9]*'
+          AND ii.item_id NOT GLOB '*[^0-9]*'
+          AND s.is_missing = 0
         LIMIT ?;
         ''',
         variables: [Variable(likedLimit)],
@@ -225,13 +230,20 @@ class UserMetricsRepositoryImpl implements UserMetricsRepository {
       return const Ok([]);
     }
 
-    final rows = await (_db.select(_db.songs)
-          ..where((t) => t.id.isIn(orderedIds) & t.isMissing.equals(false)))
-        .get();
-
-    final rowById = <int, SongRow>{
-      for (final row in rows) row.id: row,
-    };
+    final rowById = <int, SongRow>{};
+    const chunkSize = 500;
+    for (var i = 0; i < orderedIds.length; i += chunkSize) {
+      final chunk = orderedIds.sublist(
+        i,
+        min(i + chunkSize, orderedIds.length),
+      );
+      final rows = await (_db.select(_db.songs)
+            ..where((t) => t.id.isIn(chunk) & t.isMissing.equals(false)))
+          .get();
+      for (final row in rows) {
+        rowById[row.id] = row;
+      }
+    }
 
     final songs = <Song>[];
     for (final id in orderedIds) {
