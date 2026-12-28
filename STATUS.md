@@ -9,9 +9,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `677ce2b` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `9ad51ae` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 677ce2b..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 9ad51ae..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -21,8 +21,8 @@ How to update this file: `AGENTS.md` §12.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `677ce2b`, `2026-12-27`).
-- **`flutter test`:** 456 passed, 1 skipped (run on `677ce2b`). The skipped
+- **`flutter analyze`:** 0 issues (run on `9ad51ae`, `2026-12-28`).
+- **`flutter test`:** 459 passed, 1 skipped (run on `9ad51ae`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -31,7 +31,7 @@ How to update this file: `AGENTS.md` §12.
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`677ce2b`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`9ad51ae`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -41,15 +41,10 @@ How to update this file: `AGENTS.md` §12.
 
 Active queue, in order (pending verification items tracked in section 5):
 
-1. **Phase 1C — Remaining Stability & Hygiene:** add Android `FilePicker`
-   pre-dialog feedback on huge backups, surface `scan_errors` count in UI,
-   unify `_computeSectionKey`, finish remaining Clean Architecture `UseCase`
-   routing (`AGENTS.md` §2) and `SettingsController`/`UserMetricsController`
-   error propagation, wrap `deleteQueue` in a transaction + defensive `isIn`
-   chunking (`playback_repository_impl.dart`, `playlist_repository_impl.dart`),
-   fix `SearchScreen` artist/album counts + `SongContextMenu`, share
-   `_isScanning` guard in T9 recovery, optionally set `imageCache.maximumSize`,
-   and address remaining Linux/CI/Drift test warning hygiene in section 5.
+1. **Phase 1 physical verification pass (Android TECNO KJ5 + PC Linux/Windows):**
+   verify `657a44f`..`9ad51ae` behaviors before starting Phase 2 feature work.
+2. **Remaining non-blocking Phase 1C items (section 5)** or start **Phase 2 —
+   Core Player Features**.
 
 ## 4. Gates and blockers
 
@@ -76,15 +71,19 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
-- **Phase 1C (`25f9a02`, `e3fc3a9`, `677ce2b`) device verification.**
+- **Phase 1C (`25f9a02`, `e3fc3a9`, `677ce2b`, `9ad51ae`) device verification.**
   - E5800 + GT 610 (`glxinfo`: `direct rendering: Yes`, `GeForce GT 610/PCIe/SSE2`):
     `25f9a02` confirmed smooth lyrics without blur and `SearchScreen` query
     preservation on tab switch; whole-app UI sluggishness on a 5-song library
     persisted across `25f9a02` and `SoftCard` border-only fast path (`e3fc3a9`).
     DevTools Performance frame timings (`UI ms` vs `Raster ms`) remain pending
     to isolate GPU compositor ceiling.
-  - Windows build/runtime check for `"Nexo"` window title and version metadata
-    (`e3fc3a9`) pending.
+  - Verify `9ad51ae` on Android/PC: `SearchScreen` `SongContextMenu`, Android
+    `FilePicker` pre-dialog notice on restore, tonal `SoftCard`, blur toggle
+    with GPU note, `FoldersScreen` `song`/`songs` labels, `FolderManagementScreen`
+    rescan SnackBars, `SongContextMenu` `SelectableText` + instant Like/Dislike,
+    Windows `"Nexo"` window title/metadata (`e3fc3a9`), and CI Run using
+    `actions/setup-java@v5`.
 - **Phase 1B (`657a44f`, CI Run #173 green) device verification & UI screencast.**
   Verify on Android/PC: Crossfade pause/resume/speed scaling & gapless
   consecutive album tracks, multi-queue tab strip (`QueueSummary`), lyric
@@ -119,19 +118,12 @@ product roadmap:
   toolkit migration.
 - **T4.** No reliable source or Git evidence recovered. Evidence gap.
 
-### Phase 1C — Remaining Stability & Hygiene
-- **Android `FilePicker` feedback before `"Restore Backup?"` dialog** for
-  multi-GB `.zip` archives.
+### Phase 1C — Remaining Non-Blocking Hygiene
 - **Surface failed-scan count in UI (SnackBar/summary).** (`d4460e6` logs via
   `CrashLogger` only.)
-- **Remaining audit cleanups from `docs/AUDIT.md`:** unify `_computeSectionKey`
-  helper (`song_repository_impl.dart` + `alphabetical_scroll_view.dart`), add
-  defensive `isIn` chunking (`>32,766` IDs) in `playback_repository_impl.dart`
-  and `playlist_repository_impl.dart`, wrap `deleteQueue` in a transaction, fix
-  `SearchScreen` artist/album counts + `SongContextMenu`, route remaining
-  presentation files through `UseCase`s (`AGENTS.md` §2), share `_isScanning`
-  guard in T9 recovery, optionally set `imageCache.maximumSize`, and propagate
-  `Err` from `SettingsController`/`UserMetricsController`.
+- **Remaining audit cleanups from `docs/AUDIT.md`:** full-catalog artist/album
+  counts in `SearchScreen`, and routing the remaining ~12 presentation files
+  through `UseCase`s (`AGENTS.md` §2).
 - **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
   Check `path_provider_linux` storage-path impact before changing
   `APPLICATION_ID`, add `.desktop`, verify on Wayland.
@@ -140,9 +132,10 @@ product roadmap:
   (`subs-fallback`, `lavf: No cache data directory supplied`).
 - **Process / CLI hygiene & Drift test warnings:** amend `AGENTS.md` §5 &
   `CONVENTIONS.md` if allowing targeted diffs, verify `repomix` ignores,
-  address `setup-java@v4` / Node 20 deprecation warnings seen in CI Run #173,
-  and silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `677ce2b`).
+  upgrade remaining Node 20 GitHub Actions (`checkout`, `cache`,
+  `upload-artifact`, `download-artifact`) once verified on Node 24, and
+  silence/fix multiple `AppDatabase` warnings in repository tests (still
+  printed on `9ad51ae`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Customizable notifications & desktop media controls:** Android configurable
@@ -206,6 +199,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 1C final hygiene & whitespace `sectionKey` fix | `9ad51ae` (`2026-12-28`) | Extracted shared `computeSectionKey` (`lib/core/utils/section_key.dart`, fixing whitespace-only `StateError` caught by `section_key_test.dart`); wrapped `PlaybackRepositoryImpl.deleteQueue` in a transaction + added defensive `isIn` chunking in `playback_repository_impl.dart` and `playlist_repository_impl.dart`; overrode `songRepositoryProvider` with `main()`'s instance so T9 recovery shares `_isScanning` and wired live `setPerformanceProfile` + `imageCache.maximumSize`; propagated `String?` errors from `SettingsController` and `UserMetricsController` (surfaced via SnackBar in `SettingsScreen`); added `SongContextMenu` (`⋮`) on `SearchScreen` song rows; added Android `FilePicker` pre-dialog notice in `SettingsScreen`; upgraded `actions/setup-java@v4` to `@v5` in `.github/workflows/build.yml`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 459 passed, 1 skipped. Device/CI checks pending in section 5. |
 | Phase 1C regression tests (`25f9a02` + `e3fc3a9` coverage) | `677ce2b` (`2026-12-27`) | Added regression tests for `watchAllArtists`/`watchAllGenres`/`watchAllFolders` coalescing, `watchSongsByFolder` prefix boundary (`/music/Pop` vs `/music/Pop Rock/`), `AudioPlayerRepositoryImpl.resume()` async error/failure propagation, uppercase `.LRC` sidecar loading, and `UserMetricsRepositoryImpl.getDailyMix` `is_missing = 0` filtering inside `likedQuery`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 456 passed, 1 skipped. |
 | Phase 1C core cleanups, tonal `SoftCard`, blur toggle restoration & Windows `"Nexo"` metadata | `e3fc3a9` (`2026-12-27`) | Removed `BoxShadow` blur passes from `SoftCard` (tonal M3 border fast path); restored desktop lyrics blur toggle control in `now_playing_screen.dart` with GPU warning in `settings_screen.dart`; awaited `_handler.play()` in `AudioPlayerRepositoryImpl.resume()`; added uppercase `.ELRC`/`.SRLC`/`.LRC` sidecar support in `LyricsRepositoryImpl`; filtered `is_missing = 0` inside `UserMetricsRepositoryImpl.getDailyMix` `likedQuery` + chunked `isIn`; guarded `hasClients` and non-scrollable rail hiding in `AlphabeticalScrollView`; removed `300ms` delay and added `SelectableText` in `SongContextMenu`; added rescan guidance in `FolderManagementScreen`; added `song`/`songs` labels and empty state in `FoldersScreen`; updated `navigation_providers.dart` docstring; capitalized `"Nexo"` window title and version metadata in `windows/runner/main.cpp` and `Runner.rc`. `dart format` 0 changed; `flutter analyze` 0 issues; `flutter test` 450 passed, 1 skipped. Windows build/DevTools checks remain pending in section 5. |
 | Phase 1C desktop/GT 610 fluidity & async `CrashLogger` batch | `25f9a02` (`2026-12-27`) | Disabled `ImageFiltered` lyrics blur on Linux/Windows (`now_playing_screen.dart`), removed per-card `AnimationController`/`AnimatedContainer` from `SoftCard`, replaced `IndexedStack` with on-demand active tabs in `HomeShell` (preserving `SearchScreen` query text on remount), eliminated `QueueTabStrip` per-build post-frame scheduling, converted `CrashLogger` to serialized async writes preserving log tail on rotation (`crash_logger_test.dart`), and added 350 ms `_coalesceStream` debouncing to `watchAllArtists`/`watchAllGenres`/`watchAllFolders`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 450 passed, 1 skipped. E5800 `glxinfo` (`GeForce GT 610`), smooth unblurred lyrics, and `SearchScreen` tab-switch query preservation verified; DevTools raster check remains pending in section 5. |
