@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 
 import '../../core/error/failures.dart';
@@ -119,11 +121,19 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
       ...preShuffleRefs.map((r) => r.songId),
     }.toList();
 
-    final songRows = referencedIds.isEmpty
-        ? <SongRow>[]
-        : await (_db.select(_db.songs)..where((t) => t.id.isIn(referencedIds)))
-            .get();
-    final songById = {for (final songRow in songRows) songRow.id: songRow};
+    final songById = <int, SongRow>{};
+    const chunkSize = 500;
+    for (var i = 0; i < referencedIds.length; i += chunkSize) {
+      final chunk = referencedIds.sublist(
+        i,
+        math.min(i + chunkSize, referencedIds.length),
+      );
+      final songRows =
+          await (_db.select(_db.songs)..where((t) => t.id.isIn(chunk))).get();
+      for (final songRow in songRows) {
+        songById[songRow.id] = songRow;
+      }
+    }
 
     Result<List<Song>, Failure> resolve(List<QueueSongRow> refs) {
       final songs = <Song>[];
@@ -218,15 +228,21 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
   @override
   Future<Result<void, Failure>> deleteQueue(QueueId id) async {
     try {
-      final deletedCount = await (_db.delete(_db.playbackQueues)
-            ..where((t) => t.id.equals(id.value)))
-          .go();
-      if (deletedCount == 0) {
+      final deleted = await _db.transaction(() async {
+        final deletedCount = await (_db.delete(_db.playbackQueues)
+              ..where((t) => t.id.equals(id.value)))
+            .go();
+        if (deletedCount == 0) {
+          return false;
+        }
+        await (_db.delete(_db.queueSongs)
+              ..where((t) => t.queueId.equals(id.value)))
+            .go();
+        return true;
+      });
+      if (!deleted) {
         return Err(NotFoundFailure('No queue found with id "${id.value}".'));
       }
-      await (_db.delete(_db.queueSongs)
-            ..where((t) => t.queueId.equals(id.value)))
-          .go();
       return const Ok(null);
     } catch (e) {
       return Err(

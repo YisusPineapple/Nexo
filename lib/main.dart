@@ -27,11 +27,14 @@ import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/theme/app_theme.dart';
 
 void applyImageCacheLimit(PerformanceProfile profile) {
+  final cache = PaintingBinding.instance.imageCache;
   if (profile == PerformanceProfile.eco) {
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 15 * 1024 * 1024;
+    cache.maximumSizeBytes = 15 * 1024 * 1024;
+    cache.maximumSize = 150;
   } else {
-    PaintingBinding.instance.imageCache.maximumSizeBytes =
+    cache.maximumSizeBytes =
         Platform.isAndroid ? 25 * 1024 * 1024 : 40 * 1024 * 1024;
+    cache.maximumSize = Platform.isAndroid ? 250 : 400;
   }
 }
 
@@ -112,6 +115,7 @@ Future<void> main() async {
           appSupportDirectoryProvider.overrideWithValue(supportDir.path),
           coverArtCacheDirectoryProvider.overrideWithValue(coverArtDir),
           audioHandlerProvider.overrideWithValue(audioHandler),
+          songRepositoryProvider.overrideWithValue(songRepo),
           appPreferencesProvider
               .overrideWith(() => AppPreferencesNotifier(initialPrefs)),
         ],
@@ -305,7 +309,10 @@ class _NexoAppState extends ConsumerState<NexoApp> {
 
     ref.listen(
       appPreferencesProvider.select((p) => p.performanceProfile),
-      (_, next) => applyImageCacheLimit(next),
+      (_, next) {
+        applyImageCacheLimit(next);
+        ref.read(songRepositoryProvider).setPerformanceProfile(next);
+      },
     );
 
     final themeMode = switch (prefs.themeMode) {

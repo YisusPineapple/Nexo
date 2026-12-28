@@ -11,6 +11,7 @@ import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/song.dart';
 import '../providers/library_providers.dart';
 import '../providers/playback_providers.dart';
+import '../widgets/song_context_menu.dart';
 import 'library/albums_screen.dart';
 import 'library/artists_screen.dart';
 
@@ -354,6 +355,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                       song.trackArtistId.value,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
+                                    ),
+                                    trailing: IconButton(
+                                      icon: const Icon(
+                                        PhosphorIconsRegular.dotsThreeVertical,
+                                      ),
+                                      onPressed: () {
+                                        unawaited(
+                                          showModalBottomSheet<void>(
+                                            context: context,
+                                            backgroundColor: Colors.transparent,
+                                            isScrollControlled: true,
+                                            builder: (_) =>
+                                                SongContextMenu(song: song),
+                                          ),
+                                        );
+                                      },
                                     ),
                                     onTap: () => unawaited(
                                       _playSearchSongs(songs, index),

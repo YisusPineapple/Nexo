@@ -12,6 +12,7 @@ import '../../core/error/failures.dart';
 import '../../core/utils/artist_splitter.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../core/utils/result.dart';
+import '../../core/utils/section_key.dart';
 import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/library_aggregates.dart';
@@ -314,30 +315,6 @@ String _describeSafeError(Object error, AudioFormat format) {
   return '${error.runtimeType}:${format.name}';
 }
 
-String _computeSectionKey(String raw) {
-  if (raw.isEmpty) {
-    return '#';
-  }
-  final firstChar = raw.trim().characters.first.toUpperCase();
-
-  if (RegExp(r'[0-9]').hasMatch(firstChar)) {
-    return '#';
-  }
-
-  const withDia = 'ÀÁÂÃÄÅÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÑ';
-  const withoutDia = 'AAAAAAEEEEIIIIOOOOOUUUUN';
-  final diaIndex = withDia.indexOf(firstChar);
-  if (diaIndex != -1) {
-    return withoutDia[diaIndex];
-  }
-
-  if (RegExp(r'[A-ZА-Я]').hasMatch(firstChar)) {
-    return firstChar;
-  }
-
-  return '#';
-}
-
 Future<void> _workerIsolateEntry(_WorkerArgs args) async {
   final workerTiming = _WorkerTimingAccumulator();
   final workerFailures = _WorkerFailureAccumulator();
@@ -538,7 +515,7 @@ Future<_BuildSongResult> _buildSong(
     replayGainAlbumDb: replayGainAlbumDb,
     dateAddedUtc: DateTime.now().toUtc(),
     hasNoCover: hasNoCover,
-    sectionKey: _computeSectionKey(title),
+    sectionKey: computeSectionKey(title),
     composer: composer,
     publisher: publisher,
     copyright: copyright,

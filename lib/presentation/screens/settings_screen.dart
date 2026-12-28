@@ -72,6 +72,15 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isBackupRunning = false;
 
+  void _showErrorIfAny(String? error) {
+    if (error == null || !mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(error)));
+  }
+
   Future<void> _triggerLibraryScan(
     BuildContext context,
     SettingsController controller, {
@@ -247,10 +256,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       return;
     }
 
+    final messenger = ScaffoldMessenger.of(context);
+    if (Platform.isAndroid) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Opening backup picker... Large backups may take a moment to load.',
+            ),
+            duration: Duration(seconds: 4),
+          ),
+        );
+    }
+
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['zip'],
     );
+    if (Platform.isAndroid && context.mounted) {
+      messenger.hideCurrentSnackBar();
+    }
 
     final path = result?.files.single.path;
     if (path == null || !context.mounted) {
@@ -588,11 +614,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onChanged: (mode) {
                         if (mode != null) {
                           unawaited(
-                            controller.updateCrossfade(
-                              mode,
-                              settings.crossfade.duration,
-                              isAutoDuration: mode == CrossfadeMode.intelligent,
-                            ),
+                            controller
+                                .updateCrossfade(
+                                  mode,
+                                  settings.crossfade.duration,
+                                  isAutoDuration:
+                                      mode == CrossfadeMode.intelligent,
+                                )
+                                .then(_showErrorIfAny),
                           );
                         }
                       },
@@ -611,11 +640,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             'Crossfade Duration: ${val.round()}s'
                             '${isEco ? ' (Eco Limit: 4s)' : ''}',
                         snapValue: (val) => val.round().toDouble(),
-                        onCommit: (val) => controller.updateCrossfade(
-                          CrossfadeMode.fixed,
-                          Duration(seconds: val.round()),
-                          isAutoDuration: false,
-                        ),
+                        onCommit: (val) async {
+                          final error = await controller.updateCrossfade(
+                            CrossfadeMode.fixed,
+                            Duration(seconds: val.round()),
+                            isAutoDuration: false,
+                          );
+                          _showErrorIfAny(error);
+                        },
                       ),
                     ),
                   if (effectiveMode == CrossfadeMode.intelligent)
@@ -647,10 +679,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       max: 2.0,
                       labelBuilder: (val) => '${val.toStringAsFixed(2)}x',
                       snapValue: (val) => (val * 10).round() / 10.0,
-                      onCommit: (val) => controller.updateSpeed(
-                        val,
-                        settings.speed.pitchCorrectionEnabled,
-                      ),
+                      onCommit: (val) async {
+                        final error = await controller.updateSpeed(
+                          val,
+                          settings.speed.pitchCorrectionEnabled,
+                        );
+                        _showErrorIfAny(error);
+                      },
                     ),
                   ),
                   SwitchListTile(
@@ -661,7 +696,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     value: settings.speed.pitchCorrectionEnabled,
                     onChanged: (val) => unawaited(
-                      controller.updateSpeed(persistedSpeed, val),
+                      controller
+                          .updateSpeed(persistedSpeed, val)
+                          .then(_showErrorIfAny),
                     ),
                   ),
                 ],

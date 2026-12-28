@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 
 import '../../core/error/failures.dart';
@@ -98,9 +100,19 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
       }
 
       final songIds = refs.map((r) => r.songId).toList();
-      final songRows =
-          await (_db.select(_db.songs)..where((t) => t.id.isIn(songIds))).get();
-      final songMap = {for (final row in songRows) row.id: row};
+      final songMap = <int, SongRow>{};
+      const chunkSize = 500;
+      for (var i = 0; i < songIds.length; i += chunkSize) {
+        final chunk = songIds.sublist(
+          i,
+          math.min(i + chunkSize, songIds.length),
+        );
+        final songRows =
+            await (_db.select(_db.songs)..where((t) => t.id.isIn(chunk))).get();
+        for (final row in songRows) {
+          songMap[row.id] = row;
+        }
+      }
 
       final songs = <Song>[];
       for (final ref in refs) {

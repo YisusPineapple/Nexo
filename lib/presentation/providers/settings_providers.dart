@@ -34,14 +34,14 @@ class SettingsController {
   static const _channel =
       MethodChannel('io.github.yisus.nexo/notification_diagnostics');
 
-  Future<void> updateCrossfade(
+  Future<String?> updateCrossfade(
     CrossfadeMode mode,
     Duration duration, {
     required bool isAutoDuration,
   }) async {
     final current = _ref.read(playbackSettingsProvider).valueOrNull;
     if (current == null) {
-      return;
+      return null;
     }
 
     final newCrossfadeResult = CrossfadeConfig.create(
@@ -53,20 +53,21 @@ class SettingsController {
     if (newCrossfadeResult.isOk) {
       final newSettings =
           current.copyWith(crossfade: newCrossfadeResult.valueOrNull);
-      await _applyAndSave(newSettings);
-    } else {
-      final errorMsg = newCrossfadeResult.when(
-        ok: (_) => null,
-        err: (e) => e.message,
-      );
-      debugPrint('Error updating crossfade: $errorMsg');
+      return _applyAndSave(newSettings);
     }
+
+    final errorMsg = newCrossfadeResult.when(
+      ok: (_) => null,
+      err: (e) => e.message,
+    );
+    debugPrint('Error updating crossfade: $errorMsg');
+    return errorMsg;
   }
 
-  Future<void> updateSpeed(double multiplier, bool pitchCorrection) async {
+  Future<String?> updateSpeed(double multiplier, bool pitchCorrection) async {
     final current = _ref.read(playbackSettingsProvider).valueOrNull;
     if (current == null) {
-      return;
+      return null;
     }
 
     final newSpeedResult = PlaybackSpeed.create(
@@ -76,17 +77,18 @@ class SettingsController {
 
     if (newSpeedResult.isOk) {
       final newSettings = current.copyWith(speed: newSpeedResult.valueOrNull);
-      await _applyAndSave(newSettings);
-    } else {
-      final errorMsg = newSpeedResult.when(
-        ok: (_) => null,
-        err: (e) => e.message,
-      );
-      debugPrint('Error updating speed: $errorMsg');
+      return _applyAndSave(newSettings);
     }
+
+    final errorMsg = newSpeedResult.when(
+      ok: (_) => null,
+      err: (e) => e.message,
+    );
+    debugPrint('Error updating speed: $errorMsg');
+    return errorMsg;
   }
 
-  Future<void> _applyAndSave(PlaybackSettings settings) async {
+  Future<String?> _applyAndSave(PlaybackSettings settings) async {
     final useCase = UpdatePlaybackSettingsUseCase(
       _ref.read(playbackRepositoryProvider),
       _ref.read(audioPlayerRepositoryProvider),
@@ -94,13 +96,15 @@ class SettingsController {
     final result = await useCase.call(settings);
     if (result.isOk) {
       _ref.invalidate(playbackSettingsProvider);
-    } else {
-      final errorMsg = result.when(
-        ok: (_) => null,
-        err: (e) => e.message,
-      );
-      debugPrint('Error applying and saving settings: $errorMsg');
+      return null;
     }
+
+    final errorMsg = result.when(
+      ok: (_) => null,
+      err: (e) => e.message,
+    );
+    debugPrint('Error applying and saving settings: $errorMsg');
+    return errorMsg;
   }
 
   Future<String?> forceLibraryRefresh({bool forceFullRescan = false}) async {

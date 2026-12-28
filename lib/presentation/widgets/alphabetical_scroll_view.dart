@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/utils/section_key.dart';
+
 class AlphabeticalScrollView extends StatefulWidget {
   const AlphabeticalScrollView({
     super.key,
@@ -82,30 +84,6 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
     }
   }
 
-  String _cleanSectionKey(String raw) {
-    if (raw.isEmpty) {
-      return '#';
-    }
-    final firstChar = raw.trim().characters.first.toUpperCase();
-
-    if (RegExp(r'[0-9]').hasMatch(firstChar)) {
-      return '#';
-    }
-
-    const withDia = 'ÀÁÂÃÄÅÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÑ';
-    const withoutDia = 'AAAAAAEEEEIIIIOOOOOUUUUN';
-    final diaIndex = withDia.indexOf(firstChar);
-    if (diaIndex != -1) {
-      return withoutDia[diaIndex];
-    }
-
-    if (RegExp(r'[A-ZА-Я]').hasMatch(firstChar)) {
-      return firstChar;
-    }
-
-    return '#';
-  }
-
   List<(String, int)> _computeIndex() {
     if (widget.itemCount == null || widget.labelBuilder == null) {
       return [];
@@ -113,7 +91,7 @@ class _AlphabeticalScrollViewState extends State<AlphabeticalScrollView> {
     final firstIndex = <String, int>{};
     for (var i = 0; i < widget.itemCount!; i++) {
       final raw = widget.labelBuilder!(i);
-      final key = _cleanSectionKey(raw);
+      final key = computeSectionKey(raw);
       firstIndex.putIfAbsent(key, () => i);
     }
     return firstIndex.entries.map((e) => (e.key, e.value)).toList();
