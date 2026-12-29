@@ -9,20 +9,20 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `5bd54a5` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `893c48d` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 5bd54a5..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 893c48d..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
-- **Drift `schemaVersion`:** 23.
+- **Drift `schemaVersion`:** 24.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on HEAD with schema 23, `2026-12-29`).
-- **`flutter test`:** 466 passed, 1 skipped (run on HEAD with schema 23). The skipped
+- **`flutter analyze`:** 0 issues (run on `893c48d`, `2026-12-29`).
+- **`flutter test`:** 469 passed, 1 skipped (run on `893c48d`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -31,7 +31,7 @@ How to update this file: `AGENTS.md` §12.
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`5bd54a5`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`893c48d`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -42,12 +42,13 @@ How to update this file: `AGENTS.md` §12.
 Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
-1. **Phase 2 — Core Player Features:** customizable notifications & desktop media
-   controls (Android device verification of notification actions + desktop MPRIS/SMTC/tray
-   dependencies evaluation per `AGENTS.md` §7), multi-queue enhancements, real
-   Equalizer DSP, Crossfade/AutoMix status & Linux `mpv` startup/preload tuning,
-   volume / ReplayGain options, offline listening statistics, multi-selection,
-   controls & headphones, and lyrics enhancements.
+1. **Phase 2 — Core Player Features:** desktop media controls (Linux MPRIS,
+   Windows SMTC, optional system tray — evaluate dependencies per `AGENTS.md`
+   §7), multi-queue enhancements, real Equalizer DSP, Crossfade/AutoMix status &
+   Linux `mpv` startup/preload tuning, volume / ReplayGain options, offline
+   listening statistics, multi-selection, controls & headphones, and lyrics
+   enhancements. *(Android customizable notification controls & `onTaskRemoved`
+   closed in `893c48d`.)*
 
 ## 4. Gates and blockers
 
@@ -60,8 +61,10 @@ cleanups tracked in section 5):
   dropped from `24.7 MB` to `5.1–9.9 MB` after `2950c0f`; active playback
   `pss_mb = 156.7–178.5 MB` (rapid library browsing peak `280.7 MB`, settling
   at `216–231 MB`). On `5c27eae` (`2026-12-26`), `boot pss_mb` measured
-  `110.2 MB` pre-restore and `104.1 MB` post-restore. Still open: ADR-004 §5
-  leaves the Android targets undecided.
+  `110.2 MB` pre-restore and `104.1 MB` post-restore. On `1b4d4c9`..`893c48d`
+  (`2026-12-29`), `boot pss_mb` measured `87.6–95.6 MB` (within ceiling),
+  active playback `pss_mb = 147.1–251.6 MB`. Still open: ADR-004 §5 leaves the
+  Android targets undecided.
 - **Desktop 250 MB RAM ceiling (`AGENTS.md` §1), Linux:** Pentium E5800,
   `300409e` CI build, two runs: PSS median `214` / `221 MiB`, max `237` /
   `239 MiB` (RSS median `261` / `265 MiB`). Default glibc measured `296 MiB`
@@ -76,11 +79,11 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
-- **Phase 2 — Android Notification Controls physical verification.**
-  Code and unit tests passed on HEAD (+7 tests, schema 23). Physical device
-  check on TECNO KJ5 pending: verify notification appearance (`[Like] [Prev] [Play/Pause] [Next] [Repeat]`
-  by default), switch toggling from Settings, live Like/Dislike sync with Now Playing,
-  and swipe-away from recents with `stopOnTaskRemoved` false vs true (`AGENTS.md` §10).
+- **Android `MediaDataManager` ENOENT cover log (`2026-12-29`, non-blocking).**
+  Observed once in TECNO KJ5 `logcat` (`893c48d`): `MediaDataManager` logged
+  `FileNotFoundException` for a missing cached cover JPEG under
+  `files/covers/` (possible stale `songs.cover_art_path`). Check whether it
+  recurs across tracks.
 - **Phase 1C (`25f9a02`..`5bd54a5`) remaining verification.**
   - Linux E5800 + GT 610 (`2026-12-28` / `2026-12-29`): verified tonal
     `SoftCard`, jump-free `QueueTabStrip`, smooth `MiniPlayer` expand/minimize/swipe,
@@ -144,14 +147,13 @@ product roadmap:
   upgrade remaining Node 20 GitHub Actions (`checkout`, `cache`,
   `upload-artifact`, `download-artifact`) once verified on Node 24, and
   silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `5bd54a5`).
+  printed on `893c48d`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
-- **Customizable notifications & desktop media controls:** Android configurable
-  notification buttons (like/dislike, shuffle, repeat, open/close) + optional
-  keep-alive via `onTaskRemoved()` (code + schema 23 complete; physical device
-  verification pending in section 5); Linux MPRIS, Windows SMTC, and optional
-  desktop system-tray keep-alive/open/quit (evaluate deps per `AGENTS.md` §7).
+- **Desktop media controls (remaining half of notifications & media controls):**
+  Linux MPRIS, Windows SMTC, and optional desktop system-tray keep-alive/open/quit
+  (evaluate deps per `AGENTS.md` §7). *(Android customizable notification
+  controls + `onTaskRemoved` closed in `893c48d`.)*
 - **Real Multi-Queue overhaul:** no duplicates option, lock queue,
   gapless/AutoMix/album-straight-through rules, local autoplay options &
   recommendation reset (lightweight `QueueSummary` tab strip completed in
@@ -173,7 +175,8 @@ product roadmap:
 - **Multi-selection** (desktop `Ctrl`/`Shift`, Android long-press).
 - **Controls & headphones:** configurable keyboard shortcuts, auto-play on
   headphones/car connect (`off`/`reconnect`/`always`), pause when muted,
-  shuffle library when empty, stop when cleared from recents.
+  shuffle library when empty. *(Android stop when cleared from recents completed
+  in `893c48d`.)*
 - **Lyrics enhancements:** keep screen on while viewing lyrics, text-size/view
   controls, album art beside lyrics, automatic fullscreen lyrics, romanization
   (tag-based / lightweight rules first; romanization as main line).
@@ -214,6 +217,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 2: Android configurable notification controls & `onTaskRemoved` (schema 24) | `1b4d4c9`, `2335057`, `893c48d` (`2026-12-29`) | Added 10 monochrome vector drawables + `android/app/src/main/res/raw/keep.xml` (fixing R8 release shrinking); explicit `android:stopWithTask="false"`; 2-slot `NotificationAction` pickers (`Left Button` default `Like`, `Right Button` default `Repeat`, auto-swap) under Drift schema 24 (`migration_v22_to_v23_test.dart`, `migration_v23_to_v24_test.dart`); `vsync`-free Like/Dislike sync via `GetInteractionUseCase` + direct `handler.setCurrentSongInteraction` (works minimized/screen off); `onTaskRemoved()` lifecycle log. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 469 passed, 1 skipped. Verified on TECNO KJ5 (`sdkInt: 33`): live 2-slot switching, minimized Like/Dislike sync with *Now Playing*, `Close` button (`custom-nexo.action.close` via `logcat` releasing both `ExoPlayerImpl` instances `cf21724`/`1864fa`), and Recents swipe (`stop=false playing=true` kept playing in `Copy_Crash_Log.txt`; `stop=true` stopped playback per owner check). `boot pss_mb = 87.6–95.6 MB`. |
 | Audio startup preload off critical path & `[audio.latency]` telemetry | `5bd54a5` (`2026-12-29`) | Deferred `_preloadInactiveSlot` off `syncQueue()`'s critical path with epoch cancellation and serialized chain; made outgoing position persistence non-blocking on `togglePlayPause()` pause and `switchQueue()`; added lightweight `audio.latency` `Stopwatch` telemetry. E5800 Linux release measurements: `load_active = 623–940 ms` (`mpv`), `open_queue_ms = 805–966 ms` (`SQLite ~21–26 ms`), `resume_ms = 0–3 ms`, `preload_inactive = 401–1003 ms`, `switch_queue (same_song=true) = 40–115 ms`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 459 passed, 1 skipped. |
 | Phase 1C final hygiene & whitespace `sectionKey` fix | `9ad51ae` (`2026-12-28`) | Extracted shared `computeSectionKey` (`lib/core/utils/section_key.dart`, fixing whitespace-only `StateError` caught by `section_key_test.dart`); wrapped `PlaybackRepositoryImpl.deleteQueue` in a transaction + added defensive `isIn` chunking in `playback_repository_impl.dart` and `playlist_repository_impl.dart`; overrode `songRepositoryProvider` with `main()`'s instance so T9 recovery shares `_isScanning` and wired live `setPerformanceProfile` + `imageCache.maximumSize`; propagated `String?` errors from `SettingsController` and `UserMetricsController` (surfaced via SnackBar in `SettingsScreen`); added `SongContextMenu` (`⋮`) on `SearchScreen` song rows; added Android `FilePicker` pre-dialog notice in `SettingsScreen`; upgraded `actions/setup-java@v4` to `@v5` in `.github/workflows/build.yml`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 459 passed, 1 skipped. Android TECNO KJ5 verified (`PlaylistsScreen` Undo/Delete, `SearchScreen` `⋮`, `FoldersScreen`, `FilePicker` notice); Windows runtime check pending in section 5. |
 | Phase 1C regression tests (`25f9a02` + `e3fc3a9` coverage) | `677ce2b` (`2026-12-27`) | Added regression tests for `watchAllArtists`/`watchAllGenres`/`watchAllFolders` coalescing, `watchSongsByFolder` prefix boundary (`/music/Pop` vs `/music/Pop Rock/`), `AudioPlayerRepositoryImpl.resume()` async error/failure propagation, uppercase `.LRC` sidecar loading, and `UserMetricsRepositoryImpl.getDailyMix` `is_missing = 0` filtering inside `likedQuery`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 456 passed, 1 skipped. |
