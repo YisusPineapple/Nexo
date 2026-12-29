@@ -106,6 +106,29 @@ Future<void> main() async {
       if (Platform.isAndroid) {
         await _configureAndroidAudioCapabilities(audioHandler);
       }
+    } else if (Platform.isLinux || Platform.isWindows) {
+      NexoAudioHandler handler;
+      try {
+        handler = await AudioService.init(
+          builder: () => NexoAudioHandler(),
+          config: const AudioServiceConfig(
+            androidNotificationChannelId:
+                'io.github.yisus.nexo.channel.audio.v7',
+            androidNotificationChannelName: 'Nexo Music Playback',
+            androidNotificationOngoing: true,
+            androidStopForegroundOnPause: true,
+          ),
+        );
+      } catch (e) {
+        CrashLogger.logEvent(
+          'audio.desktop_media_init_failed',
+          'Falling back to in-process audio handler (${e.runtimeType}): $e',
+        );
+        handler = NexoAudioHandler();
+      }
+      audioHandler = handler;
+      audioHandler.setNotificationPreferences(initialPrefs);
+      audioHandler.init();
     } else {
       audioHandler = NexoAudioHandler();
       audioHandler.setNotificationPreferences(initialPrefs);
