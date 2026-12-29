@@ -9,9 +9,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `893c48d` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `a599d08` (last commit with `flutter analyze` + `flutter test` recorded).
 - **Check the anchor before relying on it:**
-  `git diff --stat 893c48d..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat a599d08..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -20,18 +20,18 @@ How to update this file: `AGENTS.md` §12.
 - **Drift `schemaVersion`:** 24.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
-  `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `893c48d`, `2026-12-29`).
-- **`flutter test`:** 469 passed, 1 skipped (run on `893c48d`). The skipped
+  `audio_metadata_reader` 1.8.0 and `dbus` 0.7.14.
+- **`flutter analyze`:** 0 issues (run on `a599d08`, `2026-12-29`).
+- **`flutter test`:** 469 passed, 1 skipped (run on `a599d08`). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
-  covered by the CI build and the measurements in ADR-004.
+  covered by the CI build (Run #183 green) and the measurements in ADR-004.
 
 ## 2. Minimum reading
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`893c48d`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`a599d08`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -42,13 +42,19 @@ How to update this file: `AGENTS.md` §12.
 Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
-1. **Phase 2 — Core Player Features:** desktop media controls (Linux MPRIS,
-   Windows SMTC, optional system tray — evaluate dependencies per `AGENTS.md`
-   §7), multi-queue enhancements, real Equalizer DSP, Crossfade/AutoMix status &
-   Linux `mpv` startup/preload tuning, volume / ReplayGain options, offline
-   listening statistics, multi-selection, controls & headphones, and lyrics
-   enhancements. *(Android customizable notification controls & `onTaskRemoved`
-   closed in `893c48d`.)*
+1. **Phase 2 — Core Player Features:**
+   - **Desktop MPRIS upgrade + System Tray:** replace `audio_service_mpris`
+     with a pure-Dart `NexoMprisService` over `dbus` (`Identity: Nexo`,
+     `DesktopEntry`, `Shuffle`, `LoopStatus`, `Raise`, `Quit`), plus desktop
+     system tray keep-alive / hide-to-tray / open / quit via
+     `tray_manager: ^0.5.3` + `window_manager: ^0.5.2` (MIT, compatible with
+     Dart `3.12.2`; add `libayatana-appindicator3-dev` to Linux CI).
+   - Multi-queue enhancements, real Equalizer DSP, Crossfade/AutoMix status &
+     Linux `mpv` startup/preload tuning, volume / ReplayGain options, offline
+     listening statistics, multi-selection, controls & headphones, and lyrics
+     enhancements. *(Android customizable notification controls &
+     `onTaskRemoved` closed in `893c48d`; Linux MPRIS baseline + Windows SMTC
+     wired in `a599d08`.)*
 
 ## 4. Gates and blockers
 
@@ -79,6 +85,12 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **Windows SMTC runtime & artifact delta (`a599d08`, CI Run #183).**
+  CI Run #183 green across all platforms (`nexo-android-apk = 31.5 MB`,
+  `nexo-linux-x64 = 13.9 MB`, `nexo-windows-x64 = 23.2 MB`). Still pending:
+  Windows physical runtime check (SMTC overlay, media keys, clean exit) and
+  size delta check against the pre-`a599d08` Windows/Linux artifacts
+  (`<= +2 MB` per `AGENTS.md` §7).
 - **Android `MediaDataManager` ENOENT cover log (`2026-12-29`, non-blocking).**
   Observed once in TECNO KJ5 `logcat` (`893c48d`): `MediaDataManager` logged
   `FileNotFoundException` for a missing cached cover JPEG under
@@ -137,8 +149,9 @@ product roadmap:
   counts in `SearchScreen`, and routing the remaining ~12 presentation files
   through `UseCase`s (`AGENTS.md` §2).
 - **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
-  Check `path_provider_linux` storage-path impact before changing
-  `APPLICATION_ID`, add `.desktop`, verify on Wayland.
+  Note `mpris:artUrl` confirms `path_provider_linux` currently stores data
+  under `~/.local/share/com.example.nexo/` — verify storage-path migration
+  impact before changing `APPLICATION_ID`, add `.desktop`, verify on Wayland.
 - **Linux exit freeze / `SIGSEGV` in NVIDIA 390.157 EGL teardown.**
   `libnvidia-eglcore.so.390.157` / `libEGL_nvidia.so.0` + non-blocking MPV logs
   (`subs-fallback`, `lavf: No cache data directory supplied`).
@@ -147,13 +160,17 @@ product roadmap:
   upgrade remaining Node 20 GitHub Actions (`checkout`, `cache`,
   `upload-artifact`, `download-artifact`) once verified on Node 24, and
   silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `893c48d`).
+  printed on `a599d08`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
-- **Desktop media controls (remaining half of notifications & media controls):**
-  Linux MPRIS, Windows SMTC, and optional desktop system-tray keep-alive/open/quit
-  (evaluate deps per `AGENTS.md` §7). *(Android customizable notification
-  controls + `onTaskRemoved` closed in `893c48d`.)*
+- **Desktop media controls polish & System Tray:** replace
+  `audio_service_mpris 0.2.1` (limited to `Identity` = channel ID, empty
+  `DesktopEntry`, no `Shuffle`/`LoopStatus`/`Raise`/`Quit`) with pure-Dart
+  `NexoMprisService` over `dbus`, and add desktop system-tray keep-alive /
+  hide-to-tray / open / quit (`tray_manager: ^0.5.3`, `window_manager: ^0.5.2`,
+  `libayatana-appindicator3-dev` on Linux CI). *(Linux MPRIS baseline verified
+  on E5800 `a599d08`; Windows SMTC pending runtime check in section 5; Android
+  notification controls + `onTaskRemoved` closed in `893c48d`.)*
 - **Real Multi-Queue overhaul:** no duplicates option, lock queue,
   gapless/AutoMix/album-straight-through rules, local autoplay options &
   recommendation reset (lightweight `QueueSummary` tab strip completed in
@@ -217,6 +234,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 2: Linux MPRIS baseline & Windows SMTC wiring (CI #183) | `a599d08` (`2026-12-29`) | Added `audio_service_mpris: ^0.2.1` (MIT) and `audio_service_win: ^0.1.1` (MIT, bumped SDK constraint to `>=3.6.2 <4.0.0`), initialized `AudioService` on desktop with graceful fallback to in-process `NexoAudioHandler` logged via `CrashLogger`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 469 passed, 1 skipped. CI Run #183 green (`7m 45s`): `nexo-android-apk = 31.5 MB`, `nexo-linux-x64 = 13.9 MB`, `nexo-windows-x64 = 23.2 MB`. Verified on Linux E5800 (`playerctl -l` + `metadata` incl. `mpris:artUrl` + XFCE PulseAudio controls). Polish (`NexoMprisService`) and Windows SMTC runtime check remain in section 5. |
 | Phase 2: Android configurable notification controls & `onTaskRemoved` (schema 24) | `1b4d4c9`, `2335057`, `893c48d` (`2026-12-29`) | Added 10 monochrome vector drawables + `android/app/src/main/res/raw/keep.xml` (fixing R8 release shrinking); explicit `android:stopWithTask="false"`; 2-slot `NotificationAction` pickers (`Left Button` default `Like`, `Right Button` default `Repeat`, auto-swap) under Drift schema 24 (`migration_v22_to_v23_test.dart`, `migration_v23_to_v24_test.dart`); `vsync`-free Like/Dislike sync via `GetInteractionUseCase` + direct `handler.setCurrentSongInteraction` (works minimized/screen off); `onTaskRemoved()` lifecycle log. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 469 passed, 1 skipped. Verified on TECNO KJ5 (`sdkInt: 33`): live 2-slot switching, minimized Like/Dislike sync with *Now Playing*, `Close` button (`custom-nexo.action.close` via `logcat` releasing both `ExoPlayerImpl` instances `cf21724`/`1864fa`), and Recents swipe (`stop=false playing=true` kept playing in `Copy_Crash_Log.txt`; `stop=true` stopped playback per owner check). `boot pss_mb = 87.6–95.6 MB`. |
 | Audio startup preload off critical path & `[audio.latency]` telemetry | `5bd54a5` (`2026-12-29`) | Deferred `_preloadInactiveSlot` off `syncQueue()`'s critical path with epoch cancellation and serialized chain; made outgoing position persistence non-blocking on `togglePlayPause()` pause and `switchQueue()`; added lightweight `audio.latency` `Stopwatch` telemetry. E5800 Linux release measurements: `load_active = 623–940 ms` (`mpv`), `open_queue_ms = 805–966 ms` (`SQLite ~21–26 ms`), `resume_ms = 0–3 ms`, `preload_inactive = 401–1003 ms`, `switch_queue (same_song=true) = 40–115 ms`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 459 passed, 1 skipped. |
 | Phase 1C final hygiene & whitespace `sectionKey` fix | `9ad51ae` (`2026-12-28`) | Extracted shared `computeSectionKey` (`lib/core/utils/section_key.dart`, fixing whitespace-only `StateError` caught by `section_key_test.dart`); wrapped `PlaybackRepositoryImpl.deleteQueue` in a transaction + added defensive `isIn` chunking in `playback_repository_impl.dart` and `playlist_repository_impl.dart`; overrode `songRepositoryProvider` with `main()`'s instance so T9 recovery shares `_isScanning` and wired live `setPerformanceProfile` + `imageCache.maximumSize`; propagated `String?` errors from `SettingsController` and `UserMetricsController` (surfaced via SnackBar in `SettingsScreen`); added `SongContextMenu` (`⋮`) on `SearchScreen` song rows; added Android `FilePicker` pre-dialog notice in `SettingsScreen`; upgraded `actions/setup-java@v4` to `@v5` in `.github/workflows/build.yml`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 459 passed, 1 skipped. Android TECNO KJ5 verified (`PlaylistsScreen` Undo/Delete, `SearchScreen` `⋮`, `FoldersScreen`, `FilePicker` notice); Windows runtime check pending in section 5. |
