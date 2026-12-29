@@ -349,6 +349,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     required QueueSource source,
     bool openAsNewTab = false,
   }) async {
+    final totalWatch = Stopwatch()..start();
     _resetErrorTracking();
     final previousSongId = state.valueOrNull?.currentSong?.id;
     final queueId = QueueId(queueIdStr);
@@ -367,10 +368,12 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       ref.read(playbackRepositoryProvider),
       ref.read(audioPlayerRepositoryProvider),
     );
+    final openWatch = Stopwatch()..start();
     final result = await useCase.call((
       queue: initialQueue,
       asNewTab: openAsNewTab,
     ));
+    openWatch.stop();
     if (result.isErr) {
       return result.when(ok: (_) => null, err: (e) => e.message);
     }
@@ -394,7 +397,16 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       await audioRepo.seekTo(Duration.zero);
     }
 
+    final resumeWatch = Stopwatch()..start();
     final resumeResult = await audioRepo.resume();
+    resumeWatch.stop();
+    totalWatch.stop();
+    CrashLogger.logEvent(
+      'audio.latency',
+      'phase=play_songs open_queue_ms=${openWatch.elapsedMilliseconds} '
+          'resume_ms=${resumeWatch.elapsedMilliseconds} '
+          'total_ms=${totalWatch.elapsedMilliseconds}',
+    );
     if (resumeResult.isErr) {
       final err = resumeResult.when(ok: (_) => null, err: (e) => e);
       if (err is PlaybackFailure) {
@@ -407,9 +419,10 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   }
 
   Future<void> switchQueue(QueueId id) async {
+    final watch = Stopwatch()..start();
     final currentQueue = state.valueOrNull;
     if (currentQueue != null) {
-      await _persistCurrentPosition(currentQueue);
+      unawaited(_persistCurrentPosition(currentQueue));
     }
 
     final useCase = SwitchQueueUseCase(
@@ -417,6 +430,11 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       ref.read(audioPlayerRepositoryProvider),
     );
     final result = await useCase.call(id);
+    watch.stop();
+    CrashLogger.logEvent(
+      'audio.latency',
+      'phase=switch_queue ms=${watch.elapsedMilliseconds}',
+    );
     if (result.isOk) {
       _resetErrorTracking();
       _playLogTracker.reset();
@@ -479,7 +497,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       await repo.pause();
       final currentQueue = state.valueOrNull;
       if (currentQueue != null) {
-        await _persistCurrentPosition(currentQueue);
+        unawaited(_persistCurrentPosition(currentQueue));
       }
     } else {
       await repo.resume();
