@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
+import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
@@ -26,6 +27,7 @@ import 'playback_queue_callbacks.dart';
 import 'queue_manager_provider.dart';
 import 'repository_providers.dart';
 import 'serialized_task_queue.dart';
+import 'user_metrics_providers.dart';
 
 final positionStreamProvider = StreamProvider<Duration>((ref) {
   return ref.watch(audioPlayerRepositoryProvider).positionStream;
@@ -41,6 +43,24 @@ final playingStreamProvider = StreamProvider<bool>((ref) {
 
 final sleepTimerProvider = StreamProvider<Duration?>((ref) {
   return ref.watch(audioPlayerRepositoryProvider).sleepTimerStream;
+});
+
+/// Reactive like/dislike interaction for the currently active track, watched
+/// by [NexoApp] to keep Android notification buttons in sync with the UI.
+final currentSongInteractionProvider = Provider<InteractionType?>((ref) {
+  final songId = ref.watch(
+    playbackControllerProvider.select((q) => q.valueOrNull?.currentSong?.id),
+  );
+  if (songId == null) {
+    return null;
+  }
+  return ref
+      .watch(
+        itemInteractionProvider(
+          (id: songId.value.toString(), type: ItemType.song),
+        ),
+      )
+      .valueOrNull;
 });
 
 /// Surfaces terminal/unrecoverable [PlaybackFailure]s (engine errors,
@@ -60,6 +80,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   // Serializes onQueueAdvanced, onQueueEnded, and ADR-002 error recovery
   // through one FIFO queue (ADR-001 §10.1, ADR-002 Decision 5).
   final _advanceQueue = SerializedTaskQueue();
+  final _interactionQueue = SerializedTaskQueue();
   final _playLogTracker = PlayLogTracker();
   int _consecutiveDecodeErrors = 0;
 
@@ -87,6 +108,47 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
     handler.onQueueAdvanced = queueCallbacks.onAdvanced;
     handler.onQueueEnded = queueCallbacks.onEnded;
+
+    Future<void> toggleCurrentSongInteraction(InteractionType type) {
+      return _interactionQueue.enqueue(() async {
+        final song = state.valueOrNull?.currentSong;
+        if (song == null) {
+          return;
+        }
+        await ref.read(userMetricsControllerProvider).toggleInteraction(
+              song.id.value.toString(),
+              ItemType.song,
+              type,
+            );
+      });
+    }
+
+    handler.onToggleLike = () {
+      unawaited(toggleCurrentSongInteraction(InteractionType.like));
+    };
+    handler.onToggleDislike = () {
+      unawaited(toggleCurrentSongInteraction(InteractionType.dislike));
+    };
+    handler.onToggleShuffle = () {
+      unawaited(toggleShuffle());
+    };
+    handler.onCycleRepeat = () {
+      unawaited(toggleRepeatMode());
+    };
+    handler.onSetRepeatMode = (mode) {
+      unawaited(setRepeatMode(mode));
+    };
+    handler.onCloseRequested = () {
+      unawaited(stop());
+    };
+    ref.onDispose(() {
+      handler.onToggleLike = null;
+      handler.onToggleDislike = null;
+      handler.onToggleShuffle = null;
+      handler.onCycleRepeat = null;
+      handler.onSetRepeatMode = null;
+      handler.onCloseRequested = null;
+    });
 
     final audioRepo = ref.read(audioPlayerRepositoryProvider);
 
@@ -142,7 +204,20 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       fireImmediately: true,
     );
 
+    ref.listen(
+      appPreferencesProvider,
+      (prev, next) {
+        handler.setNotificationPreferences(next);
+      },
+      fireImmediately: true,
+    );
+
+    listenSelf((prev, next) {
+      handler.setShuffleEnabled(next.valueOrNull?.shuffleEnabled ?? false);
+    });
+
     if (queue != null) {
+      handler.setShuffleEnabled(queue.shuffleEnabled);
       await audioRepo.updateQueue(
         queue.songs,
         currentIndex: queue.currentIndex,
@@ -577,7 +652,15 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       RepeatMode.all => RepeatMode.one,
       RepeatMode.one => RepeatMode.off,
     };
-    final updated = currentQueue.withRepeatMode(nextMode);
+    await setRepeatMode(nextMode);
+  }
+
+  Future<void> setRepeatMode(RepeatMode mode) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null || currentQueue.repeatMode == mode) {
+      return;
+    }
+    final updated = currentQueue.withRepeatMode(mode);
     await ref.read(playbackRepositoryProvider).saveQueue(updated);
     await _setQueueState(updated);
   }

@@ -13,6 +13,7 @@ import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/crossfade_config.dart';
+import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
 
@@ -155,14 +156,23 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   static const int _mediaQueueWindowRadius = 50;
 
+  static const String actionLike = 'nexo.action.like';
+  static const String actionDislike = 'nexo.action.dislike';
+  static const String actionShuffle = 'nexo.action.shuffle';
+  static const String actionRepeat = 'nexo.action.repeat';
+  static const String actionClose = 'nexo.action.close';
+
   final NexoAudioPlayerPort _playerA;
   final NexoAudioPlayerPort _playerB;
 
   bool _isPlayerAActive = true;
+  bool _isInitialized = false;
   List<Song> _queue = [];
   int _currentIndex = 0;
   int _mediaQueueWindowStart = 0;
   RepeatMode _repeatMode = RepeatMode.off;
+  bool _shuffleEnabled = false;
+  InteractionType? _currentSongInteraction;
   int? _currentLoadedSongId;
   double _currentSpeed = 1.0;
   double _currentPitch = 1.0;
@@ -170,6 +180,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
   Set<AudioFormat> _unsupportedFormats = const {};
   AudioFileCompatibilityChecker? _compatibilityChecker;
+
+  bool _showLike = AppPreferences.defaults.notificationShowLike;
+  bool _showDislike = AppPreferences.defaults.notificationShowDislike;
+  bool _showShuffle = AppPreferences.defaults.notificationShowShuffle;
+  bool _showRepeat = AppPreferences.defaults.notificationShowRepeat;
+  bool _showClose = AppPreferences.defaults.notificationShowClose;
+  bool _stopOnTaskRemoved = AppPreferences.defaults.stopOnTaskRemoved;
 
   Timer? _crossfadeTimer;
   bool _isTransitioning = false;
@@ -198,6 +215,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void Function(int newIndex)? onQueueAdvanced;
   VoidCallback? onQueueEnded;
+  VoidCallback? onToggleLike;
+  VoidCallback? onToggleDislike;
+  VoidCallback? onToggleShuffle;
+  VoidCallback? onCycleRepeat;
+  void Function(RepeatMode mode)? onSetRepeatMode;
+  VoidCallback? onCloseRequested;
 
   @visibleForTesting
   double get crossfadeProgressForTest => _crossfadeProgress;
@@ -249,6 +272,46 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   void setCompatibilityChecker(AudioFileCompatibilityChecker? checker) {
     _compatibilityChecker = checker;
+  }
+
+  void setNotificationPreferences(AppPreferences prefs) {
+    final changed = _showLike != prefs.notificationShowLike ||
+        _showDislike != prefs.notificationShowDislike ||
+        _showShuffle != prefs.notificationShowShuffle ||
+        _showRepeat != prefs.notificationShowRepeat ||
+        _showClose != prefs.notificationShowClose ||
+        _stopOnTaskRemoved != prefs.stopOnTaskRemoved;
+
+    _showLike = prefs.notificationShowLike;
+    _showDislike = prefs.notificationShowDislike;
+    _showShuffle = prefs.notificationShowShuffle;
+    _showRepeat = prefs.notificationShowRepeat;
+    _showClose = prefs.notificationShowClose;
+    _stopOnTaskRemoved = prefs.stopOnTaskRemoved;
+
+    if (changed && _isInitialized) {
+      _broadcastState();
+    }
+  }
+
+  void setShuffleEnabled(bool enabled) {
+    if (_shuffleEnabled == enabled) {
+      return;
+    }
+    _shuffleEnabled = enabled;
+    if (_isInitialized) {
+      _broadcastState();
+    }
+  }
+
+  void setCurrentSongInteraction(InteractionType? interaction) {
+    if (_currentSongInteraction == interaction) {
+      return;
+    }
+    _currentSongInteraction = interaction;
+    if (_isInitialized) {
+      _broadcastState();
+    }
   }
 
   void _fire(Future<dynamic> f) {
@@ -307,20 +370,131 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
-  void init() {
+  AudioServiceRepeatMode _toAudioServiceRepeatMode(RepeatMode mode) {
+    switch (mode) {
+      case RepeatMode.off:
+        return AudioServiceRepeatMode.none;
+      case RepeatMode.all:
+        return AudioServiceRepeatMode.all;
+      case RepeatMode.one:
+        return AudioServiceRepeatMode.one;
+    }
+  }
+
+  List<MediaControl> _buildNotificationControls({required bool playing}) {
+    final isLiked = _currentSongInteraction == InteractionType.like;
+    final isDisliked = _currentSongInteraction == InteractionType.dislike;
+
+    return [
+      if (_showLike)
+        MediaControl(
+          androidIcon: isLiked
+              ? 'drawable/ic_notif_like_filled'
+              : 'drawable/ic_notif_like',
+          label: isLiked ? 'Unlike' : 'Like',
+          action: MediaAction.custom,
+          customAction: const CustomMediaAction(name: actionLike),
+        ),
+      if (_showDislike)
+        MediaControl(
+          androidIcon: isDisliked
+              ? 'drawable/ic_notif_dislike_filled'
+              : 'drawable/ic_notif_dislike',
+          label: isDisliked ? 'Remove Dislike' : 'Dislike',
+          action: MediaAction.custom,
+          customAction: const CustomMediaAction(name: actionDislike),
+        ),
+      MediaControl.skipToPrevious,
+      if (playing) MediaControl.pause else MediaControl.play,
+      MediaControl.skipToNext,
+      if (_showShuffle)
+        MediaControl(
+          androidIcon: _shuffleEnabled
+              ? 'drawable/ic_notif_shuffle_on'
+              : 'drawable/ic_notif_shuffle',
+          label: _shuffleEnabled ? 'Shuffle On' : 'Shuffle',
+          action: MediaAction.custom,
+          customAction: const CustomMediaAction(name: actionShuffle),
+        ),
+      if (_showRepeat)
+        switch (_repeatMode) {
+          RepeatMode.off => const MediaControl(
+              androidIcon: 'drawable/ic_notif_repeat',
+              label: 'Repeat Off',
+              action: MediaAction.custom,
+              customAction: CustomMediaAction(name: actionRepeat),
+            ),
+          RepeatMode.all => const MediaControl(
+              androidIcon: 'drawable/ic_notif_repeat_all',
+              label: 'Repeat All',
+              action: MediaAction.custom,
+              customAction: CustomMediaAction(name: actionRepeat),
+            ),
+          RepeatMode.one => const MediaControl(
+              androidIcon: 'drawable/ic_notif_repeat_one',
+              label: 'Repeat One',
+              action: MediaAction.custom,
+              customAction: CustomMediaAction(name: actionRepeat),
+            ),
+        },
+      if (_showClose)
+        const MediaControl(
+          androidIcon: 'drawable/ic_notif_close',
+          label: 'Close',
+          action: MediaAction.custom,
+          customAction: CustomMediaAction(name: actionClose),
+        ),
+    ];
+  }
+
+  List<int> _buildCompactActionIndices(List<MediaControl> controls) {
+    final transportStart = (_showLike ? 1 : 0) + (_showDislike ? 1 : 0);
+    if (transportStart + 2 >= controls.length) {
+      return const [0, 1, 2];
+    }
+    return [transportStart, transportStart + 1, transportStart + 2];
+  }
+
+  void _emitPlaybackState({
+    required AudioProcessingState processingState,
+    required bool playing,
+    required Duration updatePosition,
+    required Duration bufferedPosition,
+    required double speed,
+    required int? queueIndex,
+  }) {
+    final controls = _buildNotificationControls(playing: playing);
     playbackState.add(playbackState.value.copyWith(
-      controls: [
-        MediaControl.skipToPrevious,
-        MediaControl.play,
-        MediaControl.skipToNext,
-      ],
+      controls: controls,
       systemActions: const {
         MediaAction.seek,
+        MediaAction.setRepeatMode,
+        MediaAction.setShuffleMode,
       },
-      androidCompactActionIndices: const [0, 1, 2],
+      androidCompactActionIndices: _buildCompactActionIndices(controls),
+      repeatMode: _toAudioServiceRepeatMode(_repeatMode),
+      shuffleMode: _shuffleEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none,
+      processingState: processingState,
+      playing: playing,
+      updatePosition: updatePosition,
+      bufferedPosition: bufferedPosition,
+      speed: speed,
+      queueIndex: queueIndex,
+    ));
+  }
+
+  void init() {
+    _isInitialized = true;
+    _emitPlaybackState(
       processingState: AudioProcessingState.idle,
       playing: false,
-    ));
+      updatePosition: Duration.zero,
+      bufferedPosition: Duration.zero,
+      speed: _currentSpeed,
+      queueIndex: null,
+    );
 
     // ADR-001 §10.2: only the ACTIVE player may declare a natural end.
     _playerAStateSub = _playerA.processingStateStream.listen((state) {
@@ -357,27 +531,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
 
     final windowLength = queue.value.length;
-    final int? windowQueueIndex = windowLength == 0
+    final int? windowQueueIndex = (_isEnded || windowLength == 0)
         ? null
         : (_currentIndex - _mediaQueueWindowStart).clamp(0, windowLength - 1);
 
-    playbackState.add(playbackState.value.copyWith(
-      controls: [
-        MediaControl.skipToPrevious,
-        if (playing) MediaControl.pause else MediaControl.play,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {
-        MediaAction.seek,
-      },
-      androidCompactActionIndices: const [0, 1, 2],
+    _emitPlaybackState(
       processingState: processingState,
       playing: playing,
       updatePosition: _activePlayer.position,
       bufferedPosition: _activePlayer.bufferedPosition,
       speed: _activePlayer.speed,
       queueIndex: windowQueueIndex,
-    ));
+    );
   }
 
   void _onPlayerStreamError(Object error, StackTrace stackTrace) {
@@ -693,16 +858,14 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _currentIndex = _queue.isEmpty ? 0 : _queue.length - 1;
       await _updateMediaSessionWindow();
       mediaItem.add(null);
-      playbackState.add(playbackState.value.copyWith(
-        controls: [
-          MediaControl.skipToPrevious,
-          MediaControl.play,
-          MediaControl.skipToNext,
-        ],
+      _emitPlaybackState(
         processingState: AudioProcessingState.idle,
         playing: false,
+        updatePosition: Duration.zero,
+        bufferedPosition: Duration.zero,
+        speed: _currentSpeed,
         queueIndex: null,
-      ));
+      );
       return;
     }
 
@@ -730,12 +893,17 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         await _stopPlayerIfNeeded(_playerA);
         await _stopPlayerIfNeeded(_inactivePlayer);
         _currentLoadedSongId = null;
-        playbackState.add(playbackState.value.copyWith(
+        _emitPlaybackState(
           processingState: AudioProcessingState.idle,
           playing: false,
-          queueIndex: (_currentIndex - _mediaQueueWindowStart)
-              .clamp(0, max(0, queue.value.length - 1)),
-        ));
+          updatePosition: Duration.zero,
+          bufferedPosition: Duration.zero,
+          speed: _currentSpeed,
+          queueIndex: queue.value.isEmpty
+              ? null
+              : (_currentIndex - _mediaQueueWindowStart)
+                  .clamp(0, queue.value.length - 1),
+        );
         rethrow;
       } finally {
         loadWatch.stop();
@@ -757,6 +925,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // and probe the next track.
     final nextIndex = _getNextIndex();
     _schedulePreloadInactiveSlot(nextIndex);
+    _broadcastState();
 
     totalWatch.stop();
     CrashLogger.logEvent(
@@ -793,16 +962,20 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await _stopPlayerIfNeeded(_playerA);
       await _stopPlayerIfNeeded(_playerB);
       _currentLoadedSongId = null;
-      playbackState.add(playbackState.value.copyWith(
+      _emitPlaybackState(
         processingState: AudioProcessingState.idle,
         playing: false,
+        updatePosition: Duration.zero,
+        bufferedPosition: Duration.zero,
+        speed: _currentSpeed,
         queueIndex: 0,
-      ));
+      );
       rethrow;
     }
     _isPlayerAActive = true;
     _switchActivePlayer();
     await _stopPlayerIfNeeded(_playerB);
+    _broadcastState();
   }
 
   void _onNaturalEnd() {
@@ -1323,6 +1496,65 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     } finally {
       _isSkipping = false;
     }
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    final target = switch (repeatMode) {
+      AudioServiceRepeatMode.none => RepeatMode.off,
+      AudioServiceRepeatMode.one => RepeatMode.one,
+      AudioServiceRepeatMode.all ||
+      AudioServiceRepeatMode.group =>
+        RepeatMode.all,
+    };
+    if (target != _repeatMode) {
+      if (onSetRepeatMode != null) {
+        onSetRepeatMode!.call(target);
+      } else {
+        onCycleRepeat?.call();
+      }
+    }
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    final enabled = shuffleMode != AudioServiceShuffleMode.none;
+    if (enabled != _shuffleEnabled) {
+      onToggleShuffle?.call();
+    }
+  }
+
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    switch (name) {
+      case actionLike:
+        onToggleLike?.call();
+      case actionDislike:
+        onToggleDislike?.call();
+      case actionShuffle:
+        onToggleShuffle?.call();
+      case actionRepeat:
+        onCycleRepeat?.call();
+      case actionClose:
+        if (onCloseRequested != null) {
+          onCloseRequested!.call();
+        } else {
+          await stop();
+        }
+      default:
+        return super.customAction(name, extras);
+    }
+  }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    if (_stopOnTaskRemoved) {
+      await stop();
+    }
+    await super.onTaskRemoved();
   }
 
   @override

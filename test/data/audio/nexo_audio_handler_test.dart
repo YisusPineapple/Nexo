@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/data/audio/audio_player_repository_impl.dart';
 import 'package:nexo/data/audio/nexo_audio_handler.dart';
+import 'package:nexo/domain/entities/app_preferences.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/crossfade_config.dart';
+import 'package:nexo/domain/entities/item_interaction.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
 import 'package:nexo/domain/entities/silence_trim_points.dart';
 import 'package:nexo/domain/entities/song.dart';
@@ -1065,6 +1068,220 @@ void main() {
         handler.getActualCrossfadeDurationForTest(),
         const Duration(seconds: 8),
       );
+    });
+  });
+
+  group('NexoAudioHandler — Phase 2 notification controls & onTaskRemoved', () {
+    late _FakeAudioPlayerPort playerA;
+    late _FakeAudioPlayerPort playerB;
+    late NexoAudioHandler handler;
+
+    setUp(() {
+      playerA = _FakeAudioPlayerPort();
+      playerB = _FakeAudioPlayerPort();
+      handler = NexoAudioHandler.forTest(
+        playerA: playerA,
+        playerB: playerB,
+      );
+      handler.init();
+    });
+
+    tearDown(() async {
+      await handler.dispose();
+    });
+
+    test(
+        'default notification places Like on far left, Repeat on far right, '
+        'and keeps compact indices on transport controls', () async {
+      final initialState = handler.playbackState.value;
+      expect(initialState.controls, hasLength(5));
+      expect(
+        initialState.controls[0].customAction?.name,
+        NexoAudioHandler.actionLike,
+      );
+      expect(initialState.controls[0].androidIcon, 'drawable/ic_notif_like');
+      expect(initialState.controls[1], MediaControl.skipToPrevious);
+      expect(initialState.controls[2], MediaControl.play);
+      expect(initialState.controls[3], MediaControl.skipToNext);
+      expect(
+        initialState.controls[4].customAction?.name,
+        NexoAudioHandler.actionRepeat,
+      );
+      expect(initialState.controls[4].androidIcon, 'drawable/ic_notif_repeat');
+      expect(initialState.androidCompactActionIndices, [1, 2, 3]);
+
+      await handler.syncQueue([_song(1), _song(2)], 0, RepeatMode.all);
+      await handler.play();
+      await pumpEventQueue();
+
+      final playingState = handler.playbackState.value;
+      expect(playingState.controls[2], MediaControl.pause);
+      expect(
+        playingState.controls[4].androidIcon,
+        'drawable/ic_notif_repeat_all',
+      );
+      expect(playingState.repeatMode, AudioServiceRepeatMode.all);
+      expect(playingState.androidCompactActionIndices, [1, 2, 3]);
+    });
+
+    test(
+        'setNotificationPreferences updates extra buttons live and recalculates '
+        'compact action indices', () async {
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(
+          notificationShowLike: false,
+          notificationShowDislike: false,
+          notificationShowShuffle: false,
+          notificationShowRepeat: false,
+          notificationShowClose: false,
+        ),
+      );
+
+      final minimalState = handler.playbackState.value;
+      expect(minimalState.controls, [
+        MediaControl.skipToPrevious,
+        MediaControl.play,
+        MediaControl.skipToNext,
+      ]);
+      expect(minimalState.androidCompactActionIndices, [0, 1, 2]);
+
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(
+          notificationShowLike: true,
+          notificationShowDislike: true,
+          notificationShowShuffle: true,
+          notificationShowRepeat: true,
+          notificationShowClose: true,
+        ),
+      );
+
+      final fullState = handler.playbackState.value;
+      expect(fullState.controls, hasLength(8));
+      expect(
+        fullState.controls.map((c) => c.customAction?.name).toList(),
+        [
+          NexoAudioHandler.actionLike,
+          NexoAudioHandler.actionDislike,
+          null,
+          null,
+          null,
+          NexoAudioHandler.actionShuffle,
+          NexoAudioHandler.actionRepeat,
+          NexoAudioHandler.actionClose,
+        ],
+      );
+      expect(fullState.controls[2], MediaControl.skipToPrevious);
+      expect(fullState.controls[3], MediaControl.play);
+      expect(fullState.controls[4], MediaControl.skipToNext);
+      expect(fullState.androidCompactActionIndices, [2, 3, 4]);
+    });
+
+    test(
+        'interaction, shuffle, and repeat changes update icons and '
+        'PlaybackState flags live', () async {
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(
+          notificationShowLike: true,
+          notificationShowDislike: true,
+          notificationShowShuffle: true,
+          notificationShowRepeat: true,
+        ),
+      );
+
+      handler.setCurrentSongInteraction(InteractionType.like);
+      var state = handler.playbackState.value;
+      expect(state.controls[0].androidIcon, 'drawable/ic_notif_like_filled');
+      expect(state.controls[0].label, 'Unlike');
+      expect(state.controls[1].androidIcon, 'drawable/ic_notif_dislike');
+
+      handler.setCurrentSongInteraction(InteractionType.dislike);
+      state = handler.playbackState.value;
+      expect(state.controls[0].androidIcon, 'drawable/ic_notif_like');
+      expect(
+        state.controls[1].androidIcon,
+        'drawable/ic_notif_dislike_filled',
+      );
+      expect(state.controls[1].label, 'Remove Dislike');
+
+      handler.setShuffleEnabled(true);
+      state = handler.playbackState.value;
+      expect(state.controls[5].androidIcon, 'drawable/ic_notif_shuffle_on');
+      expect(state.controls[5].label, 'Shuffle On');
+      expect(state.shuffleMode, AudioServiceShuffleMode.all);
+
+      await handler.syncQueue([_song(1)], 0, RepeatMode.one);
+      state = handler.playbackState.value;
+      expect(state.controls[6].androidIcon, 'drawable/ic_notif_repeat_one');
+      expect(state.controls[6].label, 'Repeat One');
+      expect(state.repeatMode, AudioServiceRepeatMode.one);
+    });
+
+    test(
+        'customAction and standard transport repeat/shuffle setters invoke '
+        'registered callbacks and close falls back to stop', () async {
+      var likeCalls = 0;
+      var dislikeCalls = 0;
+      var shuffleCalls = 0;
+      var cycleRepeatCalls = 0;
+      RepeatMode? explicitRepeat;
+      var closeCalls = 0;
+
+      handler.onToggleLike = () => likeCalls++;
+      handler.onToggleDislike = () => dislikeCalls++;
+      handler.onToggleShuffle = () => shuffleCalls++;
+      handler.onCycleRepeat = () => cycleRepeatCalls++;
+      handler.onSetRepeatMode = (mode) => explicitRepeat = mode;
+      handler.onCloseRequested = () => closeCalls++;
+
+      await handler.customAction(NexoAudioHandler.actionLike);
+      await handler.customAction(NexoAudioHandler.actionDislike);
+      await handler.customAction(NexoAudioHandler.actionShuffle);
+      await handler.customAction(NexoAudioHandler.actionRepeat);
+      await handler.customAction(NexoAudioHandler.actionClose);
+
+      expect(likeCalls, 1);
+      expect(dislikeCalls, 1);
+      expect(shuffleCalls, 1);
+      expect(cycleRepeatCalls, 1);
+      expect(closeCalls, 1);
+
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+      expect(explicitRepeat, RepeatMode.one);
+
+      await handler.setShuffleMode(AudioServiceShuffleMode.all);
+      expect(shuffleCalls, 2);
+
+      // Without an onCloseRequested callback, actionClose stops playback.
+      handler.onCloseRequested = null;
+      await handler.syncQueue([_song(1)], 0, RepeatMode.off);
+      await handler.play();
+      await handler.customAction(NexoAudioHandler.actionClose);
+
+      expect(playerA.playing, isFalse);
+      expect(playerA.stopCount, greaterThanOrEqualTo(1));
+    });
+
+    test('onTaskRemoved respects stopOnTaskRemoved preference', () async {
+      await handler.syncQueue([_song(1)], 0, RepeatMode.off);
+      await handler.play();
+      playerA.stopCount = 0;
+
+      // Default (false): keeps playback alive when cleared from recents.
+      await handler.onTaskRemoved();
+      expect(playerA.playing, isTrue);
+      expect(playerA.stopCount, 0);
+
+      // Enabled (true): stops playback and latches ended.
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(stopOnTaskRemoved: true),
+      );
+      await handler.onTaskRemoved();
+      expect(playerA.playing, isFalse);
+      expect(playerA.stopCount, 1);
+
+      final playsBefore = playerA.playCount;
+      await handler.play();
+      expect(playerA.playCount, playsBefore);
     });
   });
 

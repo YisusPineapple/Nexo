@@ -991,6 +991,102 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ],
               ),
+              if (Platform.isAndroid)
+                _SettingsGroup(
+                  title: 'Notification Controls',
+                  children: [
+                    SwitchListTile(
+                      title: const Text('Like Button'),
+                      subtitle: const Text(
+                        'Show favorite toggle on the left side of the notification',
+                      ),
+                      value: prefs.notificationShowLike,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleNotificationLike(val),
+                      ),
+                    ),
+                    const _GroupDivider(),
+                    SwitchListTile(
+                      title: const Text('Dislike Button'),
+                      subtitle: const Text(
+                        'Show dislike toggle beside the Like button',
+                      ),
+                      value: prefs.notificationShowDislike,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleNotificationDislike(val),
+                      ),
+                    ),
+                    const _GroupDivider(),
+                    SwitchListTile(
+                      title: const Text('Shuffle Button'),
+                      subtitle: const Text(
+                        'Show shuffle toggle in expanded notification controls',
+                      ),
+                      value: prefs.notificationShowShuffle,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleNotificationShuffle(val),
+                      ),
+                    ),
+                    const _GroupDivider(),
+                    SwitchListTile(
+                      title: const Text('Repeat Button'),
+                      subtitle: const Text(
+                        'Show repeat mode button on the right side of the notification',
+                      ),
+                      value: prefs.notificationShowRepeat,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleNotificationRepeat(val),
+                      ),
+                    ),
+                    const _GroupDivider(),
+                    SwitchListTile(
+                      title: const Text('Close Button'),
+                      subtitle: const Text(
+                        'Show close action to stop playback and dismiss notification',
+                      ),
+                      value: prefs.notificationShowClose,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleNotificationClose(val),
+                      ),
+                    ),
+                    const _GroupDivider(),
+                    SwitchListTile(
+                      title: const Text('Stop When Cleared from Recents'),
+                      subtitle: const Text(
+                        'Stops playback if Nexo is swiped away from recent apps '
+                        '(off keeps playing in background)',
+                      ),
+                      value: prefs.stopOnTaskRemoved,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleStopOnTaskRemoved(val),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      child: Text(
+                        'Android may limit how many extra buttons appear at once '
+                        'depending on your OS version. Compact mode always keeps '
+                        'Previous, Play/Pause, and Next.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               _SettingsGroup(
                 title: 'System & Permissions',
                 children: [

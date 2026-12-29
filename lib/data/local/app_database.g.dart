@@ -3913,6 +3913,66 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(60));
+  static const VerificationMeta _notificationShowLikeMeta =
+      const VerificationMeta('notificationShowLike');
+  @override
+  late final GeneratedColumn<bool> notificationShowLike = GeneratedColumn<bool>(
+      'notification_show_like', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("notification_show_like" IN (0, 1))'),
+      defaultValue: const Constant(true));
+  static const VerificationMeta _notificationShowDislikeMeta =
+      const VerificationMeta('notificationShowDislike');
+  @override
+  late final GeneratedColumn<bool> notificationShowDislike =
+      GeneratedColumn<bool>('notification_show_dislike', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("notification_show_dislike" IN (0, 1))'),
+          defaultValue: const Constant(false));
+  static const VerificationMeta _notificationShowShuffleMeta =
+      const VerificationMeta('notificationShowShuffle');
+  @override
+  late final GeneratedColumn<bool> notificationShowShuffle =
+      GeneratedColumn<bool>('notification_show_shuffle', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("notification_show_shuffle" IN (0, 1))'),
+          defaultValue: const Constant(false));
+  static const VerificationMeta _notificationShowRepeatMeta =
+      const VerificationMeta('notificationShowRepeat');
+  @override
+  late final GeneratedColumn<bool> notificationShowRepeat =
+      GeneratedColumn<bool>('notification_show_repeat', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("notification_show_repeat" IN (0, 1))'),
+          defaultValue: const Constant(true));
+  static const VerificationMeta _notificationShowCloseMeta =
+      const VerificationMeta('notificationShowClose');
+  @override
+  late final GeneratedColumn<bool> notificationShowClose =
+      GeneratedColumn<bool>('notification_show_close', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("notification_show_close" IN (0, 1))'),
+          defaultValue: const Constant(false));
+  static const VerificationMeta _stopOnTaskRemovedMeta =
+      const VerificationMeta('stopOnTaskRemoved');
+  @override
+  late final GeneratedColumn<bool> stopOnTaskRemoved = GeneratedColumn<bool>(
+      'stop_on_task_removed', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("stop_on_task_removed" IN (0, 1))'),
+      defaultValue: const Constant(false));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -3927,7 +3987,13 @@ class $AppPreferencesTableTable extends AppPreferencesTable
         playLogThreshold,
         playLogThresholdPercent,
         playLogMaxCapMinutes,
-        playLogMaxCapSeconds
+        playLogMaxCapSeconds,
+        notificationShowLike,
+        notificationShowDislike,
+        notificationShowShuffle,
+        notificationShowRepeat,
+        notificationShowClose,
+        stopOnTaskRemoved
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3985,6 +4051,44 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           playLogMaxCapSeconds.isAcceptableOrUnknown(
               data['play_log_max_cap_seconds']!, _playLogMaxCapSecondsMeta));
     }
+    if (data.containsKey('notification_show_like')) {
+      context.handle(
+          _notificationShowLikeMeta,
+          notificationShowLike.isAcceptableOrUnknown(
+              data['notification_show_like']!, _notificationShowLikeMeta));
+    }
+    if (data.containsKey('notification_show_dislike')) {
+      context.handle(
+          _notificationShowDislikeMeta,
+          notificationShowDislike.isAcceptableOrUnknown(
+              data['notification_show_dislike']!,
+              _notificationShowDislikeMeta));
+    }
+    if (data.containsKey('notification_show_shuffle')) {
+      context.handle(
+          _notificationShowShuffleMeta,
+          notificationShowShuffle.isAcceptableOrUnknown(
+              data['notification_show_shuffle']!,
+              _notificationShowShuffleMeta));
+    }
+    if (data.containsKey('notification_show_repeat')) {
+      context.handle(
+          _notificationShowRepeatMeta,
+          notificationShowRepeat.isAcceptableOrUnknown(
+              data['notification_show_repeat']!, _notificationShowRepeatMeta));
+    }
+    if (data.containsKey('notification_show_close')) {
+      context.handle(
+          _notificationShowCloseMeta,
+          notificationShowClose.isAcceptableOrUnknown(
+              data['notification_show_close']!, _notificationShowCloseMeta));
+    }
+    if (data.containsKey('stop_on_task_removed')) {
+      context.handle(
+          _stopOnTaskRemovedMeta,
+          stopOnTaskRemoved.isAcceptableOrUnknown(
+              data['stop_on_task_removed']!, _stopOnTaskRemovedMeta));
+    }
     return context;
   }
 
@@ -4027,6 +4131,22 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           data['${effectivePrefix}play_log_max_cap_minutes'])!,
       playLogMaxCapSeconds: attachedDatabase.typeMapping.read(DriftSqlType.int,
           data['${effectivePrefix}play_log_max_cap_seconds'])!,
+      notificationShowLike: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}notification_show_like'])!,
+      notificationShowDislike: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}notification_show_dislike'])!,
+      notificationShowShuffle: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}notification_show_shuffle'])!,
+      notificationShowRepeat: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}notification_show_repeat'])!,
+      notificationShowClose: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}notification_show_close'])!,
+      stopOnTaskRemoved: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}stop_on_task_removed'])!,
     );
   }
 
@@ -4070,6 +4190,14 @@ class AppPreferencesRow extends DataClass
 
   /// Max seconds cap (0..300 in 15s steps) for long tracks (`0` = no cap).
   final int playLogMaxCapSeconds;
+
+  /// Schema-23 configurable Android notification buttons & task removal policy.
+  final bool notificationShowLike;
+  final bool notificationShowDislike;
+  final bool notificationShowShuffle;
+  final bool notificationShowRepeat;
+  final bool notificationShowClose;
+  final bool stopOnTaskRemoved;
   const AppPreferencesRow(
       {required this.id,
       required this.isOnboardingCompleted,
@@ -4083,7 +4211,13 @@ class AppPreferencesRow extends DataClass
       required this.playLogThreshold,
       required this.playLogThresholdPercent,
       required this.playLogMaxCapMinutes,
-      required this.playLogMaxCapSeconds});
+      required this.playLogMaxCapSeconds,
+      required this.notificationShowLike,
+      required this.notificationShowDislike,
+      required this.notificationShowShuffle,
+      required this.notificationShowRepeat,
+      required this.notificationShowClose,
+      required this.stopOnTaskRemoved});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -4119,6 +4253,12 @@ class AppPreferencesRow extends DataClass
     map['play_log_threshold_percent'] = Variable<int>(playLogThresholdPercent);
     map['play_log_max_cap_minutes'] = Variable<int>(playLogMaxCapMinutes);
     map['play_log_max_cap_seconds'] = Variable<int>(playLogMaxCapSeconds);
+    map['notification_show_like'] = Variable<bool>(notificationShowLike);
+    map['notification_show_dislike'] = Variable<bool>(notificationShowDislike);
+    map['notification_show_shuffle'] = Variable<bool>(notificationShowShuffle);
+    map['notification_show_repeat'] = Variable<bool>(notificationShowRepeat);
+    map['notification_show_close'] = Variable<bool>(notificationShowClose);
+    map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved);
     return map;
   }
 
@@ -4137,6 +4277,12 @@ class AppPreferencesRow extends DataClass
       playLogThresholdPercent: Value(playLogThresholdPercent),
       playLogMaxCapMinutes: Value(playLogMaxCapMinutes),
       playLogMaxCapSeconds: Value(playLogMaxCapSeconds),
+      notificationShowLike: Value(notificationShowLike),
+      notificationShowDislike: Value(notificationShowDislike),
+      notificationShowShuffle: Value(notificationShowShuffle),
+      notificationShowRepeat: Value(notificationShowRepeat),
+      notificationShowClose: Value(notificationShowClose),
+      stopOnTaskRemoved: Value(stopOnTaskRemoved),
     );
   }
 
@@ -4166,6 +4312,17 @@ class AppPreferencesRow extends DataClass
           serializer.fromJson<int>(json['playLogMaxCapMinutes']),
       playLogMaxCapSeconds:
           serializer.fromJson<int>(json['playLogMaxCapSeconds']),
+      notificationShowLike:
+          serializer.fromJson<bool>(json['notificationShowLike']),
+      notificationShowDislike:
+          serializer.fromJson<bool>(json['notificationShowDislike']),
+      notificationShowShuffle:
+          serializer.fromJson<bool>(json['notificationShowShuffle']),
+      notificationShowRepeat:
+          serializer.fromJson<bool>(json['notificationShowRepeat']),
+      notificationShowClose:
+          serializer.fromJson<bool>(json['notificationShowClose']),
+      stopOnTaskRemoved: serializer.fromJson<bool>(json['stopOnTaskRemoved']),
     );
   }
   @override
@@ -4187,6 +4344,14 @@ class AppPreferencesRow extends DataClass
           serializer.toJson<int>(playLogThresholdPercent),
       'playLogMaxCapMinutes': serializer.toJson<int>(playLogMaxCapMinutes),
       'playLogMaxCapSeconds': serializer.toJson<int>(playLogMaxCapSeconds),
+      'notificationShowLike': serializer.toJson<bool>(notificationShowLike),
+      'notificationShowDislike':
+          serializer.toJson<bool>(notificationShowDislike),
+      'notificationShowShuffle':
+          serializer.toJson<bool>(notificationShowShuffle),
+      'notificationShowRepeat': serializer.toJson<bool>(notificationShowRepeat),
+      'notificationShowClose': serializer.toJson<bool>(notificationShowClose),
+      'stopOnTaskRemoved': serializer.toJson<bool>(stopOnTaskRemoved),
     };
   }
 
@@ -4203,7 +4368,13 @@ class AppPreferencesRow extends DataClass
           PlayLogThreshold? playLogThreshold,
           int? playLogThresholdPercent,
           int? playLogMaxCapMinutes,
-          int? playLogMaxCapSeconds}) =>
+          int? playLogMaxCapSeconds,
+          bool? notificationShowLike,
+          bool? notificationShowDislike,
+          bool? notificationShowShuffle,
+          bool? notificationShowRepeat,
+          bool? notificationShowClose,
+          bool? stopOnTaskRemoved}) =>
       AppPreferencesRow(
         id: id ?? this.id,
         isOnboardingCompleted:
@@ -4220,6 +4391,16 @@ class AppPreferencesRow extends DataClass
             playLogThresholdPercent ?? this.playLogThresholdPercent,
         playLogMaxCapMinutes: playLogMaxCapMinutes ?? this.playLogMaxCapMinutes,
         playLogMaxCapSeconds: playLogMaxCapSeconds ?? this.playLogMaxCapSeconds,
+        notificationShowLike: notificationShowLike ?? this.notificationShowLike,
+        notificationShowDislike:
+            notificationShowDislike ?? this.notificationShowDislike,
+        notificationShowShuffle:
+            notificationShowShuffle ?? this.notificationShowShuffle,
+        notificationShowRepeat:
+            notificationShowRepeat ?? this.notificationShowRepeat,
+        notificationShowClose:
+            notificationShowClose ?? this.notificationShowClose,
+        stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
       );
   AppPreferencesRow copyWithCompanion(AppPreferencesTableCompanion data) {
     return AppPreferencesRow(
@@ -4258,6 +4439,24 @@ class AppPreferencesRow extends DataClass
       playLogMaxCapSeconds: data.playLogMaxCapSeconds.present
           ? data.playLogMaxCapSeconds.value
           : this.playLogMaxCapSeconds,
+      notificationShowLike: data.notificationShowLike.present
+          ? data.notificationShowLike.value
+          : this.notificationShowLike,
+      notificationShowDislike: data.notificationShowDislike.present
+          ? data.notificationShowDislike.value
+          : this.notificationShowDislike,
+      notificationShowShuffle: data.notificationShowShuffle.present
+          ? data.notificationShowShuffle.value
+          : this.notificationShowShuffle,
+      notificationShowRepeat: data.notificationShowRepeat.present
+          ? data.notificationShowRepeat.value
+          : this.notificationShowRepeat,
+      notificationShowClose: data.notificationShowClose.present
+          ? data.notificationShowClose.value
+          : this.notificationShowClose,
+      stopOnTaskRemoved: data.stopOnTaskRemoved.present
+          ? data.stopOnTaskRemoved.value
+          : this.stopOnTaskRemoved,
     );
   }
 
@@ -4276,7 +4475,13 @@ class AppPreferencesRow extends DataClass
           ..write('playLogThreshold: $playLogThreshold, ')
           ..write('playLogThresholdPercent: $playLogThresholdPercent, ')
           ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes, ')
-          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds')
+          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds, ')
+          ..write('notificationShowLike: $notificationShowLike, ')
+          ..write('notificationShowDislike: $notificationShowDislike, ')
+          ..write('notificationShowShuffle: $notificationShowShuffle, ')
+          ..write('notificationShowRepeat: $notificationShowRepeat, ')
+          ..write('notificationShowClose: $notificationShowClose, ')
+          ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
           ..write(')'))
         .toString();
   }
@@ -4295,7 +4500,13 @@ class AppPreferencesRow extends DataClass
       playLogThreshold,
       playLogThresholdPercent,
       playLogMaxCapMinutes,
-      playLogMaxCapSeconds);
+      playLogMaxCapSeconds,
+      notificationShowLike,
+      notificationShowDislike,
+      notificationShowShuffle,
+      notificationShowRepeat,
+      notificationShowClose,
+      stopOnTaskRemoved);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4312,7 +4523,13 @@ class AppPreferencesRow extends DataClass
           other.playLogThreshold == this.playLogThreshold &&
           other.playLogThresholdPercent == this.playLogThresholdPercent &&
           other.playLogMaxCapMinutes == this.playLogMaxCapMinutes &&
-          other.playLogMaxCapSeconds == this.playLogMaxCapSeconds);
+          other.playLogMaxCapSeconds == this.playLogMaxCapSeconds &&
+          other.notificationShowLike == this.notificationShowLike &&
+          other.notificationShowDislike == this.notificationShowDislike &&
+          other.notificationShowShuffle == this.notificationShowShuffle &&
+          other.notificationShowRepeat == this.notificationShowRepeat &&
+          other.notificationShowClose == this.notificationShowClose &&
+          other.stopOnTaskRemoved == this.stopOnTaskRemoved);
 }
 
 class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
@@ -4329,6 +4546,12 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
   final Value<int> playLogThresholdPercent;
   final Value<int> playLogMaxCapMinutes;
   final Value<int> playLogMaxCapSeconds;
+  final Value<bool> notificationShowLike;
+  final Value<bool> notificationShowDislike;
+  final Value<bool> notificationShowShuffle;
+  final Value<bool> notificationShowRepeat;
+  final Value<bool> notificationShowClose;
+  final Value<bool> stopOnTaskRemoved;
   const AppPreferencesTableCompanion({
     this.id = const Value.absent(),
     this.isOnboardingCompleted = const Value.absent(),
@@ -4343,6 +4566,12 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.playLogThresholdPercent = const Value.absent(),
     this.playLogMaxCapMinutes = const Value.absent(),
     this.playLogMaxCapSeconds = const Value.absent(),
+    this.notificationShowLike = const Value.absent(),
+    this.notificationShowDislike = const Value.absent(),
+    this.notificationShowShuffle = const Value.absent(),
+    this.notificationShowRepeat = const Value.absent(),
+    this.notificationShowClose = const Value.absent(),
+    this.stopOnTaskRemoved = const Value.absent(),
   });
   AppPreferencesTableCompanion.insert({
     this.id = const Value.absent(),
@@ -4358,6 +4587,12 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.playLogThresholdPercent = const Value.absent(),
     this.playLogMaxCapMinutes = const Value.absent(),
     this.playLogMaxCapSeconds = const Value.absent(),
+    this.notificationShowLike = const Value.absent(),
+    this.notificationShowDislike = const Value.absent(),
+    this.notificationShowShuffle = const Value.absent(),
+    this.notificationShowRepeat = const Value.absent(),
+    this.notificationShowClose = const Value.absent(),
+    this.stopOnTaskRemoved = const Value.absent(),
   })  : performanceProfile = Value(performanceProfile),
         themeMode = Value(themeMode);
   static Insertable<AppPreferencesRow> custom({
@@ -4374,6 +4609,12 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     Expression<int>? playLogThresholdPercent,
     Expression<int>? playLogMaxCapMinutes,
     Expression<int>? playLogMaxCapSeconds,
+    Expression<bool>? notificationShowLike,
+    Expression<bool>? notificationShowDislike,
+    Expression<bool>? notificationShowShuffle,
+    Expression<bool>? notificationShowRepeat,
+    Expression<bool>? notificationShowClose,
+    Expression<bool>? stopOnTaskRemoved,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4394,6 +4635,17 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
         'play_log_max_cap_minutes': playLogMaxCapMinutes,
       if (playLogMaxCapSeconds != null)
         'play_log_max_cap_seconds': playLogMaxCapSeconds,
+      if (notificationShowLike != null)
+        'notification_show_like': notificationShowLike,
+      if (notificationShowDislike != null)
+        'notification_show_dislike': notificationShowDislike,
+      if (notificationShowShuffle != null)
+        'notification_show_shuffle': notificationShowShuffle,
+      if (notificationShowRepeat != null)
+        'notification_show_repeat': notificationShowRepeat,
+      if (notificationShowClose != null)
+        'notification_show_close': notificationShowClose,
+      if (stopOnTaskRemoved != null) 'stop_on_task_removed': stopOnTaskRemoved,
     });
   }
 
@@ -4410,7 +4662,13 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       Value<PlayLogThreshold>? playLogThreshold,
       Value<int>? playLogThresholdPercent,
       Value<int>? playLogMaxCapMinutes,
-      Value<int>? playLogMaxCapSeconds}) {
+      Value<int>? playLogMaxCapSeconds,
+      Value<bool>? notificationShowLike,
+      Value<bool>? notificationShowDislike,
+      Value<bool>? notificationShowShuffle,
+      Value<bool>? notificationShowRepeat,
+      Value<bool>? notificationShowClose,
+      Value<bool>? stopOnTaskRemoved}) {
     return AppPreferencesTableCompanion(
       id: id ?? this.id,
       isOnboardingCompleted:
@@ -4427,6 +4685,16 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           playLogThresholdPercent ?? this.playLogThresholdPercent,
       playLogMaxCapMinutes: playLogMaxCapMinutes ?? this.playLogMaxCapMinutes,
       playLogMaxCapSeconds: playLogMaxCapSeconds ?? this.playLogMaxCapSeconds,
+      notificationShowLike: notificationShowLike ?? this.notificationShowLike,
+      notificationShowDislike:
+          notificationShowDislike ?? this.notificationShowDislike,
+      notificationShowShuffle:
+          notificationShowShuffle ?? this.notificationShowShuffle,
+      notificationShowRepeat:
+          notificationShowRepeat ?? this.notificationShowRepeat,
+      notificationShowClose:
+          notificationShowClose ?? this.notificationShowClose,
+      stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
     );
   }
 
@@ -4486,6 +4754,29 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       map['play_log_max_cap_seconds'] =
           Variable<int>(playLogMaxCapSeconds.value);
     }
+    if (notificationShowLike.present) {
+      map['notification_show_like'] =
+          Variable<bool>(notificationShowLike.value);
+    }
+    if (notificationShowDislike.present) {
+      map['notification_show_dislike'] =
+          Variable<bool>(notificationShowDislike.value);
+    }
+    if (notificationShowShuffle.present) {
+      map['notification_show_shuffle'] =
+          Variable<bool>(notificationShowShuffle.value);
+    }
+    if (notificationShowRepeat.present) {
+      map['notification_show_repeat'] =
+          Variable<bool>(notificationShowRepeat.value);
+    }
+    if (notificationShowClose.present) {
+      map['notification_show_close'] =
+          Variable<bool>(notificationShowClose.value);
+    }
+    if (stopOnTaskRemoved.present) {
+      map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved.value);
+    }
     return map;
   }
 
@@ -4504,7 +4795,13 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           ..write('playLogThreshold: $playLogThreshold, ')
           ..write('playLogThresholdPercent: $playLogThresholdPercent, ')
           ..write('playLogMaxCapMinutes: $playLogMaxCapMinutes, ')
-          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds')
+          ..write('playLogMaxCapSeconds: $playLogMaxCapSeconds, ')
+          ..write('notificationShowLike: $notificationShowLike, ')
+          ..write('notificationShowDislike: $notificationShowDislike, ')
+          ..write('notificationShowShuffle: $notificationShowShuffle, ')
+          ..write('notificationShowRepeat: $notificationShowRepeat, ')
+          ..write('notificationShowClose: $notificationShowClose, ')
+          ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
           ..write(')'))
         .toString();
   }
@@ -7717,6 +8014,12 @@ typedef $$AppPreferencesTableTableCreateCompanionBuilder
   Value<int> playLogThresholdPercent,
   Value<int> playLogMaxCapMinutes,
   Value<int> playLogMaxCapSeconds,
+  Value<bool> notificationShowLike,
+  Value<bool> notificationShowDislike,
+  Value<bool> notificationShowShuffle,
+  Value<bool> notificationShowRepeat,
+  Value<bool> notificationShowClose,
+  Value<bool> stopOnTaskRemoved,
 });
 typedef $$AppPreferencesTableTableUpdateCompanionBuilder
     = AppPreferencesTableCompanion Function({
@@ -7733,6 +8036,12 @@ typedef $$AppPreferencesTableTableUpdateCompanionBuilder
   Value<int> playLogThresholdPercent,
   Value<int> playLogMaxCapMinutes,
   Value<int> playLogMaxCapSeconds,
+  Value<bool> notificationShowLike,
+  Value<bool> notificationShowDislike,
+  Value<bool> notificationShowShuffle,
+  Value<bool> notificationShowRepeat,
+  Value<bool> notificationShowClose,
+  Value<bool> stopOnTaskRemoved,
 });
 
 class $$AppPreferencesTableTableFilterComposer
@@ -7798,6 +8107,30 @@ class $$AppPreferencesTableTableFilterComposer
   ColumnFilters<int> get playLogMaxCapSeconds => $composableBuilder(
       column: $table.playLogMaxCapSeconds,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get notificationShowLike => $composableBuilder(
+      column: $table.notificationShowLike,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get notificationShowDislike => $composableBuilder(
+      column: $table.notificationShowDislike,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get notificationShowShuffle => $composableBuilder(
+      column: $table.notificationShowShuffle,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get notificationShowRepeat => $composableBuilder(
+      column: $table.notificationShowRepeat,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get notificationShowClose => $composableBuilder(
+      column: $table.notificationShowClose,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get stopOnTaskRemoved => $composableBuilder(
+      column: $table.stopOnTaskRemoved,
+      builder: (column) => ColumnFilters(column));
 }
 
 class $$AppPreferencesTableTableOrderingComposer
@@ -7858,6 +8191,30 @@ class $$AppPreferencesTableTableOrderingComposer
   ColumnOrderings<int> get playLogMaxCapSeconds => $composableBuilder(
       column: $table.playLogMaxCapSeconds,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get notificationShowLike => $composableBuilder(
+      column: $table.notificationShowLike,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get notificationShowDislike => $composableBuilder(
+      column: $table.notificationShowDislike,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get notificationShowShuffle => $composableBuilder(
+      column: $table.notificationShowShuffle,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get notificationShowRepeat => $composableBuilder(
+      column: $table.notificationShowRepeat,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get notificationShowClose => $composableBuilder(
+      column: $table.notificationShowClose,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get stopOnTaskRemoved => $composableBuilder(
+      column: $table.stopOnTaskRemoved,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$AppPreferencesTableTableAnnotationComposer
@@ -7911,6 +8268,24 @@ class $$AppPreferencesTableTableAnnotationComposer
 
   GeneratedColumn<int> get playLogMaxCapSeconds => $composableBuilder(
       column: $table.playLogMaxCapSeconds, builder: (column) => column);
+
+  GeneratedColumn<bool> get notificationShowLike => $composableBuilder(
+      column: $table.notificationShowLike, builder: (column) => column);
+
+  GeneratedColumn<bool> get notificationShowDislike => $composableBuilder(
+      column: $table.notificationShowDislike, builder: (column) => column);
+
+  GeneratedColumn<bool> get notificationShowShuffle => $composableBuilder(
+      column: $table.notificationShowShuffle, builder: (column) => column);
+
+  GeneratedColumn<bool> get notificationShowRepeat => $composableBuilder(
+      column: $table.notificationShowRepeat, builder: (column) => column);
+
+  GeneratedColumn<bool> get notificationShowClose => $composableBuilder(
+      column: $table.notificationShowClose, builder: (column) => column);
+
+  GeneratedColumn<bool> get stopOnTaskRemoved => $composableBuilder(
+      column: $table.stopOnTaskRemoved, builder: (column) => column);
 }
 
 class $$AppPreferencesTableTableTableManager extends RootTableManager<
@@ -7956,6 +8331,12 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<int> playLogThresholdPercent = const Value.absent(),
             Value<int> playLogMaxCapMinutes = const Value.absent(),
             Value<int> playLogMaxCapSeconds = const Value.absent(),
+            Value<bool> notificationShowLike = const Value.absent(),
+            Value<bool> notificationShowDislike = const Value.absent(),
+            Value<bool> notificationShowShuffle = const Value.absent(),
+            Value<bool> notificationShowRepeat = const Value.absent(),
+            Value<bool> notificationShowClose = const Value.absent(),
+            Value<bool> stopOnTaskRemoved = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion(
             id: id,
@@ -7971,6 +8352,12 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             playLogThresholdPercent: playLogThresholdPercent,
             playLogMaxCapMinutes: playLogMaxCapMinutes,
             playLogMaxCapSeconds: playLogMaxCapSeconds,
+            notificationShowLike: notificationShowLike,
+            notificationShowDislike: notificationShowDislike,
+            notificationShowShuffle: notificationShowShuffle,
+            notificationShowRepeat: notificationShowRepeat,
+            notificationShowClose: notificationShowClose,
+            stopOnTaskRemoved: stopOnTaskRemoved,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -7986,6 +8373,12 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<int> playLogThresholdPercent = const Value.absent(),
             Value<int> playLogMaxCapMinutes = const Value.absent(),
             Value<int> playLogMaxCapSeconds = const Value.absent(),
+            Value<bool> notificationShowLike = const Value.absent(),
+            Value<bool> notificationShowDislike = const Value.absent(),
+            Value<bool> notificationShowShuffle = const Value.absent(),
+            Value<bool> notificationShowRepeat = const Value.absent(),
+            Value<bool> notificationShowClose = const Value.absent(),
+            Value<bool> stopOnTaskRemoved = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion.insert(
             id: id,
@@ -8001,6 +8394,12 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             playLogThresholdPercent: playLogThresholdPercent,
             playLogMaxCapMinutes: playLogMaxCapMinutes,
             playLogMaxCapSeconds: playLogMaxCapSeconds,
+            notificationShowLike: notificationShowLike,
+            notificationShowDislike: notificationShowDislike,
+            notificationShowShuffle: notificationShowShuffle,
+            notificationShowRepeat: notificationShowRepeat,
+            notificationShowClose: notificationShowClose,
+            stopOnTaskRemoved: stopOnTaskRemoved,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

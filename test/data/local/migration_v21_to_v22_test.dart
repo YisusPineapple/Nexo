@@ -84,7 +84,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 22);
+        expect(await _readSchemaVersion(db), db.schemaVersion);
 
         final indexes = await _readHistoryIndexNames(db);
         expect(
@@ -100,7 +100,7 @@ void main() {
     });
 
     test(
-        'v21 -> v22 adds indexes, preserves history rows, and planner uses '
+        'v21 -> current adds indexes, preserves history rows, and planner uses '
         'them in EXPLAIN QUERY PLAN', () async {
       final raw = sqlite.sqlite3.open(dbFile.path);
       try {
@@ -120,7 +120,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 22);
+        expect(await _readSchemaVersion(db), db.schemaVersion);
 
         final indexes = await _readHistoryIndexNames(db);
         expect(

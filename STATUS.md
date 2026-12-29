@@ -17,12 +17,12 @@ How to update this file: `AGENTS.md` §12.
   anchor on the next verification pass.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
-- **Drift `schemaVersion`:** 22.
+- **Drift `schemaVersion`:** 23.
 - **Toolchain:** Flutter 3.44.7, Dart 3.12.2; `archive` 3.6.1, `drift` 2.34.3,
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0.
-- **`flutter analyze`:** 0 issues (run on `5bd54a5`, `2026-12-29`).
-- **`flutter test`:** 459 passed, 1 skipped (run on `5bd54a5`). The skipped
+- **`flutter analyze`:** 0 issues (run on HEAD with schema 23, `2026-12-29`).
+- **`flutter test`:** 466 passed, 1 skipped (run on HEAD with schema 23). The skipped
   entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
   `dart_test.yaml`). Neither command compiles `linux/runner`; that code is
   covered by the CI build and the measurements in ADR-004.
@@ -43,10 +43,11 @@ Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
 1. **Phase 2 — Core Player Features:** customizable notifications & desktop media
-   controls (MPRIS/SMTC/tray), multi-queue enhancements, real Equalizer DSP,
-   Crossfade/AutoMix status & Linux `mpv` startup/preload tuning, volume /
-   ReplayGain options, offline listening statistics, multi-selection, controls &
-   headphones, and lyrics enhancements.
+   controls (Android device verification of notification actions + desktop MPRIS/SMTC/tray
+   dependencies evaluation per `AGENTS.md` §7), multi-queue enhancements, real
+   Equalizer DSP, Crossfade/AutoMix status & Linux `mpv` startup/preload tuning,
+   volume / ReplayGain options, offline listening statistics, multi-selection,
+   controls & headphones, and lyrics enhancements.
 
 ## 4. Gates and blockers
 
@@ -75,6 +76,11 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **Phase 2 — Android Notification Controls physical verification.**
+  Code and unit tests passed on HEAD (+7 tests, schema 23). Physical device
+  check on TECNO KJ5 pending: verify notification appearance (`[Like] [Prev] [Play/Pause] [Next] [Repeat]`
+  by default), switch toggling from Settings, live Like/Dislike sync with Now Playing,
+  and swipe-away from recents with `stopOnTaskRemoved` false vs true (`AGENTS.md` §10).
 - **Phase 1C (`25f9a02`..`5bd54a5`) remaining verification.**
   - Linux E5800 + GT 610 (`2026-12-28` / `2026-12-29`): verified tonal
     `SoftCard`, jump-free `QueueTabStrip`, smooth `MiniPlayer` expand/minimize/swipe,
@@ -143,7 +149,8 @@ product roadmap:
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Customizable notifications & desktop media controls:** Android configurable
   notification buttons (like/dislike, shuffle, repeat, open/close) + optional
-  keep-alive via `onTaskRemoved()`; Linux MPRIS, Windows SMTC, and optional
+  keep-alive via `onTaskRemoved()` (code + schema 23 complete; physical device
+  verification pending in section 5); Linux MPRIS, Windows SMTC, and optional
   desktop system-tray keep-alive/open/quit (evaluate deps per `AGENTS.md` §7).
 - **Real Multi-Queue overhaul:** no duplicates option, lock queue,
   gapless/AutoMix/album-straight-through rules, local autoplay options &

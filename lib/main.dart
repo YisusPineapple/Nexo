@@ -19,8 +19,10 @@ import 'data/repositories/library_folder_repository_impl.dart';
 import 'data/repositories/song_repository_impl.dart';
 import 'domain/entities/app_preferences.dart';
 import 'domain/entities/audio_format.dart';
+import 'domain/entities/item_interaction.dart';
 import 'domain/repositories/song_repository.dart';
 import 'presentation/providers/app_preferences_provider.dart';
+import 'presentation/providers/playback_providers.dart';
 import 'presentation/providers/repository_providers.dart';
 import 'presentation/screens/home_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
@@ -99,12 +101,14 @@ Future<void> main() async {
         ),
       );
 
+      audioHandler.setNotificationPreferences(initialPrefs);
       audioHandler.init();
       if (Platform.isAndroid) {
         await _configureAndroidAudioCapabilities(audioHandler);
       }
     } else {
       audioHandler = NexoAudioHandler();
+      audioHandler.setNotificationPreferences(initialPrefs);
       audioHandler.init();
     }
 
@@ -312,6 +316,13 @@ class _NexoAppState extends ConsumerState<NexoApp> {
       (_, next) {
         applyImageCacheLimit(next);
         ref.read(songRepositoryProvider).setPerformanceProfile(next);
+      },
+    );
+
+    ref.listen<InteractionType?>(
+      currentSongInteractionProvider,
+      (_, next) {
+        ref.read(audioHandlerProvider).setCurrentSongInteraction(next);
       },
     );
 

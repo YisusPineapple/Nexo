@@ -64,6 +64,36 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     await _save(updated);
   }
 
+  Future<void> toggleNotificationLike(bool enabled) async {
+    final updated = state.copyWith(notificationShowLike: enabled);
+    await _save(updated);
+  }
+
+  Future<void> toggleNotificationDislike(bool enabled) async {
+    final updated = state.copyWith(notificationShowDislike: enabled);
+    await _save(updated);
+  }
+
+  Future<void> toggleNotificationShuffle(bool enabled) async {
+    final updated = state.copyWith(notificationShowShuffle: enabled);
+    await _save(updated);
+  }
+
+  Future<void> toggleNotificationRepeat(bool enabled) async {
+    final updated = state.copyWith(notificationShowRepeat: enabled);
+    await _save(updated);
+  }
+
+  Future<void> toggleNotificationClose(bool enabled) async {
+    final updated = state.copyWith(notificationShowClose: enabled);
+    await _save(updated);
+  }
+
+  Future<void> toggleStopOnTaskRemoved(bool enabled) async {
+    final updated = state.copyWith(stopOnTaskRemoved: enabled);
+    await _save(updated);
+  }
+
   Future<void> completeOnboarding() async {
     final updated = state.copyWith(isOnboardingCompleted: true);
     await _save(updated);

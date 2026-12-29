@@ -44,6 +44,20 @@ class AppPreferencesTable extends Table {
   IntColumn get playLogMaxCapSeconds =>
       integer().withDefault(const Constant(60))();
 
+  /// Schema-23 configurable Android notification buttons & task removal policy.
+  BoolColumn get notificationShowLike =>
+      boolean().withDefault(const Constant(true))();
+  BoolColumn get notificationShowDislike =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get notificationShowShuffle =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get notificationShowRepeat =>
+      boolean().withDefault(const Constant(true))();
+  BoolColumn get notificationShowClose =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get stopOnTaskRemoved =>
+      boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }

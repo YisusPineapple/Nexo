@@ -53,7 +53,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 22);
+        expect(await _readSchemaVersion(db), 23);
 
         final cols = await _readPrefsColumns(db);
         expect(
@@ -96,7 +96,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 22);
+        expect(await _readSchemaVersion(db), 23);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.isOnboardingCompleted, isTrue);
@@ -130,7 +130,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 22);
+        expect(await _readSchemaVersion(db), 23);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogThresholdPercent, 100);

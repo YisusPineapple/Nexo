@@ -63,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -87,6 +87,12 @@ class AppDatabase extends _$AppDatabase {
               playLogThresholdPercent: const Value(25),
               playLogMaxCapMinutes: const Value(4),
               playLogMaxCapSeconds: const Value(60),
+              notificationShowLike: const Value(true),
+              notificationShowDislike: const Value(false),
+              notificationShowShuffle: const Value(false),
+              notificationShowRepeat: const Value(true),
+              notificationShowClose: const Value(false),
+              stopOnTaskRemoved: const Value(false),
             ),
           );
         },
@@ -182,8 +188,61 @@ class AppDatabase extends _$AppDatabase {
           if (from < 22) {
             await _createPlaybackHistoryIndexes();
           }
+          if (from < 23) {
+            await _addNotificationPreferenceColumns(m);
+          }
         },
       );
+
+  /// Schema 23 migration: adds configurable Android notification button flags
+  /// (`notification_show_like`, `notification_show_dislike`,
+  /// `notification_show_shuffle`, `notification_show_repeat`,
+  /// `notification_show_close`) and `stop_on_task_removed` to
+  /// `app_preferences_table`.
+  Future<void> _addNotificationPreferenceColumns(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    Future<void> addIfMissing(String colName, GeneratedColumn col) async {
+      if (!existingCols.contains(colName)) {
+        await m.addColumn(appPreferencesTable, col);
+      }
+    }
+
+    await addIfMissing(
+      'notification_show_like',
+      appPreferencesTable.notificationShowLike,
+    );
+    await addIfMissing(
+      'notification_show_dislike',
+      appPreferencesTable.notificationShowDislike,
+    );
+    await addIfMissing(
+      'notification_show_shuffle',
+      appPreferencesTable.notificationShowShuffle,
+    );
+    await addIfMissing(
+      'notification_show_repeat',
+      appPreferencesTable.notificationShowRepeat,
+    );
+    await addIfMissing(
+      'notification_show_close',
+      appPreferencesTable.notificationShowClose,
+    );
+    await addIfMissing(
+      'stop_on_task_removed',
+      appPreferencesTable.stopOnTaskRemoved,
+    );
+  }
 
   /// Schema 22 migration: adds secondary indexes on `playback_history` for
   /// song-level lookups (`song_id`) and chronological queries
