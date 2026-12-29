@@ -1125,15 +1125,13 @@ void main() {
     });
 
     test(
-        'setNotificationPreferences updates extra buttons live and recalculates '
-        'compact action indices', () async {
+        'setNotificationPreferences supports none, single-slot, and custom '
+        'left/right combinations while keeping compact indices on transport',
+        () async {
       handler.setNotificationPreferences(
         AppPreferences.defaults.copyWith(
-          notificationShowLike: false,
-          notificationShowDislike: false,
-          notificationShowShuffle: false,
-          notificationShowRepeat: false,
-          notificationShowClose: false,
+          notificationLeftAction: NotificationAction.none,
+          notificationRightAction: NotificationAction.none,
         ),
       );
 
@@ -1147,73 +1145,69 @@ void main() {
 
       handler.setNotificationPreferences(
         AppPreferences.defaults.copyWith(
-          notificationShowLike: true,
-          notificationShowDislike: true,
-          notificationShowShuffle: true,
-          notificationShowRepeat: true,
-          notificationShowClose: true,
+          notificationLeftAction: NotificationAction.none,
+          notificationRightAction: NotificationAction.close,
         ),
       );
-
-      final fullState = handler.playbackState.value;
-      expect(fullState.controls, hasLength(8));
+      final rightOnlyState = handler.playbackState.value;
       expect(
-        fullState.controls.map((c) => c.customAction?.name).toList(),
+        rightOnlyState.controls.map((c) => c.customAction?.name).toList(),
+        [null, null, null, NexoAudioHandler.actionClose],
+      );
+      expect(rightOnlyState.androidCompactActionIndices, [0, 1, 2]);
+
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(
+          notificationLeftAction: NotificationAction.dislike,
+          notificationRightAction: NotificationAction.shuffle,
+        ),
+      );
+      final customState = handler.playbackState.value;
+      expect(
+        customState.controls.map((c) => c.customAction?.name).toList(),
         [
-          NexoAudioHandler.actionLike,
           NexoAudioHandler.actionDislike,
           null,
           null,
           null,
           NexoAudioHandler.actionShuffle,
-          NexoAudioHandler.actionRepeat,
-          NexoAudioHandler.actionClose,
         ],
       );
-      expect(fullState.controls[2], MediaControl.skipToPrevious);
-      expect(fullState.controls[3], MediaControl.play);
-      expect(fullState.controls[4], MediaControl.skipToNext);
-      expect(fullState.androidCompactActionIndices, [2, 3, 4]);
+      expect(customState.androidCompactActionIndices, [1, 2, 3]);
     });
 
     test(
         'interaction, shuffle, and repeat changes update icons and '
         'PlaybackState flags live', () async {
-      handler.setNotificationPreferences(
-        AppPreferences.defaults.copyWith(
-          notificationShowLike: true,
-          notificationShowDislike: true,
-          notificationShowShuffle: true,
-          notificationShowRepeat: true,
-        ),
-      );
-
       handler.setCurrentSongInteraction(InteractionType.like);
       var state = handler.playbackState.value;
       expect(state.controls[0].androidIcon, 'drawable/ic_notif_like_filled');
       expect(state.controls[0].label, 'Unlike');
-      expect(state.controls[1].androidIcon, 'drawable/ic_notif_dislike');
-
-      handler.setCurrentSongInteraction(InteractionType.dislike);
-      state = handler.playbackState.value;
-      expect(state.controls[0].androidIcon, 'drawable/ic_notif_like');
-      expect(
-        state.controls[1].androidIcon,
-        'drawable/ic_notif_dislike_filled',
-      );
-      expect(state.controls[1].label, 'Remove Dislike');
-
-      handler.setShuffleEnabled(true);
-      state = handler.playbackState.value;
-      expect(state.controls[5].androidIcon, 'drawable/ic_notif_shuffle_on');
-      expect(state.controls[5].label, 'Shuffle On');
-      expect(state.shuffleMode, AudioServiceShuffleMode.all);
 
       await handler.syncQueue([_song(1)], 0, RepeatMode.one);
       state = handler.playbackState.value;
-      expect(state.controls[6].androidIcon, 'drawable/ic_notif_repeat_one');
-      expect(state.controls[6].label, 'Repeat One');
+      expect(state.controls[4].androidIcon, 'drawable/ic_notif_repeat_one');
+      expect(state.controls[4].label, 'Repeat One');
       expect(state.repeatMode, AudioServiceRepeatMode.one);
+
+      handler.setNotificationPreferences(
+        AppPreferences.defaults.copyWith(
+          notificationLeftAction: NotificationAction.dislike,
+          notificationRightAction: NotificationAction.shuffle,
+        ),
+      );
+
+      handler.setCurrentSongInteraction(InteractionType.dislike);
+      handler.setShuffleEnabled(true);
+      state = handler.playbackState.value;
+      expect(
+        state.controls[0].androidIcon,
+        'drawable/ic_notif_dislike_filled',
+      );
+      expect(state.controls[0].label, 'Remove Dislike');
+      expect(state.controls[4].androidIcon, 'drawable/ic_notif_shuffle_on');
+      expect(state.controls[4].label, 'Shuffle On');
+      expect(state.shuffleMode, AudioServiceShuffleMode.all);
     });
 
     test(

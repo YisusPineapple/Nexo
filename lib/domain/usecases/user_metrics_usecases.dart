@@ -15,6 +15,25 @@ final class LogSongPlayUseCase implements UseCase<void, SongId> {
   }
 }
 
+typedef GetInteractionParams = ({
+  String itemId,
+  ItemType itemType,
+});
+
+final class GetInteractionUseCase
+    implements UseCase<InteractionType?, GetInteractionParams> {
+  GetInteractionUseCase(this._repository);
+  final UserMetricsRepository _repository;
+
+  @override
+  Future<Result<InteractionType?, Failure>> call(GetInteractionParams params) {
+    return _repository.getInteraction(
+      itemId: params.itemId,
+      itemType: params.itemType,
+    );
+  }
+}
+
 typedef ToggleInteractionParams = ({
   String itemId,
   ItemType itemType,

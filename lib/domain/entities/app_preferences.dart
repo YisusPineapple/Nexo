@@ -28,6 +28,18 @@ enum LyricsFontSize {
   extraLarge,
 }
 
+/// Configurable outer action slots for Android media notifications.
+/// Android 13+ renders a fixed 5-slot MediaStyle bar:
+/// `[left] [previous] [play/pause] [next] [right]`.
+enum NotificationAction {
+  none,
+  like,
+  dislike,
+  shuffle,
+  repeat,
+  close,
+}
+
 /// Legacy schema-19 enum kept solely for Drift column compatibility.
 /// Active configuration uses [AppPreferences.playLogThresholdPercent] and
 /// [AppPreferences.playLogMaxCapSeconds].
@@ -49,11 +61,8 @@ final class AppPreferences {
     required this.useSystemFont,
     required this.playLogThresholdPercent,
     required this.playLogMaxCapSeconds,
-    required this.notificationShowLike,
-    required this.notificationShowDislike,
-    required this.notificationShowShuffle,
-    required this.notificationShowRepeat,
-    required this.notificationShowClose,
+    required this.notificationLeftAction,
+    required this.notificationRightAction,
     required this.stopOnTaskRemoved,
   });
 
@@ -83,12 +92,9 @@ final class AppPreferences {
   /// `0` disables the cap and uses [playLogThresholdPercent] strictly.
   final int playLogMaxCapSeconds;
 
-  /// Android notification custom controls and background lifecycle policy.
-  final bool notificationShowLike;
-  final bool notificationShowDislike;
-  final bool notificationShowShuffle;
-  final bool notificationShowRepeat;
-  final bool notificationShowClose;
+  /// Android notification outer slots and background task-removal policy.
+  final NotificationAction notificationLeftAction;
+  final NotificationAction notificationRightAction;
   final bool stopOnTaskRemoved;
 
   static const AppPreferences defaults = AppPreferences._(
@@ -102,11 +108,8 @@ final class AppPreferences {
     useSystemFont: false,
     playLogThresholdPercent: defaultPlayLogThresholdPercent,
     playLogMaxCapSeconds: defaultPlayLogMaxCapSeconds,
-    notificationShowLike: true,
-    notificationShowDislike: false,
-    notificationShowShuffle: false,
-    notificationShowRepeat: true,
-    notificationShowClose: false,
+    notificationLeftAction: NotificationAction.like,
+    notificationRightAction: NotificationAction.repeat,
     stopOnTaskRemoved: false,
   );
 
@@ -121,11 +124,8 @@ final class AppPreferences {
     bool useSystemFont = false,
     int playLogThresholdPercent = defaultPlayLogThresholdPercent,
     int playLogMaxCapSeconds = defaultPlayLogMaxCapSeconds,
-    bool notificationShowLike = true,
-    bool notificationShowDislike = false,
-    bool notificationShowShuffle = false,
-    bool notificationShowRepeat = true,
-    bool notificationShowClose = false,
+    NotificationAction notificationLeftAction = NotificationAction.like,
+    NotificationAction notificationRightAction = NotificationAction.repeat,
     bool stopOnTaskRemoved = false,
   }) {
     return Ok(AppPreferences._(
@@ -145,11 +145,8 @@ final class AppPreferences {
         minPlayLogMaxCapSeconds,
         maxPlayLogMaxCapSeconds,
       ),
-      notificationShowLike: notificationShowLike,
-      notificationShowDislike: notificationShowDislike,
-      notificationShowShuffle: notificationShowShuffle,
-      notificationShowRepeat: notificationShowRepeat,
-      notificationShowClose: notificationShowClose,
+      notificationLeftAction: notificationLeftAction,
+      notificationRightAction: notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved,
     ));
   }
@@ -165,11 +162,8 @@ final class AppPreferences {
     bool? useSystemFont,
     int? playLogThresholdPercent,
     int? playLogMaxCapSeconds,
-    bool? notificationShowLike,
-    bool? notificationShowDislike,
-    bool? notificationShowShuffle,
-    bool? notificationShowRepeat,
-    bool? notificationShowClose,
+    NotificationAction? notificationLeftAction,
+    NotificationAction? notificationRightAction,
     bool? stopOnTaskRemoved,
   }) {
     return AppPreferences._(
@@ -189,15 +183,10 @@ final class AppPreferences {
       ),
       playLogMaxCapSeconds: (playLogMaxCapSeconds ?? this.playLogMaxCapSeconds)
           .clamp(minPlayLogMaxCapSeconds, maxPlayLogMaxCapSeconds),
-      notificationShowLike: notificationShowLike ?? this.notificationShowLike,
-      notificationShowDislike:
-          notificationShowDislike ?? this.notificationShowDislike,
-      notificationShowShuffle:
-          notificationShowShuffle ?? this.notificationShowShuffle,
-      notificationShowRepeat:
-          notificationShowRepeat ?? this.notificationShowRepeat,
-      notificationShowClose:
-          notificationShowClose ?? this.notificationShowClose,
+      notificationLeftAction:
+          notificationLeftAction ?? this.notificationLeftAction,
+      notificationRightAction:
+          notificationRightAction ?? this.notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
     );
   }
@@ -216,11 +205,8 @@ final class AppPreferences {
           other.useSystemFont == useSystemFont &&
           other.playLogThresholdPercent == playLogThresholdPercent &&
           other.playLogMaxCapSeconds == playLogMaxCapSeconds &&
-          other.notificationShowLike == notificationShowLike &&
-          other.notificationShowDislike == notificationShowDislike &&
-          other.notificationShowShuffle == notificationShowShuffle &&
-          other.notificationShowRepeat == notificationShowRepeat &&
-          other.notificationShowClose == notificationShowClose &&
+          other.notificationLeftAction == notificationLeftAction &&
+          other.notificationRightAction == notificationRightAction &&
           other.stopOnTaskRemoved == stopOnTaskRemoved);
 
   @override
@@ -235,11 +221,8 @@ final class AppPreferences {
         useSystemFont,
         playLogThresholdPercent,
         playLogMaxCapSeconds,
-        notificationShowLike,
-        notificationShowDislike,
-        notificationShowShuffle,
-        notificationShowRepeat,
-        notificationShowClose,
+        notificationLeftAction,
+        notificationRightAction,
         stopOnTaskRemoved,
       );
 }

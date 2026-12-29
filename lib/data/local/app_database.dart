@@ -17,6 +17,7 @@ import 'converters/performance_profile_converter.dart';
 import 'converters/app_theme_mode_converter.dart';
 import 'converters/lyrics_alignment_converter.dart';
 import 'converters/lyrics_font_size_converter.dart';
+import 'converters/notification_action_converter.dart';
 import 'converters/play_log_threshold_converter.dart';
 import 'tables/active_session_table.dart';
 import 'tables/item_interactions_table.dart';
@@ -63,7 +64,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -92,6 +93,8 @@ class AppDatabase extends _$AppDatabase {
               notificationShowShuffle: const Value(false),
               notificationShowRepeat: const Value(true),
               notificationShowClose: const Value(false),
+              notificationLeftAction: const Value(NotificationAction.like),
+              notificationRightAction: const Value(NotificationAction.repeat),
               stopOnTaskRemoved: const Value(false),
             ),
           );
@@ -191,8 +194,78 @@ class AppDatabase extends _$AppDatabase {
           if (from < 23) {
             await _addNotificationPreferenceColumns(m);
           }
+          if (from < 24) {
+            await _addNotificationSlotColumns(m);
+          }
         },
       );
+
+  /// Schema 24 migration: adds explicit `notification_left_action` and
+  /// `notification_right_action` slot columns (default `'like'` and `'repeat'`)
+  /// matching Android 13+ MediaStyle's 2-custom-slot ceiling, and backfills
+  /// from legacy schema-23 boolean columns when upgrading from v23.
+  Future<void> _addNotificationSlotColumns(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    var addedSlotCol = false;
+    if (!existingCols.contains('notification_left_action')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.notificationLeftAction,
+      );
+      addedSlotCol = true;
+    }
+    if (!existingCols.contains('notification_right_action')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.notificationRightAction,
+      );
+      addedSlotCol = true;
+    }
+
+    if (addedSlotCol &&
+        existingCols.contains('notification_show_like') &&
+        existingCols.contains('notification_show_dislike') &&
+        existingCols.contains('notification_show_shuffle') &&
+        existingCols.contains('notification_show_repeat') &&
+        existingCols.contains('notification_show_close')) {
+      final prefRows = await customSelect(
+        'SELECT id, notification_show_like, notification_show_dislike, '
+        'notification_show_shuffle, notification_show_repeat, '
+        'notification_show_close FROM app_preferences_table',
+      ).get();
+      for (final row in prefRows) {
+        final enabled = <String>[
+          if ((row.data['notification_show_like'] as int? ?? 0) == 1) 'like',
+          if ((row.data['notification_show_repeat'] as int? ?? 0) == 1)
+            'repeat',
+          if ((row.data['notification_show_dislike'] as int? ?? 0) == 1)
+            'dislike',
+          if ((row.data['notification_show_shuffle'] as int? ?? 0) == 1)
+            'shuffle',
+          if ((row.data['notification_show_close'] as int? ?? 0) == 1) 'close',
+        ];
+        final left = enabled.isNotEmpty ? enabled[0] : 'none';
+        final right = enabled.length > 1 ? enabled[1] : 'none';
+        await customStatement(
+          'UPDATE app_preferences_table '
+          'SET notification_left_action = ?, notification_right_action = ? '
+          'WHERE id = ?',
+          [left, right, row.data['id']],
+        );
+      }
+    }
+  }
 
   /// Schema 23 migration: adds configurable Android notification button flags
   /// (`notification_show_like`, `notification_show_dislike`,

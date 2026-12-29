@@ -3963,6 +3963,24 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           defaultConstraints: GeneratedColumn.constraintIsAlways(
               'CHECK ("notification_show_close" IN (0, 1))'),
           defaultValue: const Constant(false));
+  @override
+  late final GeneratedColumnWithTypeConverter<NotificationAction, String>
+      notificationLeftAction = GeneratedColumn<String>(
+              'notification_left_action', aliasedName, false,
+              type: DriftSqlType.string,
+              requiredDuringInsert: false,
+              defaultValue: const Constant('like'))
+          .withConverter<NotificationAction>(
+              $AppPreferencesTableTable.$converternotificationLeftAction);
+  @override
+  late final GeneratedColumnWithTypeConverter<NotificationAction, String>
+      notificationRightAction = GeneratedColumn<String>(
+              'notification_right_action', aliasedName, false,
+              type: DriftSqlType.string,
+              requiredDuringInsert: false,
+              defaultValue: const Constant('repeat'))
+          .withConverter<NotificationAction>(
+              $AppPreferencesTableTable.$converternotificationRightAction);
   static const VerificationMeta _stopOnTaskRemovedMeta =
       const VerificationMeta('stopOnTaskRemoved');
   @override
@@ -3993,6 +4011,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
         notificationShowShuffle,
         notificationShowRepeat,
         notificationShowClose,
+        notificationLeftAction,
+        notificationRightAction,
         stopOnTaskRemoved
       ];
   @override
@@ -4145,6 +4165,14 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       notificationShowClose: attachedDatabase.typeMapping.read(
           DriftSqlType.bool,
           data['${effectivePrefix}notification_show_close'])!,
+      notificationLeftAction: $AppPreferencesTableTable
+          .$converternotificationLeftAction
+          .fromSql(attachedDatabase.typeMapping.read(DriftSqlType.string,
+              data['${effectivePrefix}notification_left_action'])!),
+      notificationRightAction: $AppPreferencesTableTable
+          .$converternotificationRightAction
+          .fromSql(attachedDatabase.typeMapping.read(DriftSqlType.string,
+              data['${effectivePrefix}notification_right_action'])!),
       stopOnTaskRemoved: attachedDatabase.typeMapping.read(
           DriftSqlType.bool, data['${effectivePrefix}stop_on_task_removed'])!,
     );
@@ -4165,6 +4193,10 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       const LyricsFontSizeConverter();
   static TypeConverter<PlayLogThreshold, String> $converterplayLogThreshold =
       const PlayLogThresholdConverter();
+  static TypeConverter<NotificationAction, String>
+      $converternotificationLeftAction = const NotificationActionConverter();
+  static TypeConverter<NotificationAction, String>
+      $converternotificationRightAction = const NotificationActionConverter();
 }
 
 class AppPreferencesRow extends DataClass
@@ -4191,12 +4223,16 @@ class AppPreferencesRow extends DataClass
   /// Max seconds cap (0..300 in 15s steps) for long tracks (`0` = no cap).
   final int playLogMaxCapSeconds;
 
-  /// Schema-23 configurable Android notification buttons & task removal policy.
+  /// Legacy schema-23 boolean columns kept for backwards-safe migration.
   final bool notificationShowLike;
   final bool notificationShowDislike;
   final bool notificationShowShuffle;
   final bool notificationShowRepeat;
   final bool notificationShowClose;
+
+  /// Schema-24 explicit outer notification action slots (Android 13+ 5-slot cap).
+  final NotificationAction notificationLeftAction;
+  final NotificationAction notificationRightAction;
   final bool stopOnTaskRemoved;
   const AppPreferencesRow(
       {required this.id,
@@ -4217,6 +4253,8 @@ class AppPreferencesRow extends DataClass
       required this.notificationShowShuffle,
       required this.notificationShowRepeat,
       required this.notificationShowClose,
+      required this.notificationLeftAction,
+      required this.notificationRightAction,
       required this.stopOnTaskRemoved});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4258,6 +4296,16 @@ class AppPreferencesRow extends DataClass
     map['notification_show_shuffle'] = Variable<bool>(notificationShowShuffle);
     map['notification_show_repeat'] = Variable<bool>(notificationShowRepeat);
     map['notification_show_close'] = Variable<bool>(notificationShowClose);
+    {
+      map['notification_left_action'] = Variable<String>(
+          $AppPreferencesTableTable.$converternotificationLeftAction
+              .toSql(notificationLeftAction));
+    }
+    {
+      map['notification_right_action'] = Variable<String>(
+          $AppPreferencesTableTable.$converternotificationRightAction
+              .toSql(notificationRightAction));
+    }
     map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved);
     return map;
   }
@@ -4282,6 +4330,8 @@ class AppPreferencesRow extends DataClass
       notificationShowShuffle: Value(notificationShowShuffle),
       notificationShowRepeat: Value(notificationShowRepeat),
       notificationShowClose: Value(notificationShowClose),
+      notificationLeftAction: Value(notificationLeftAction),
+      notificationRightAction: Value(notificationRightAction),
       stopOnTaskRemoved: Value(stopOnTaskRemoved),
     );
   }
@@ -4322,6 +4372,10 @@ class AppPreferencesRow extends DataClass
           serializer.fromJson<bool>(json['notificationShowRepeat']),
       notificationShowClose:
           serializer.fromJson<bool>(json['notificationShowClose']),
+      notificationLeftAction: serializer
+          .fromJson<NotificationAction>(json['notificationLeftAction']),
+      notificationRightAction: serializer
+          .fromJson<NotificationAction>(json['notificationRightAction']),
       stopOnTaskRemoved: serializer.fromJson<bool>(json['stopOnTaskRemoved']),
     );
   }
@@ -4351,6 +4405,10 @@ class AppPreferencesRow extends DataClass
           serializer.toJson<bool>(notificationShowShuffle),
       'notificationShowRepeat': serializer.toJson<bool>(notificationShowRepeat),
       'notificationShowClose': serializer.toJson<bool>(notificationShowClose),
+      'notificationLeftAction':
+          serializer.toJson<NotificationAction>(notificationLeftAction),
+      'notificationRightAction':
+          serializer.toJson<NotificationAction>(notificationRightAction),
       'stopOnTaskRemoved': serializer.toJson<bool>(stopOnTaskRemoved),
     };
   }
@@ -4374,6 +4432,8 @@ class AppPreferencesRow extends DataClass
           bool? notificationShowShuffle,
           bool? notificationShowRepeat,
           bool? notificationShowClose,
+          NotificationAction? notificationLeftAction,
+          NotificationAction? notificationRightAction,
           bool? stopOnTaskRemoved}) =>
       AppPreferencesRow(
         id: id ?? this.id,
@@ -4400,6 +4460,10 @@ class AppPreferencesRow extends DataClass
             notificationShowRepeat ?? this.notificationShowRepeat,
         notificationShowClose:
             notificationShowClose ?? this.notificationShowClose,
+        notificationLeftAction:
+            notificationLeftAction ?? this.notificationLeftAction,
+        notificationRightAction:
+            notificationRightAction ?? this.notificationRightAction,
         stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
       );
   AppPreferencesRow copyWithCompanion(AppPreferencesTableCompanion data) {
@@ -4454,6 +4518,12 @@ class AppPreferencesRow extends DataClass
       notificationShowClose: data.notificationShowClose.present
           ? data.notificationShowClose.value
           : this.notificationShowClose,
+      notificationLeftAction: data.notificationLeftAction.present
+          ? data.notificationLeftAction.value
+          : this.notificationLeftAction,
+      notificationRightAction: data.notificationRightAction.present
+          ? data.notificationRightAction.value
+          : this.notificationRightAction,
       stopOnTaskRemoved: data.stopOnTaskRemoved.present
           ? data.stopOnTaskRemoved.value
           : this.stopOnTaskRemoved,
@@ -4481,32 +4551,37 @@ class AppPreferencesRow extends DataClass
           ..write('notificationShowShuffle: $notificationShowShuffle, ')
           ..write('notificationShowRepeat: $notificationShowRepeat, ')
           ..write('notificationShowClose: $notificationShowClose, ')
+          ..write('notificationLeftAction: $notificationLeftAction, ')
+          ..write('notificationRightAction: $notificationRightAction, ')
           ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
-      id,
-      isOnboardingCompleted,
-      performanceProfile,
-      themeMode,
-      lyricsAlignment,
-      lyricsFontSize,
-      lyricsBlurEnabled,
-      lyricsHighlightWords,
-      useSystemFont,
-      playLogThreshold,
-      playLogThresholdPercent,
-      playLogMaxCapMinutes,
-      playLogMaxCapSeconds,
-      notificationShowLike,
-      notificationShowDislike,
-      notificationShowShuffle,
-      notificationShowRepeat,
-      notificationShowClose,
-      stopOnTaskRemoved);
+  int get hashCode => Object.hashAll([
+        id,
+        isOnboardingCompleted,
+        performanceProfile,
+        themeMode,
+        lyricsAlignment,
+        lyricsFontSize,
+        lyricsBlurEnabled,
+        lyricsHighlightWords,
+        useSystemFont,
+        playLogThreshold,
+        playLogThresholdPercent,
+        playLogMaxCapMinutes,
+        playLogMaxCapSeconds,
+        notificationShowLike,
+        notificationShowDislike,
+        notificationShowShuffle,
+        notificationShowRepeat,
+        notificationShowClose,
+        notificationLeftAction,
+        notificationRightAction,
+        stopOnTaskRemoved
+      ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4529,6 +4604,8 @@ class AppPreferencesRow extends DataClass
           other.notificationShowShuffle == this.notificationShowShuffle &&
           other.notificationShowRepeat == this.notificationShowRepeat &&
           other.notificationShowClose == this.notificationShowClose &&
+          other.notificationLeftAction == this.notificationLeftAction &&
+          other.notificationRightAction == this.notificationRightAction &&
           other.stopOnTaskRemoved == this.stopOnTaskRemoved);
 }
 
@@ -4551,6 +4628,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
   final Value<bool> notificationShowShuffle;
   final Value<bool> notificationShowRepeat;
   final Value<bool> notificationShowClose;
+  final Value<NotificationAction> notificationLeftAction;
+  final Value<NotificationAction> notificationRightAction;
   final Value<bool> stopOnTaskRemoved;
   const AppPreferencesTableCompanion({
     this.id = const Value.absent(),
@@ -4571,6 +4650,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.notificationShowShuffle = const Value.absent(),
     this.notificationShowRepeat = const Value.absent(),
     this.notificationShowClose = const Value.absent(),
+    this.notificationLeftAction = const Value.absent(),
+    this.notificationRightAction = const Value.absent(),
     this.stopOnTaskRemoved = const Value.absent(),
   });
   AppPreferencesTableCompanion.insert({
@@ -4592,6 +4673,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.notificationShowShuffle = const Value.absent(),
     this.notificationShowRepeat = const Value.absent(),
     this.notificationShowClose = const Value.absent(),
+    this.notificationLeftAction = const Value.absent(),
+    this.notificationRightAction = const Value.absent(),
     this.stopOnTaskRemoved = const Value.absent(),
   })  : performanceProfile = Value(performanceProfile),
         themeMode = Value(themeMode);
@@ -4614,6 +4697,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     Expression<bool>? notificationShowShuffle,
     Expression<bool>? notificationShowRepeat,
     Expression<bool>? notificationShowClose,
+    Expression<String>? notificationLeftAction,
+    Expression<String>? notificationRightAction,
     Expression<bool>? stopOnTaskRemoved,
   }) {
     return RawValuesInsertable({
@@ -4645,6 +4730,10 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
         'notification_show_repeat': notificationShowRepeat,
       if (notificationShowClose != null)
         'notification_show_close': notificationShowClose,
+      if (notificationLeftAction != null)
+        'notification_left_action': notificationLeftAction,
+      if (notificationRightAction != null)
+        'notification_right_action': notificationRightAction,
       if (stopOnTaskRemoved != null) 'stop_on_task_removed': stopOnTaskRemoved,
     });
   }
@@ -4668,6 +4757,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       Value<bool>? notificationShowShuffle,
       Value<bool>? notificationShowRepeat,
       Value<bool>? notificationShowClose,
+      Value<NotificationAction>? notificationLeftAction,
+      Value<NotificationAction>? notificationRightAction,
       Value<bool>? stopOnTaskRemoved}) {
     return AppPreferencesTableCompanion(
       id: id ?? this.id,
@@ -4694,6 +4785,10 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           notificationShowRepeat ?? this.notificationShowRepeat,
       notificationShowClose:
           notificationShowClose ?? this.notificationShowClose,
+      notificationLeftAction:
+          notificationLeftAction ?? this.notificationLeftAction,
+      notificationRightAction:
+          notificationRightAction ?? this.notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
     );
   }
@@ -4774,6 +4869,16 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       map['notification_show_close'] =
           Variable<bool>(notificationShowClose.value);
     }
+    if (notificationLeftAction.present) {
+      map['notification_left_action'] = Variable<String>(
+          $AppPreferencesTableTable.$converternotificationLeftAction
+              .toSql(notificationLeftAction.value));
+    }
+    if (notificationRightAction.present) {
+      map['notification_right_action'] = Variable<String>(
+          $AppPreferencesTableTable.$converternotificationRightAction
+              .toSql(notificationRightAction.value));
+    }
     if (stopOnTaskRemoved.present) {
       map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved.value);
     }
@@ -4801,6 +4906,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           ..write('notificationShowShuffle: $notificationShowShuffle, ')
           ..write('notificationShowRepeat: $notificationShowRepeat, ')
           ..write('notificationShowClose: $notificationShowClose, ')
+          ..write('notificationLeftAction: $notificationLeftAction, ')
+          ..write('notificationRightAction: $notificationRightAction, ')
           ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
           ..write(')'))
         .toString();
@@ -8019,6 +8126,8 @@ typedef $$AppPreferencesTableTableCreateCompanionBuilder
   Value<bool> notificationShowShuffle,
   Value<bool> notificationShowRepeat,
   Value<bool> notificationShowClose,
+  Value<NotificationAction> notificationLeftAction,
+  Value<NotificationAction> notificationRightAction,
   Value<bool> stopOnTaskRemoved,
 });
 typedef $$AppPreferencesTableTableUpdateCompanionBuilder
@@ -8041,6 +8150,8 @@ typedef $$AppPreferencesTableTableUpdateCompanionBuilder
   Value<bool> notificationShowShuffle,
   Value<bool> notificationShowRepeat,
   Value<bool> notificationShowClose,
+  Value<NotificationAction> notificationLeftAction,
+  Value<NotificationAction> notificationRightAction,
   Value<bool> stopOnTaskRemoved,
 });
 
@@ -8128,6 +8239,16 @@ class $$AppPreferencesTableTableFilterComposer
       column: $table.notificationShowClose,
       builder: (column) => ColumnFilters(column));
 
+  ColumnWithTypeConverterFilters<NotificationAction, NotificationAction, String>
+      get notificationLeftAction => $composableBuilder(
+          column: $table.notificationLeftAction,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
+
+  ColumnWithTypeConverterFilters<NotificationAction, NotificationAction, String>
+      get notificationRightAction => $composableBuilder(
+          column: $table.notificationRightAction,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
+
   ColumnFilters<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved,
       builder: (column) => ColumnFilters(column));
@@ -8212,6 +8333,14 @@ class $$AppPreferencesTableTableOrderingComposer
       column: $table.notificationShowClose,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get notificationLeftAction => $composableBuilder(
+      column: $table.notificationLeftAction,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get notificationRightAction => $composableBuilder(
+      column: $table.notificationRightAction,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved,
       builder: (column) => ColumnOrderings(column));
@@ -8284,6 +8413,14 @@ class $$AppPreferencesTableTableAnnotationComposer
   GeneratedColumn<bool> get notificationShowClose => $composableBuilder(
       column: $table.notificationShowClose, builder: (column) => column);
 
+  GeneratedColumnWithTypeConverter<NotificationAction, String>
+      get notificationLeftAction => $composableBuilder(
+          column: $table.notificationLeftAction, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<NotificationAction, String>
+      get notificationRightAction => $composableBuilder(
+          column: $table.notificationRightAction, builder: (column) => column);
+
   GeneratedColumn<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved, builder: (column) => column);
 }
@@ -8336,6 +8473,10 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<bool> notificationShowShuffle = const Value.absent(),
             Value<bool> notificationShowRepeat = const Value.absent(),
             Value<bool> notificationShowClose = const Value.absent(),
+            Value<NotificationAction> notificationLeftAction =
+                const Value.absent(),
+            Value<NotificationAction> notificationRightAction =
+                const Value.absent(),
             Value<bool> stopOnTaskRemoved = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion(
@@ -8357,6 +8498,8 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             notificationShowShuffle: notificationShowShuffle,
             notificationShowRepeat: notificationShowRepeat,
             notificationShowClose: notificationShowClose,
+            notificationLeftAction: notificationLeftAction,
+            notificationRightAction: notificationRightAction,
             stopOnTaskRemoved: stopOnTaskRemoved,
           ),
           createCompanionCallback: ({
@@ -8378,6 +8521,10 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<bool> notificationShowShuffle = const Value.absent(),
             Value<bool> notificationShowRepeat = const Value.absent(),
             Value<bool> notificationShowClose = const Value.absent(),
+            Value<NotificationAction> notificationLeftAction =
+                const Value.absent(),
+            Value<NotificationAction> notificationRightAction =
+                const Value.absent(),
             Value<bool> stopOnTaskRemoved = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion.insert(
@@ -8399,6 +8546,8 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             notificationShowShuffle: notificationShowShuffle,
             notificationShowRepeat: notificationShowRepeat,
             notificationShowClose: notificationShowClose,
+            notificationLeftAction: notificationLeftAction,
+            notificationRightAction: notificationRightAction,
             stopOnTaskRemoved: stopOnTaskRemoved,
           ),
           withReferenceMapper: (p0) => p0

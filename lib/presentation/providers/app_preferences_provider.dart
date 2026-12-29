@@ -64,28 +64,27 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     await _save(updated);
   }
 
-  Future<void> toggleNotificationLike(bool enabled) async {
-    final updated = state.copyWith(notificationShowLike: enabled);
+  Future<void> updateNotificationLeftAction(NotificationAction action) async {
+    var right = state.notificationRightAction;
+    if (action != NotificationAction.none && action == right) {
+      right = state.notificationLeftAction;
+    }
+    final updated = state.copyWith(
+      notificationLeftAction: action,
+      notificationRightAction: right,
+    );
     await _save(updated);
   }
 
-  Future<void> toggleNotificationDislike(bool enabled) async {
-    final updated = state.copyWith(notificationShowDislike: enabled);
-    await _save(updated);
-  }
-
-  Future<void> toggleNotificationShuffle(bool enabled) async {
-    final updated = state.copyWith(notificationShowShuffle: enabled);
-    await _save(updated);
-  }
-
-  Future<void> toggleNotificationRepeat(bool enabled) async {
-    final updated = state.copyWith(notificationShowRepeat: enabled);
-    await _save(updated);
-  }
-
-  Future<void> toggleNotificationClose(bool enabled) async {
-    final updated = state.copyWith(notificationShowClose: enabled);
+  Future<void> updateNotificationRightAction(NotificationAction action) async {
+    var left = state.notificationLeftAction;
+    if (action != NotificationAction.none && action == left) {
+      left = state.notificationRightAction;
+    }
+    final updated = state.copyWith(
+      notificationLeftAction: left,
+      notificationRightAction: action,
+    );
     await _save(updated);
   }
 

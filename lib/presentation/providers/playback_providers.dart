@@ -109,17 +109,46 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     handler.onQueueAdvanced = queueCallbacks.onAdvanced;
     handler.onQueueEnded = queueCallbacks.onEnded;
 
+    Future<void> syncInteractionForSong(Song? song) async {
+      if (song == null) {
+        handler.setCurrentSongInteraction(null);
+        return;
+      }
+      final GetInteractionUseCase getInteraction;
+      try {
+        getInteraction = GetInteractionUseCase(
+          ref.read(userMetricsRepositoryProvider),
+        );
+      } on UnimplementedError {
+        // Unit-test ProviderContainers for PlaybackController do not always
+        // override appDatabaseProvider / userMetricsRepositoryProvider.
+        return;
+      }
+      final fresh = await getInteraction.call(
+        (itemId: song.id.value.toString(), itemType: ItemType.song),
+      );
+      if (fresh.isOk && state.valueOrNull?.currentSong?.id == song.id) {
+        handler.setCurrentSongInteraction(fresh.valueOrNull);
+      }
+    }
+
     Future<void> toggleCurrentSongInteraction(InteractionType type) {
       return _interactionQueue.enqueue(() async {
         final song = state.valueOrNull?.currentSong;
         if (song == null) {
           return;
         }
-        await ref.read(userMetricsControllerProvider).toggleInteraction(
-              song.id.value.toString(),
-              ItemType.song,
-              type,
-            );
+        final songIdStr = song.id.value.toString();
+        final error = await ref
+            .read(userMetricsControllerProvider)
+            .toggleInteraction(songIdStr, ItemType.song, type);
+        if (error != null) {
+          return;
+        }
+        // Push updated interaction directly to the audio handler without
+        // waiting for Flutter vsync (backgrounded Android Activities do not
+        // schedule frames).
+        await syncInteractionForSong(song);
       });
     }
 
@@ -213,11 +242,21 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
 
     listenSelf((prev, next) {
-      handler.setShuffleEnabled(next.valueOrNull?.shuffleEnabled ?? false);
+      final prevSong = prev?.valueOrNull?.currentSong;
+      final nextQueue = next.valueOrNull;
+      final nextSong = nextQueue?.currentSong;
+      handler.setShuffleEnabled(nextQueue?.shuffleEnabled ?? false);
+      if (prevSong?.id != nextSong?.id) {
+        handler.setCurrentSongInteraction(null);
+        if (nextSong != null) {
+          unawaited(syncInteractionForSong(nextSong));
+        }
+      }
     });
 
     if (queue != null) {
       handler.setShuffleEnabled(queue.shuffleEnabled);
+      unawaited(syncInteractionForSong(queue.currentSong));
       await audioRepo.updateQueue(
         queue.songs,
         currentIndex: queue.currentIndex,
@@ -389,6 +428,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
 
   Future<void> _setQueueState(PlaybackQueue queue) async {
     state = AsyncData(queue);
+    ref.read(audioHandlerProvider).setShuffleEnabled(queue.shuffleEnabled);
     await ref.read(audioPlayerRepositoryProvider).updateQueue(
           queue.songs,
           currentIndex: queue.currentIndex,

@@ -20,11 +20,8 @@ class AppPreferencesMapper {
       useSystemFont: row.useSystemFont,
       playLogThresholdPercent: row.playLogThresholdPercent,
       playLogMaxCapSeconds: row.playLogMaxCapSeconds,
-      notificationShowLike: row.notificationShowLike,
-      notificationShowDislike: row.notificationShowDislike,
-      notificationShowShuffle: row.notificationShowShuffle,
-      notificationShowRepeat: row.notificationShowRepeat,
-      notificationShowClose: row.notificationShowClose,
+      notificationLeftAction: row.notificationLeftAction,
+      notificationRightAction: row.notificationRightAction,
       stopOnTaskRemoved: row.stopOnTaskRemoved,
     );
   }
@@ -42,11 +39,8 @@ class AppPreferencesMapper {
       useSystemFont: Value(entity.useSystemFont),
       playLogThresholdPercent: Value(entity.playLogThresholdPercent),
       playLogMaxCapSeconds: Value(entity.playLogMaxCapSeconds),
-      notificationShowLike: Value(entity.notificationShowLike),
-      notificationShowDislike: Value(entity.notificationShowDislike),
-      notificationShowShuffle: Value(entity.notificationShowShuffle),
-      notificationShowRepeat: Value(entity.notificationShowRepeat),
-      notificationShowClose: Value(entity.notificationShowClose),
+      notificationLeftAction: Value(entity.notificationLeftAction),
+      notificationRightAction: Value(entity.notificationRightAction),
       stopOnTaskRemoved: Value(entity.stopOnTaskRemoved),
     );
   }

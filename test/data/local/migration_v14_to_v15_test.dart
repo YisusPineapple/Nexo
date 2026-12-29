@@ -194,7 +194,7 @@ void main() {
 
         final version =
             await db.customSelect('PRAGMA user_version').getSingle();
-        expect(version.data['user_version'], 23);
+        expect(version.data['user_version'], 24);
 
         final songs = await db.select(db.songs).get();
         expect(songs.length, 3);

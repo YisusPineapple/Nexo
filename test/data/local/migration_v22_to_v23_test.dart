@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'package:nexo/data/local/app_database.dart';
-import 'package:nexo/data/local/mappers/app_preferences_mapper.dart';
 import 'package:nexo/domain/entities/app_preferences.dart';
 
 const _v22PreferencesDdl = '''
@@ -44,30 +43,28 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  group('Schema 23 — notification controls & task-removal preferences', () {
-    test('fresh install (onCreate) sets schema 23 and default notification row',
+  group('Schema 23 — legacy notification boolean columns & task-removal', () {
+    test('fresh install (onCreate) sets default legacy notification columns',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), db.schemaVersion);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
-        final prefs = const AppPreferencesMapper().toEntity(row).valueOrNull!;
-
-        expect(prefs.notificationShowLike, isTrue);
-        expect(prefs.notificationShowDislike, isFalse);
-        expect(prefs.notificationShowShuffle, isFalse);
-        expect(prefs.notificationShowRepeat, isTrue);
-        expect(prefs.notificationShowClose, isFalse);
-        expect(prefs.stopOnTaskRemoved, isFalse);
+        expect(row.notificationShowLike, isTrue);
+        expect(row.notificationShowDislike, isFalse);
+        expect(row.notificationShowShuffle, isFalse);
+        expect(row.notificationShowRepeat, isTrue);
+        expect(row.notificationShowClose, isFalse);
+        expect(row.stopOnTaskRemoved, isFalse);
       } finally {
         await db.close();
       }
     });
 
     test(
-        'v22 -> v23 preserves existing preferences and backfills notification '
+        'v22 -> current preserves existing preferences and backfills v23 '
         'defaults (Like=true, Repeat=true, others=false)', () async {
       final raw = sqlite.sqlite3.open(dbFile.path);
       try {
@@ -95,28 +92,26 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), db.schemaVersion);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
-        final prefs = const AppPreferencesMapper().toEntity(row).valueOrNull!;
+        expect(row.isOnboardingCompleted, isTrue);
+        expect(row.performanceProfile, PerformanceProfile.eco);
+        expect(row.themeMode, AppThemeMode.dark);
+        expect(row.lyricsAlignment, LyricsAlignment.left);
+        expect(row.lyricsFontSize, LyricsFontSize.large);
+        expect(row.lyricsBlurEnabled, isFalse);
+        expect(row.lyricsHighlightWords, isFalse);
+        expect(row.useSystemFont, isTrue);
+        expect(row.playLogThresholdPercent, 50);
+        expect(row.playLogMaxCapSeconds, 120);
 
-        expect(prefs.isOnboardingCompleted, isTrue);
-        expect(prefs.performanceProfile, PerformanceProfile.eco);
-        expect(prefs.themeMode, AppThemeMode.dark);
-        expect(prefs.lyricsAlignment, LyricsAlignment.left);
-        expect(prefs.lyricsFontSize, LyricsFontSize.large);
-        expect(prefs.lyricsBlurEnabled, isFalse);
-        expect(prefs.lyricsHighlightWords, isFalse);
-        expect(prefs.useSystemFont, isTrue);
-        expect(prefs.playLogThresholdPercent, 50);
-        expect(prefs.playLogMaxCapSeconds, 120);
-
-        expect(prefs.notificationShowLike, isTrue);
-        expect(prefs.notificationShowDislike, isFalse);
-        expect(prefs.notificationShowShuffle, isFalse);
-        expect(prefs.notificationShowRepeat, isTrue);
-        expect(prefs.notificationShowClose, isFalse);
-        expect(prefs.stopOnTaskRemoved, isFalse);
+        expect(row.notificationShowLike, isTrue);
+        expect(row.notificationShowDislike, isFalse);
+        expect(row.notificationShowShuffle, isFalse);
+        expect(row.notificationShowRepeat, isTrue);
+        expect(row.notificationShowClose, isFalse);
+        expect(row.stopOnTaskRemoved, isFalse);
       } finally {
         await db.close();
       }

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import '../converters/app_theme_mode_converter.dart';
 import '../converters/lyrics_alignment_converter.dart';
 import '../converters/lyrics_font_size_converter.dart';
+import '../converters/notification_action_converter.dart';
 import '../converters/performance_profile_converter.dart';
 import '../converters/play_log_threshold_converter.dart';
 
@@ -44,7 +45,7 @@ class AppPreferencesTable extends Table {
   IntColumn get playLogMaxCapSeconds =>
       integer().withDefault(const Constant(60))();
 
-  /// Schema-23 configurable Android notification buttons & task removal policy.
+  /// Legacy schema-23 boolean columns kept for backwards-safe migration.
   BoolColumn get notificationShowLike =>
       boolean().withDefault(const Constant(true))();
   BoolColumn get notificationShowDislike =>
@@ -55,6 +56,15 @@ class AppPreferencesTable extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get notificationShowClose =>
       boolean().withDefault(const Constant(false))();
+
+  /// Schema-24 explicit outer notification action slots (Android 13+ 5-slot cap).
+  TextColumn get notificationLeftAction => text()
+      .map(const NotificationActionConverter())
+      .withDefault(const Constant('like'))();
+  TextColumn get notificationRightAction => text()
+      .map(const NotificationActionConverter())
+      .withDefault(const Constant('repeat'))();
+
   BoolColumn get stopOnTaskRemoved =>
       boolean().withDefault(const Constant(false))();
 

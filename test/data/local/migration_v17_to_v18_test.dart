@@ -64,7 +64,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), 24);
 
         final cols = await _readSongColumns(db);
         expect(
@@ -113,7 +113,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), 24);
 
         final cols = await _readSongColumns(db);
         expect(

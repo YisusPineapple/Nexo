@@ -181,11 +181,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Set<AudioFormat> _unsupportedFormats = const {};
   AudioFileCompatibilityChecker? _compatibilityChecker;
 
-  bool _showLike = AppPreferences.defaults.notificationShowLike;
-  bool _showDislike = AppPreferences.defaults.notificationShowDislike;
-  bool _showShuffle = AppPreferences.defaults.notificationShowShuffle;
-  bool _showRepeat = AppPreferences.defaults.notificationShowRepeat;
-  bool _showClose = AppPreferences.defaults.notificationShowClose;
+  NotificationAction _leftAction =
+      AppPreferences.defaults.notificationLeftAction;
+  NotificationAction _rightAction =
+      AppPreferences.defaults.notificationRightAction;
   bool _stopOnTaskRemoved = AppPreferences.defaults.stopOnTaskRemoved;
 
   Timer? _crossfadeTimer;
@@ -275,18 +274,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   void setNotificationPreferences(AppPreferences prefs) {
-    final changed = _showLike != prefs.notificationShowLike ||
-        _showDislike != prefs.notificationShowDislike ||
-        _showShuffle != prefs.notificationShowShuffle ||
-        _showRepeat != prefs.notificationShowRepeat ||
-        _showClose != prefs.notificationShowClose ||
+    final changed = _leftAction != prefs.notificationLeftAction ||
+        _rightAction != prefs.notificationRightAction ||
         _stopOnTaskRemoved != prefs.stopOnTaskRemoved;
 
-    _showLike = prefs.notificationShowLike;
-    _showDislike = prefs.notificationShowDislike;
-    _showShuffle = prefs.notificationShowShuffle;
-    _showRepeat = prefs.notificationShowRepeat;
-    _showClose = prefs.notificationShowClose;
+    _leftAction = prefs.notificationLeftAction;
+    _rightAction = prefs.notificationRightAction;
     _stopOnTaskRemoved = prefs.stopOnTaskRemoved;
 
     if (changed && _isInitialized) {
@@ -381,13 +374,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
-  List<MediaControl> _buildNotificationControls({required bool playing}) {
+  MediaControl? _buildSlotControl(NotificationAction action) {
     final isLiked = _currentSongInteraction == InteractionType.like;
     final isDisliked = _currentSongInteraction == InteractionType.dislike;
 
-    return [
-      if (_showLike)
-        MediaControl(
+    return switch (action) {
+      NotificationAction.none => null,
+      NotificationAction.like => MediaControl(
           androidIcon: isLiked
               ? 'drawable/ic_notif_like_filled'
               : 'drawable/ic_notif_like',
@@ -395,8 +388,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           action: MediaAction.custom,
           customAction: const CustomMediaAction(name: actionLike),
         ),
-      if (_showDislike)
-        MediaControl(
+      NotificationAction.dislike => MediaControl(
           androidIcon: isDisliked
               ? 'drawable/ic_notif_dislike_filled'
               : 'drawable/ic_notif_dislike',
@@ -404,11 +396,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           action: MediaAction.custom,
           customAction: const CustomMediaAction(name: actionDislike),
         ),
-      MediaControl.skipToPrevious,
-      if (playing) MediaControl.pause else MediaControl.play,
-      MediaControl.skipToNext,
-      if (_showShuffle)
-        MediaControl(
+      NotificationAction.shuffle => MediaControl(
           androidIcon: _shuffleEnabled
               ? 'drawable/ic_notif_shuffle_on'
               : 'drawable/ic_notif_shuffle',
@@ -416,8 +404,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           action: MediaAction.custom,
           customAction: const CustomMediaAction(name: actionShuffle),
         ),
-      if (_showRepeat)
-        switch (_repeatMode) {
+      NotificationAction.repeat => switch (_repeatMode) {
           RepeatMode.off => const MediaControl(
               androidIcon: 'drawable/ic_notif_repeat',
               label: 'Repeat Off',
@@ -437,18 +424,30 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
               customAction: CustomMediaAction(name: actionRepeat),
             ),
         },
-      if (_showClose)
-        const MediaControl(
+      NotificationAction.close => const MediaControl(
           androidIcon: 'drawable/ic_notif_close',
           label: 'Close',
           action: MediaAction.custom,
           customAction: CustomMediaAction(name: actionClose),
         ),
+    };
+  }
+
+  List<MediaControl> _buildNotificationControls({required bool playing}) {
+    final leftControl = _buildSlotControl(_leftAction);
+    final rightControl = _buildSlotControl(_rightAction);
+
+    return [
+      if (leftControl != null) leftControl,
+      MediaControl.skipToPrevious,
+      if (playing) MediaControl.pause else MediaControl.play,
+      MediaControl.skipToNext,
+      if (rightControl != null) rightControl,
     ];
   }
 
   List<int> _buildCompactActionIndices(List<MediaControl> controls) {
-    final transportStart = (_showLike ? 1 : 0) + (_showDislike ? 1 : 0);
+    final transportStart = _leftAction != NotificationAction.none ? 1 : 0;
     if (transportStart + 2 >= controls.length) {
       return const [0, 1, 2];
     }
@@ -1551,6 +1550,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
+    CrashLogger.logEvent(
+      'audio.lifecycle',
+      'onTaskRemoved stop=$_stopOnTaskRemoved playing=${_activePlayer.playing}',
+    );
     if (_stopOnTaskRemoved) {
       await stop();
     }

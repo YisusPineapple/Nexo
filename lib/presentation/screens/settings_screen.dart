@@ -492,6 +492,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  String _notificationActionLabel(NotificationAction action) {
+    switch (action) {
+      case NotificationAction.none:
+        return 'NONE';
+      case NotificationAction.like:
+        return 'LIKE';
+      case NotificationAction.dislike:
+        return 'DISLIKE';
+      case NotificationAction.shuffle:
+        return 'SHUFFLE';
+      case NotificationAction.repeat:
+        return 'REPEAT';
+      case NotificationAction.close:
+        return 'CLOSE';
+    }
+  }
+
   int _snapPlayLogPercent(double value) {
     if (value <= 2.5) {
       return 1;
@@ -995,68 +1012,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 _SettingsGroup(
                   title: 'Notification Controls',
                   children: [
-                    SwitchListTile(
-                      title: const Text('Like Button'),
-                      subtitle: const Text(
-                        'Show favorite toggle on the left side of the notification',
-                      ),
-                      value: prefs.notificationShowLike,
-                      onChanged: (val) => unawaited(
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleNotificationLike(val),
-                      ),
-                    ),
-                    const _GroupDivider(),
-                    SwitchListTile(
-                      title: const Text('Dislike Button'),
-                      subtitle: const Text(
-                        'Show dislike toggle beside the Like button',
-                      ),
-                      value: prefs.notificationShowDislike,
-                      onChanged: (val) => unawaited(
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleNotificationDislike(val),
-                      ),
-                    ),
-                    const _GroupDivider(),
-                    SwitchListTile(
-                      title: const Text('Shuffle Button'),
-                      subtitle: const Text(
-                        'Show shuffle toggle in expanded notification controls',
-                      ),
-                      value: prefs.notificationShowShuffle,
-                      onChanged: (val) => unawaited(
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleNotificationShuffle(val),
+                    ListTile(
+                      title: const Text('Left Button'),
+                      subtitle: const Text('Outer left slot beside Previous'),
+                      trailing: DropdownButton<NotificationAction>(
+                        value: prefs.notificationLeftAction,
+                        underline: const SizedBox(),
+                        icon: const Icon(
+                          PhosphorIconsRegular.caretDown,
+                          size: 16,
+                        ),
+                        items: NotificationAction.values
+                            .map((action) => DropdownMenuItem(
+                                  value: action,
+                                  child: Text(_notificationActionLabel(action)),
+                                ))
+                            .toList(),
+                        onChanged: (action) {
+                          if (action != null) {
+                            unawaited(
+                              ref
+                                  .read(appPreferencesProvider.notifier)
+                                  .updateNotificationLeftAction(action),
+                            );
+                          }
+                        },
                       ),
                     ),
                     const _GroupDivider(),
-                    SwitchListTile(
-                      title: const Text('Repeat Button'),
-                      subtitle: const Text(
-                        'Show repeat mode button on the right side of the notification',
-                      ),
-                      value: prefs.notificationShowRepeat,
-                      onChanged: (val) => unawaited(
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleNotificationRepeat(val),
-                      ),
-                    ),
-                    const _GroupDivider(),
-                    SwitchListTile(
-                      title: const Text('Close Button'),
-                      subtitle: const Text(
-                        'Show close action to stop playback and dismiss notification',
-                      ),
-                      value: prefs.notificationShowClose,
-                      onChanged: (val) => unawaited(
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleNotificationClose(val),
+                    ListTile(
+                      title: const Text('Right Button'),
+                      subtitle: const Text('Outer right slot beside Next'),
+                      trailing: DropdownButton<NotificationAction>(
+                        value: prefs.notificationRightAction,
+                        underline: const SizedBox(),
+                        icon: const Icon(
+                          PhosphorIconsRegular.caretDown,
+                          size: 16,
+                        ),
+                        items: NotificationAction.values
+                            .map((action) => DropdownMenuItem(
+                                  value: action,
+                                  child: Text(_notificationActionLabel(action)),
+                                ))
+                            .toList(),
+                        onChanged: (action) {
+                          if (action != null) {
+                            unawaited(
+                              ref
+                                  .read(appPreferencesProvider.notifier)
+                                  .updateNotificationRightAction(action),
+                            );
+                          }
+                        },
                       ),
                     ),
                     const _GroupDivider(),
@@ -1076,9 +1084,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       child: Text(
-                        'Android may limit how many extra buttons appear at once '
-                        'depending on your OS version. Compact mode always keeps '
-                        'Previous, Play/Pause, and Next.',
+                        'Android MediaStyle supports up to 2 extra buttons beside '
+                        'Previous, Play/Pause, and Next. Picking the same action '
+                        'for both sides swaps them automatically.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           fontStyle: FontStyle.italic,

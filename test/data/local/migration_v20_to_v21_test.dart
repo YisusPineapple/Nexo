@@ -48,7 +48,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), 24);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogMaxCapSeconds, 60);
@@ -77,7 +77,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), 24);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.isOnboardingCompleted, isTrue);
@@ -112,7 +112,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 23);
+        expect(await _readSchemaVersion(db), 24);
         final row = await db.select(db.appPreferencesTable).getSingle();
         expect(row.playLogMaxCapSeconds, 240);
       } finally {
@@ -139,7 +139,7 @@ void main() {
       final dbClamped = AppDatabase(openConnection(dbFile));
       try {
         await dbClamped.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(dbClamped), 23);
+        expect(await _readSchemaVersion(dbClamped), 24);
         final row =
             await dbClamped.select(dbClamped.appPreferencesTable).getSingle();
         expect(row.playLogMaxCapSeconds, 300);
