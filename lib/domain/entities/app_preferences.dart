@@ -64,6 +64,7 @@ final class AppPreferences {
     required this.notificationLeftAction,
     required this.notificationRightAction,
     required this.stopOnTaskRemoved,
+    required this.minimizeToTrayOnClose,
   });
 
   static const int minPlayLogThresholdPercent = 1;
@@ -97,6 +98,10 @@ final class AppPreferences {
   final NotificationAction notificationRightAction;
   final bool stopOnTaskRemoved;
 
+  /// Desktop (Linux/Windows) close-button behavior: hide to system tray when
+  /// enabled and a tray is available; quit when disabled.
+  final bool minimizeToTrayOnClose;
+
   static const AppPreferences defaults = AppPreferences._(
     isOnboardingCompleted: false,
     performanceProfile: PerformanceProfile.balanced,
@@ -111,6 +116,7 @@ final class AppPreferences {
     notificationLeftAction: NotificationAction.like,
     notificationRightAction: NotificationAction.repeat,
     stopOnTaskRemoved: false,
+    minimizeToTrayOnClose: true,
   );
 
   static Result<AppPreferences, Failure> create({
@@ -127,6 +133,7 @@ final class AppPreferences {
     NotificationAction notificationLeftAction = NotificationAction.like,
     NotificationAction notificationRightAction = NotificationAction.repeat,
     bool stopOnTaskRemoved = false,
+    bool minimizeToTrayOnClose = true,
   }) {
     return Ok(AppPreferences._(
       isOnboardingCompleted: isOnboardingCompleted,
@@ -148,6 +155,7 @@ final class AppPreferences {
       notificationLeftAction: notificationLeftAction,
       notificationRightAction: notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved,
+      minimizeToTrayOnClose: minimizeToTrayOnClose,
     ));
   }
 
@@ -165,6 +173,7 @@ final class AppPreferences {
     NotificationAction? notificationLeftAction,
     NotificationAction? notificationRightAction,
     bool? stopOnTaskRemoved,
+    bool? minimizeToTrayOnClose,
   }) {
     return AppPreferences._(
       isOnboardingCompleted:
@@ -188,6 +197,8 @@ final class AppPreferences {
       notificationRightAction:
           notificationRightAction ?? this.notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
+      minimizeToTrayOnClose:
+          minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
     );
   }
 
@@ -207,7 +218,8 @@ final class AppPreferences {
           other.playLogMaxCapSeconds == playLogMaxCapSeconds &&
           other.notificationLeftAction == notificationLeftAction &&
           other.notificationRightAction == notificationRightAction &&
-          other.stopOnTaskRemoved == stopOnTaskRemoved);
+          other.stopOnTaskRemoved == stopOnTaskRemoved &&
+          other.minimizeToTrayOnClose == minimizeToTrayOnClose);
 
   @override
   int get hashCode => Object.hash(
@@ -224,5 +236,6 @@ final class AppPreferences {
         notificationLeftAction,
         notificationRightAction,
         stopOnTaskRemoved,
+        minimizeToTrayOnClose,
       );
 }

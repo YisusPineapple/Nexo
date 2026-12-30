@@ -23,6 +23,7 @@ class AppPreferencesMapper {
       notificationLeftAction: row.notificationLeftAction,
       notificationRightAction: row.notificationRightAction,
       stopOnTaskRemoved: row.stopOnTaskRemoved,
+      minimizeToTrayOnClose: row.minimizeToTrayOnClose,
     );
   }
 
@@ -42,6 +43,7 @@ class AppPreferencesMapper {
       notificationLeftAction: Value(entity.notificationLeftAction),
       notificationRightAction: Value(entity.notificationRightAction),
       stopOnTaskRemoved: Value(entity.stopOnTaskRemoved),
+      minimizeToTrayOnClose: Value(entity.minimizeToTrayOnClose),
     );
   }
 }

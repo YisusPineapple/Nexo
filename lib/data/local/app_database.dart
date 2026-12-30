@@ -64,7 +64,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 24;
+  int get schemaVersion => 25;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -96,6 +96,7 @@ class AppDatabase extends _$AppDatabase {
               notificationLeftAction: const Value(NotificationAction.like),
               notificationRightAction: const Value(NotificationAction.repeat),
               stopOnTaskRemoved: const Value(false),
+              minimizeToTrayOnClose: const Value(true),
             ),
           );
         },
@@ -197,8 +198,33 @@ class AppDatabase extends _$AppDatabase {
           if (from < 24) {
             await _addNotificationSlotColumns(m);
           }
+          if (from < 25) {
+            await _addMinimizeToTrayColumn(m);
+          }
         },
       );
+
+  /// Schema 25 migration: adds `minimize_to_tray_on_close` (default `true`)
+  /// for desktop system-tray window close behavior.
+  Future<void> _addMinimizeToTrayColumn(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='app_preferences_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(appPreferencesTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(app_preferences_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+    if (!existingCols.contains('minimize_to_tray_on_close')) {
+      await m.addColumn(
+        appPreferencesTable,
+        appPreferencesTable.minimizeToTrayOnClose,
+      );
+    }
+  }
 
   /// Schema 24 migration: adds explicit `notification_left_action` and
   /// `notification_right_action` slot columns (default `'like'` and `'repeat'`)

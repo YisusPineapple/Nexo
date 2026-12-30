@@ -28,8 +28,10 @@ dependencies:
   sqlite3: ^3.5.0
   just_audio: ^0.10.6
   audio_service: ^0.18.19
-  audio_service_mpris: ^0.2.1
   audio_service_win: ^0.1.1
+  dbus: ^0.7.14
+  tray_manager: ^0.5.3
+  window_manager: ^0.5.2
   flutter_riverpod: ^2.6.1
   path_provider: ^2.1.6
   just_audio_media_kit: ^2.1.0
@@ -47,6 +49,7 @@ flutter:
     - LICENSE
     - assets/fonts/
     - assets/icon.png
+    - assets/icon.ico
   fonts:
     - family: Outfit
       fonts:

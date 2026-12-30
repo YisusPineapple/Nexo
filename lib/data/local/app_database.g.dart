@@ -3991,6 +3991,16 @@ class $AppPreferencesTableTable extends AppPreferencesTable
       defaultConstraints: GeneratedColumn.constraintIsAlways(
           'CHECK ("stop_on_task_removed" IN (0, 1))'),
       defaultValue: const Constant(false));
+  static const VerificationMeta _minimizeToTrayOnCloseMeta =
+      const VerificationMeta('minimizeToTrayOnClose');
+  @override
+  late final GeneratedColumn<bool> minimizeToTrayOnClose =
+      GeneratedColumn<bool>('minimize_to_tray_on_close', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("minimize_to_tray_on_close" IN (0, 1))'),
+          defaultValue: const Constant(true));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -4013,7 +4023,8 @@ class $AppPreferencesTableTable extends AppPreferencesTable
         notificationShowClose,
         notificationLeftAction,
         notificationRightAction,
-        stopOnTaskRemoved
+        stopOnTaskRemoved,
+        minimizeToTrayOnClose
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4109,6 +4120,12 @@ class $AppPreferencesTableTable extends AppPreferencesTable
           stopOnTaskRemoved.isAcceptableOrUnknown(
               data['stop_on_task_removed']!, _stopOnTaskRemovedMeta));
     }
+    if (data.containsKey('minimize_to_tray_on_close')) {
+      context.handle(
+          _minimizeToTrayOnCloseMeta,
+          minimizeToTrayOnClose.isAcceptableOrUnknown(
+              data['minimize_to_tray_on_close']!, _minimizeToTrayOnCloseMeta));
+    }
     return context;
   }
 
@@ -4175,6 +4192,9 @@ class $AppPreferencesTableTable extends AppPreferencesTable
               data['${effectivePrefix}notification_right_action'])!),
       stopOnTaskRemoved: attachedDatabase.typeMapping.read(
           DriftSqlType.bool, data['${effectivePrefix}stop_on_task_removed'])!,
+      minimizeToTrayOnClose: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}minimize_to_tray_on_close'])!,
     );
   }
 
@@ -4234,6 +4254,9 @@ class AppPreferencesRow extends DataClass
   final NotificationAction notificationLeftAction;
   final NotificationAction notificationRightAction;
   final bool stopOnTaskRemoved;
+
+  /// Schema-25 desktop close-to-tray preference (default true).
+  final bool minimizeToTrayOnClose;
   const AppPreferencesRow(
       {required this.id,
       required this.isOnboardingCompleted,
@@ -4255,7 +4278,8 @@ class AppPreferencesRow extends DataClass
       required this.notificationShowClose,
       required this.notificationLeftAction,
       required this.notificationRightAction,
-      required this.stopOnTaskRemoved});
+      required this.stopOnTaskRemoved,
+      required this.minimizeToTrayOnClose});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -4307,6 +4331,7 @@ class AppPreferencesRow extends DataClass
               .toSql(notificationRightAction));
     }
     map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved);
+    map['minimize_to_tray_on_close'] = Variable<bool>(minimizeToTrayOnClose);
     return map;
   }
 
@@ -4333,6 +4358,7 @@ class AppPreferencesRow extends DataClass
       notificationLeftAction: Value(notificationLeftAction),
       notificationRightAction: Value(notificationRightAction),
       stopOnTaskRemoved: Value(stopOnTaskRemoved),
+      minimizeToTrayOnClose: Value(minimizeToTrayOnClose),
     );
   }
 
@@ -4377,6 +4403,8 @@ class AppPreferencesRow extends DataClass
       notificationRightAction: serializer
           .fromJson<NotificationAction>(json['notificationRightAction']),
       stopOnTaskRemoved: serializer.fromJson<bool>(json['stopOnTaskRemoved']),
+      minimizeToTrayOnClose:
+          serializer.fromJson<bool>(json['minimizeToTrayOnClose']),
     );
   }
   @override
@@ -4410,6 +4438,7 @@ class AppPreferencesRow extends DataClass
       'notificationRightAction':
           serializer.toJson<NotificationAction>(notificationRightAction),
       'stopOnTaskRemoved': serializer.toJson<bool>(stopOnTaskRemoved),
+      'minimizeToTrayOnClose': serializer.toJson<bool>(minimizeToTrayOnClose),
     };
   }
 
@@ -4434,7 +4463,8 @@ class AppPreferencesRow extends DataClass
           bool? notificationShowClose,
           NotificationAction? notificationLeftAction,
           NotificationAction? notificationRightAction,
-          bool? stopOnTaskRemoved}) =>
+          bool? stopOnTaskRemoved,
+          bool? minimizeToTrayOnClose}) =>
       AppPreferencesRow(
         id: id ?? this.id,
         isOnboardingCompleted:
@@ -4465,6 +4495,8 @@ class AppPreferencesRow extends DataClass
         notificationRightAction:
             notificationRightAction ?? this.notificationRightAction,
         stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
+        minimizeToTrayOnClose:
+            minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
       );
   AppPreferencesRow copyWithCompanion(AppPreferencesTableCompanion data) {
     return AppPreferencesRow(
@@ -4527,6 +4559,9 @@ class AppPreferencesRow extends DataClass
       stopOnTaskRemoved: data.stopOnTaskRemoved.present
           ? data.stopOnTaskRemoved.value
           : this.stopOnTaskRemoved,
+      minimizeToTrayOnClose: data.minimizeToTrayOnClose.present
+          ? data.minimizeToTrayOnClose.value
+          : this.minimizeToTrayOnClose,
     );
   }
 
@@ -4553,7 +4588,8 @@ class AppPreferencesRow extends DataClass
           ..write('notificationShowClose: $notificationShowClose, ')
           ..write('notificationLeftAction: $notificationLeftAction, ')
           ..write('notificationRightAction: $notificationRightAction, ')
-          ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
+          ..write('stopOnTaskRemoved: $stopOnTaskRemoved, ')
+          ..write('minimizeToTrayOnClose: $minimizeToTrayOnClose')
           ..write(')'))
         .toString();
   }
@@ -4580,7 +4616,8 @@ class AppPreferencesRow extends DataClass
         notificationShowClose,
         notificationLeftAction,
         notificationRightAction,
-        stopOnTaskRemoved
+        stopOnTaskRemoved,
+        minimizeToTrayOnClose
       ]);
   @override
   bool operator ==(Object other) =>
@@ -4606,7 +4643,8 @@ class AppPreferencesRow extends DataClass
           other.notificationShowClose == this.notificationShowClose &&
           other.notificationLeftAction == this.notificationLeftAction &&
           other.notificationRightAction == this.notificationRightAction &&
-          other.stopOnTaskRemoved == this.stopOnTaskRemoved);
+          other.stopOnTaskRemoved == this.stopOnTaskRemoved &&
+          other.minimizeToTrayOnClose == this.minimizeToTrayOnClose);
 }
 
 class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
@@ -4631,6 +4669,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
   final Value<NotificationAction> notificationLeftAction;
   final Value<NotificationAction> notificationRightAction;
   final Value<bool> stopOnTaskRemoved;
+  final Value<bool> minimizeToTrayOnClose;
   const AppPreferencesTableCompanion({
     this.id = const Value.absent(),
     this.isOnboardingCompleted = const Value.absent(),
@@ -4653,6 +4692,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.notificationLeftAction = const Value.absent(),
     this.notificationRightAction = const Value.absent(),
     this.stopOnTaskRemoved = const Value.absent(),
+    this.minimizeToTrayOnClose = const Value.absent(),
   });
   AppPreferencesTableCompanion.insert({
     this.id = const Value.absent(),
@@ -4676,6 +4716,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     this.notificationLeftAction = const Value.absent(),
     this.notificationRightAction = const Value.absent(),
     this.stopOnTaskRemoved = const Value.absent(),
+    this.minimizeToTrayOnClose = const Value.absent(),
   })  : performanceProfile = Value(performanceProfile),
         themeMode = Value(themeMode);
   static Insertable<AppPreferencesRow> custom({
@@ -4700,6 +4741,7 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     Expression<String>? notificationLeftAction,
     Expression<String>? notificationRightAction,
     Expression<bool>? stopOnTaskRemoved,
+    Expression<bool>? minimizeToTrayOnClose,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4735,6 +4777,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       if (notificationRightAction != null)
         'notification_right_action': notificationRightAction,
       if (stopOnTaskRemoved != null) 'stop_on_task_removed': stopOnTaskRemoved,
+      if (minimizeToTrayOnClose != null)
+        'minimize_to_tray_on_close': minimizeToTrayOnClose,
     });
   }
 
@@ -4759,7 +4803,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       Value<bool>? notificationShowClose,
       Value<NotificationAction>? notificationLeftAction,
       Value<NotificationAction>? notificationRightAction,
-      Value<bool>? stopOnTaskRemoved}) {
+      Value<bool>? stopOnTaskRemoved,
+      Value<bool>? minimizeToTrayOnClose}) {
     return AppPreferencesTableCompanion(
       id: id ?? this.id,
       isOnboardingCompleted:
@@ -4790,6 +4835,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
       notificationRightAction:
           notificationRightAction ?? this.notificationRightAction,
       stopOnTaskRemoved: stopOnTaskRemoved ?? this.stopOnTaskRemoved,
+      minimizeToTrayOnClose:
+          minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
     );
   }
 
@@ -4882,6 +4929,10 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
     if (stopOnTaskRemoved.present) {
       map['stop_on_task_removed'] = Variable<bool>(stopOnTaskRemoved.value);
     }
+    if (minimizeToTrayOnClose.present) {
+      map['minimize_to_tray_on_close'] =
+          Variable<bool>(minimizeToTrayOnClose.value);
+    }
     return map;
   }
 
@@ -4908,7 +4959,8 @@ class AppPreferencesTableCompanion extends UpdateCompanion<AppPreferencesRow> {
           ..write('notificationShowClose: $notificationShowClose, ')
           ..write('notificationLeftAction: $notificationLeftAction, ')
           ..write('notificationRightAction: $notificationRightAction, ')
-          ..write('stopOnTaskRemoved: $stopOnTaskRemoved')
+          ..write('stopOnTaskRemoved: $stopOnTaskRemoved, ')
+          ..write('minimizeToTrayOnClose: $minimizeToTrayOnClose')
           ..write(')'))
         .toString();
   }
@@ -8129,6 +8181,7 @@ typedef $$AppPreferencesTableTableCreateCompanionBuilder
   Value<NotificationAction> notificationLeftAction,
   Value<NotificationAction> notificationRightAction,
   Value<bool> stopOnTaskRemoved,
+  Value<bool> minimizeToTrayOnClose,
 });
 typedef $$AppPreferencesTableTableUpdateCompanionBuilder
     = AppPreferencesTableCompanion Function({
@@ -8153,6 +8206,7 @@ typedef $$AppPreferencesTableTableUpdateCompanionBuilder
   Value<NotificationAction> notificationLeftAction,
   Value<NotificationAction> notificationRightAction,
   Value<bool> stopOnTaskRemoved,
+  Value<bool> minimizeToTrayOnClose,
 });
 
 class $$AppPreferencesTableTableFilterComposer
@@ -8252,6 +8306,10 @@ class $$AppPreferencesTableTableFilterComposer
   ColumnFilters<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get minimizeToTrayOnClose => $composableBuilder(
+      column: $table.minimizeToTrayOnClose,
+      builder: (column) => ColumnFilters(column));
 }
 
 class $$AppPreferencesTableTableOrderingComposer
@@ -8344,6 +8402,10 @@ class $$AppPreferencesTableTableOrderingComposer
   ColumnOrderings<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get minimizeToTrayOnClose => $composableBuilder(
+      column: $table.minimizeToTrayOnClose,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$AppPreferencesTableTableAnnotationComposer
@@ -8423,6 +8485,9 @@ class $$AppPreferencesTableTableAnnotationComposer
 
   GeneratedColumn<bool> get stopOnTaskRemoved => $composableBuilder(
       column: $table.stopOnTaskRemoved, builder: (column) => column);
+
+  GeneratedColumn<bool> get minimizeToTrayOnClose => $composableBuilder(
+      column: $table.minimizeToTrayOnClose, builder: (column) => column);
 }
 
 class $$AppPreferencesTableTableTableManager extends RootTableManager<
@@ -8478,6 +8543,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<NotificationAction> notificationRightAction =
                 const Value.absent(),
             Value<bool> stopOnTaskRemoved = const Value.absent(),
+            Value<bool> minimizeToTrayOnClose = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion(
             id: id,
@@ -8501,6 +8567,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             notificationLeftAction: notificationLeftAction,
             notificationRightAction: notificationRightAction,
             stopOnTaskRemoved: stopOnTaskRemoved,
+            minimizeToTrayOnClose: minimizeToTrayOnClose,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -8526,6 +8593,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             Value<NotificationAction> notificationRightAction =
                 const Value.absent(),
             Value<bool> stopOnTaskRemoved = const Value.absent(),
+            Value<bool> minimizeToTrayOnClose = const Value.absent(),
           }) =>
               AppPreferencesTableCompanion.insert(
             id: id,
@@ -8549,6 +8617,7 @@ class $$AppPreferencesTableTableTableManager extends RootTableManager<
             notificationLeftAction: notificationLeftAction,
             notificationRightAction: notificationRightAction,
             stopOnTaskRemoved: stopOnTaskRemoved,
+            minimizeToTrayOnClose: minimizeToTrayOnClose,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

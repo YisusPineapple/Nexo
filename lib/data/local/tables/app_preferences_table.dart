@@ -68,6 +68,10 @@ class AppPreferencesTable extends Table {
   BoolColumn get stopOnTaskRemoved =>
       boolean().withDefault(const Constant(false))();
 
+  /// Schema-25 desktop close-to-tray preference (default true).
+  BoolColumn get minimizeToTrayOnClose =>
+      boolean().withDefault(const Constant(true))();
+
   @override
   Set<Column> get primaryKey => {id};
 }

@@ -93,6 +93,11 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
     await _save(updated);
   }
 
+  Future<void> toggleMinimizeToTrayOnClose(bool enabled) async {
+    final updated = state.copyWith(minimizeToTrayOnClose: enabled);
+    await _save(updated);
+  }
+
   Future<void> completeOnboarding() async {
     final updated = state.copyWith(isOnboardingCompleted: true);
     await _save(updated);

@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'core/utils/crash_logger.dart';
 import 'core/utils/performance_monitor.dart';
 import 'data/audio/nexo_audio_handler.dart';
+import 'data/audio/nexo_mpris_service.dart';
 import 'data/local/app_database.dart';
 import 'data/repositories/app_preferences_repository_impl.dart';
 import 'data/repositories/library_folder_repository_impl.dart';
@@ -26,6 +27,7 @@ import 'presentation/providers/playback_providers.dart';
 import 'presentation/providers/repository_providers.dart';
 import 'presentation/screens/home_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
+import 'presentation/services/desktop_tray_service.dart';
 import 'presentation/theme/app_theme.dart';
 
 void applyImageCacheLimit(PerformanceProfile profile) {
@@ -90,6 +92,9 @@ Future<void> main() async {
     PerformanceMonitor.start();
 
     final NexoAudioHandler audioHandler;
+    NexoMprisService? mprisService;
+    DesktopTrayService? desktopTrayService;
+
     if (Platform.isAndroid || Platform.isIOS) {
       audioHandler = await AudioService.init(
         builder: () => NexoAudioHandler(),
@@ -106,7 +111,7 @@ Future<void> main() async {
       if (Platform.isAndroid) {
         await _configureAndroidAudioCapabilities(audioHandler);
       }
-    } else if (Platform.isLinux || Platform.isWindows) {
+    } else if (Platform.isWindows) {
       NexoAudioHandler handler;
       try {
         handler = await AudioService.init(
@@ -129,10 +134,59 @@ Future<void> main() async {
       audioHandler = handler;
       audioHandler.setNotificationPreferences(initialPrefs);
       audioHandler.init();
+    } else if (Platform.isLinux) {
+      audioHandler = NexoAudioHandler();
+      audioHandler.setNotificationPreferences(initialPrefs);
+      audioHandler.init();
+
+      final mpris = NexoMprisService(audioHandler);
+      try {
+        await mpris.start();
+        mprisService = mpris;
+      } catch (e) {
+        CrashLogger.logEvent(
+          'audio.mpris_init_failed',
+          'MPRIS disabled (${e.runtimeType}): $e',
+        );
+      }
     } else {
       audioHandler = NexoAudioHandler();
       audioHandler.setNotificationPreferences(initialPrefs);
       audioHandler.init();
+    }
+
+    if (Platform.isLinux || Platform.isWindows) {
+      final tray = DesktopTrayService();
+      await tray.init(
+        minimizeToTrayOnClose: initialPrefs.minimizeToTrayOnClose,
+        playingStream: audioHandler.playingStream,
+        titleStream: audioHandler.mediaItem.map((item) => item?.title),
+        onPlayPause: () {
+          if (audioHandler.playbackState.value.playing) {
+            unawaited(audioHandler.pause());
+          } else {
+            unawaited(audioHandler.play());
+          }
+        },
+        onNext: () => unawaited(audioHandler.skipToNext()),
+        onPrevious: () => unawaited(audioHandler.skipToPrevious()),
+        onBeforeQuit: () async {
+          await mprisService?.dispose();
+          await audioHandler.dispose();
+        },
+      );
+      if (mprisService != null) {
+        mprisService.onRaise = () => unawaited(tray.showWindow());
+        mprisService.onQuit = () => unawaited(tray.quitApp());
+        mprisService.onStop = () {
+          if (audioHandler.onCloseRequested != null) {
+            audioHandler.onCloseRequested!.call();
+          } else {
+            unawaited(audioHandler.stop());
+          }
+        };
+      }
+      desktopTrayService = tray;
     }
 
     runApp(
@@ -146,7 +200,7 @@ Future<void> main() async {
           appPreferencesProvider
               .overrideWith(() => AppPreferencesNotifier(initialPrefs)),
         ],
-        child: const NexoApp(),
+        child: NexoApp(desktopTrayService: desktopTrayService),
       ),
     );
   } catch (e, stackTrace) {
@@ -310,7 +364,9 @@ Future<void> _purgeCoverArtCache(String directoryPath) async {
 }
 
 class NexoApp extends ConsumerStatefulWidget {
-  const NexoApp({super.key});
+  const NexoApp({super.key, this.desktopTrayService});
+
+  final DesktopTrayService? desktopTrayService;
 
   @override
   ConsumerState<NexoApp> createState() => _NexoAppState();
@@ -346,6 +402,16 @@ class _NexoAppState extends ConsumerState<NexoApp> {
       currentSongInteractionProvider,
       (_, next) {
         ref.read(audioHandlerProvider).setCurrentSongInteraction(next);
+      },
+    );
+
+    ref.listen<bool>(
+      appPreferencesProvider.select((p) => p.minimizeToTrayOnClose),
+      (_, next) {
+        final tray = widget.desktopTrayService;
+        if (tray != null) {
+          unawaited(tray.setMinimizeToTrayOnClose(next));
+        }
       },
     );
 

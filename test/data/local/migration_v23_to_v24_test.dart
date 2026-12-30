@@ -56,7 +56,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 24);
+        expect(await _readSchemaVersion(db), 25);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         final prefs = const AppPreferencesMapper().toEntity(row).valueOrNull!;
@@ -96,7 +96,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 24);
+        expect(await _readSchemaVersion(db), 25);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         final prefs = const AppPreferencesMapper().toEntity(row).valueOrNull!;
@@ -139,7 +139,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 24);
+        expect(await _readSchemaVersion(db), 25);
 
         final row = await db.select(db.appPreferencesTable).getSingle();
         final prefs = const AppPreferencesMapper().toEntity(row).valueOrNull!;

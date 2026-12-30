@@ -1095,6 +1095,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ],
                 ),
+              if (Platform.isLinux || Platform.isWindows)
+                _SettingsGroup(
+                  title: 'Desktop Controls',
+                  children: [
+                    SwitchListTile(
+                      title: const Text('Minimize to Tray on Close'),
+                      subtitle: const Text(
+                        'Keeps music playing in the background when closing the '
+                        'window; quit from the system tray menu',
+                      ),
+                      value: prefs.minimizeToTrayOnClose,
+                      onChanged: (val) => unawaited(
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleMinimizeToTrayOnClose(val),
+                      ),
+                    ),
+                  ],
+                ),
               _SettingsGroup(
                 title: 'System & Permissions',
                 children: [
