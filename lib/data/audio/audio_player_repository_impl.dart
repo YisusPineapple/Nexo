@@ -8,6 +8,7 @@ import '../../core/utils/result.dart';
 import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_speed.dart';
+import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/audio_player_repository.dart';
@@ -247,6 +248,9 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
   Stream<Duration?> get sleepTimerStream => _handler.sleepTimerStream;
   @override
   Stream<PlaybackFailure> get errorStream => _handler.errorStream;
+  @override
+  Stream<PlaybackTransitionState> get transitionStream =>
+      _handler.transitionStream;
 
   Future<void> dispose() async {
     await _handler.stop();

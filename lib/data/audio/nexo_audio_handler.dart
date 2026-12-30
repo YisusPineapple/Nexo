@@ -14,6 +14,7 @@ import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/item_interaction.dart';
+import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
 
@@ -145,14 +146,17 @@ final class _JustAudioPlayerAdapter implements NexoAudioPlayerPort {
 class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   NexoAudioHandler()
       : _playerA = _JustAudioPlayerAdapter(ja.AudioPlayer()),
-        _playerB = _JustAudioPlayerAdapter(ja.AudioPlayer());
+        _playerB = _JustAudioPlayerAdapter(ja.AudioPlayer()),
+        _preloadDelayOverride = null;
 
   @visibleForTesting
   NexoAudioHandler.forTest({
     required NexoAudioPlayerPort playerA,
     required NexoAudioPlayerPort playerB,
+    Duration? preloadDelayOverride = Duration.zero,
   })  : _playerA = playerA,
-        _playerB = playerB;
+        _playerB = playerB,
+        _preloadDelayOverride = preloadDelayOverride;
 
   static const int _mediaQueueWindowRadius = 50;
 
@@ -164,6 +168,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   final NexoAudioPlayerPort _playerA;
   final NexoAudioPlayerPort _playerB;
+  final Duration? _preloadDelayOverride;
 
   bool _isPlayerAActive = true;
   bool _isInitialized = false;
@@ -188,10 +193,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   bool _stopOnTaskRemoved = AppPreferences.defaults.stopOnTaskRemoved;
 
   Timer? _crossfadeTimer;
+  Timer? _preloadDelayTimer;
   bool _isTransitioning = false;
   bool _isSkipping = false;
   bool _isPausing = false;
   bool _isCrossfadePaused = false;
+  String? _activeCrossfadeIncomingTitle;
+  PlaybackTransitionState _lastTransition = PlaybackTransitionState.idle;
 
   // Serializes background preloads and cancels stale ones on rapid skips or
   // queue switches without blocking active-track playback startup.
@@ -249,6 +257,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       StreamController<void>.broadcast();
   final StreamController<PlaybackFailure> _errorController =
       StreamController<PlaybackFailure>.broadcast();
+  final StreamController<PlaybackTransitionState> _transitionController =
+      StreamController<PlaybackTransitionState>.broadcast();
 
   StreamSubscription<ja.ProcessingState>? _playerAStateSub;
   StreamSubscription<ja.ProcessingState>? _playerBStateSub;
@@ -264,6 +274,43 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Stream<void> get completedStream => _completedController.stream;
   Stream<Duration?> get sleepTimerStream => _sleepTimerController.stream;
   Stream<PlaybackFailure> get errorStream => _errorController.stream;
+  Stream<PlaybackTransitionState> get transitionStream =>
+      _transitionController.stream;
+
+  void _emitTransition(PlaybackTransitionState next) {
+    if (_lastTransition == next) {
+      return;
+    }
+    _lastTransition = next;
+    if (!_transitionController.isClosed) {
+      _transitionController.add(next);
+    }
+  }
+
+  bool _shouldSkipInactivePreload() {
+    return _preloadDelayOverride == null &&
+        Platform.isLinux &&
+        _config.mode == CrossfadeMode.disabled &&
+        _performanceProfile == PerformanceProfile.eco;
+  }
+
+  Duration _effectivePreloadDelay() {
+    final override = _preloadDelayOverride;
+    if (override != null) {
+      return override;
+    }
+    if (Platform.isLinux) {
+      return _config.mode == CrossfadeMode.disabled
+          ? const Duration(seconds: 4)
+          : const Duration(seconds: 2);
+    }
+    return Duration.zero;
+  }
+
+  void _cancelPendingPreloadTimer() {
+    _preloadDelayTimer?.cancel();
+    _preloadDelayTimer = null;
+  }
 
   void setUnsupportedFormats(Set<AudioFormat> formats) {
     _unsupportedFormats = Set<AudioFormat>.unmodifiable(formats);
@@ -689,31 +736,64 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   void _schedulePreloadInactiveSlot(int? targetIndex) {
-    final epoch = ++_preloadEpoch;
-    final slot = _inactivePlayer;
-    if (_activePreload == null) {
-      late final Future<void> run;
-      run = _preloadInactiveSlot(targetIndex, epoch, slot).whenComplete(() {
-        if (identical(_activePreload, run)) {
-          _activePreload = null;
-        }
-      });
-      _activePreload = run;
-      _fire(run);
+    _cancelPendingPreloadTimer();
+
+    if (_shouldSkipInactivePreload()) {
+      _preloadEpoch++;
+      _fire(_stopPlayerIfNeeded(_inactivePlayer));
       return;
     }
 
-    late final Future<void> chained;
-    chained = _activePreload!
-        .catchError((Object _) {})
-        .then((_) => _preloadInactiveSlot(targetIndex, epoch, slot))
-        .whenComplete(() {
-      if (identical(_activePreload, chained)) {
-        _activePreload = null;
+    final epoch = ++_preloadEpoch;
+    final slot = _inactivePlayer;
+
+    void enqueueNow() {
+      if (epoch != _preloadEpoch ||
+          _isEnded ||
+          _isTransitioning ||
+          _isCrossfadePaused ||
+          !identical(slot, _inactivePlayer)) {
+        return;
       }
-    });
-    _activePreload = chained;
-    _fire(chained);
+
+      if (_activePreload == null) {
+        late final Future<void> run;
+        run = _preloadInactiveSlot(targetIndex, epoch, slot).whenComplete(() {
+          if (identical(_activePreload, run)) {
+            _activePreload = null;
+          }
+        });
+        _activePreload = run;
+        _fire(run);
+        return;
+      }
+
+      late final Future<void> chained;
+      chained = _activePreload!
+          .catchError((Object _) {})
+          .then((_) => _preloadInactiveSlot(targetIndex, epoch, slot))
+          .whenComplete(() {
+        if (identical(_activePreload, chained)) {
+          _activePreload = null;
+        }
+      });
+      _activePreload = chained;
+      _fire(chained);
+    }
+
+    final delay = _effectivePreloadDelay();
+    if (delay > Duration.zero &&
+        targetIndex != null &&
+        targetIndex >= 0 &&
+        targetIndex < _queue.length) {
+      _preloadDelayTimer = Timer(delay, () {
+        _preloadDelayTimer = null;
+        enqueueNow();
+      });
+      return;
+    }
+
+    enqueueNow();
   }
 
   /// ADR-002 Decision 1: preloading onto [_inactivePlayer] is best-effort.
@@ -843,6 +923,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> syncQueue(
       List<Song> songs, int currentIndex, RepeatMode repeatMode) async {
     final totalWatch = Stopwatch()..start();
+    _cancelPendingPreloadTimer();
     _preloadEpoch++;
     _queue = songs;
     _repeatMode = repeatMode;
@@ -936,6 +1017,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   Future<void> loadDirectly(Song song,
       {Duration startAt = Duration.zero}) async {
+    _cancelPendingPreloadTimer();
     _preloadEpoch++;
     _isEnded = false;
     await _abortCrossfade();
@@ -1118,6 +1200,20 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
 
+    final nextIndex = _getNextIndex();
+    final incomingTitle =
+        (nextIndex != null && nextIndex >= 0 && nextIndex < _queue.length)
+            ? _queue[nextIndex].title
+            : _activeCrossfadeIncomingTitle;
+    _activeCrossfadeIncomingTitle = incomingTitle;
+    _emitTransition(
+      PlaybackTransitionState(
+        isCrossfading: true,
+        incomingTitle: incomingTitle,
+        isPaused: false,
+      ),
+    );
+
     final remainingSpan = 1.0 - startProgress;
     var lastTickTime = DateTime.now();
     var accumulatedTrackMs = 0.0;
@@ -1178,10 +1274,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
     _crossfadeTotalDuration = Duration.zero;
+    _activeCrossfadeIncomingTitle = null;
     if (_crossfadeTimer != null) {
       _crossfadeTimer!.cancel();
       _crossfadeTimer = null;
     }
+    _emitTransition(PlaybackTransitionState.idle);
 
     if (!_completedController.isClosed) {
       _completedController.add(null);
@@ -1230,6 +1328,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
     _crossfadeTotalDuration = Duration.zero;
+    _activeCrossfadeIncomingTitle = null;
+    _emitTransition(PlaybackTransitionState.idle);
     _fire(_playerA.setVolume(_isPlayerAActive ? _gainA : 0.0));
     _fire(_playerB.setVolume(_isPlayerAActive ? 0.0 : _gainB));
     if (wasCrossfading) {
@@ -1357,6 +1457,13 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           _crossfadeTimer = null;
         }
         _isTransitioning = false;
+        _emitTransition(
+          PlaybackTransitionState(
+            isCrossfading: true,
+            incomingTitle: _activeCrossfadeIncomingTitle,
+            isPaused: true,
+          ),
+        );
         await Future.wait([
           _activePlayer.pause(),
           _inactivePlayer.pause(),
@@ -1404,6 +1511,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _frozenProgress = 0.0;
         _crossfadeProgress = 0.0;
         _crossfadeTotalDuration = Duration.zero;
+        _activeCrossfadeIncomingTitle = null;
+        _emitTransition(PlaybackTransitionState.idle);
 
         final outgoingPlayer = _activePlayer;
         _currentIndex = nextIndex;
@@ -1562,6 +1671,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
+    _cancelPendingPreloadTimer();
     _preloadEpoch++;
     _isEnded = true;
     await _abortCrossfade();
@@ -1572,6 +1682,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   void setCrossfadeConfig(CrossfadeConfig config) {
+    final previousMode = _config.mode;
     _config = config;
     if (_isTransitioning) {
       unawaited(_abortCrossfade().then((_) {
@@ -1579,6 +1690,15 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           _schedulePreloadInactiveSlot(_getNextIndex());
         }
       }));
+    } else if (previousMode == CrossfadeMode.disabled &&
+        _config.mode != CrossfadeMode.disabled &&
+        !_isEnded &&
+        _queue.isNotEmpty) {
+      _schedulePreloadInactiveSlot(_getNextIndex());
+    } else if (_shouldSkipInactivePreload()) {
+      _cancelPendingPreloadTimer();
+      _preloadEpoch++;
+      _fire(_stopPlayerIfNeeded(_inactivePlayer));
     }
   }
 
@@ -1604,6 +1724,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> dispose() async {
+    _cancelPendingPreloadTimer();
     _preloadEpoch++;
     await _abortCrossfade();
     _sleepTimer?.cancel();
@@ -1620,6 +1741,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _completedController.close();
     await _sleepTimerController.close();
     await _errorController.close();
+    await _transitionController.close();
     await _playerA.dispose();
     await _playerB.dispose();
   }

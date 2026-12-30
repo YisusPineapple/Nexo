@@ -105,6 +105,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final queue = ref.watch(playbackControllerProvider).valueOrNull;
     final isPlaying = ref.watch(playingStreamProvider).valueOrNull ?? false;
     final sleepTimer = ref.watch(sleepTimerProvider).valueOrNull;
+    final transition = ref.watch(transitionStateProvider).valueOrNull;
 
     final currentSong = queue?.currentSong;
 
@@ -131,6 +132,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       (id: currentSong.id.value.toString(), type: ItemType.song),
     ));
     final interaction = interactionAsync.valueOrNull;
+
+    final isMixing = transition != null && transition.isCrossfading;
+    final mixingLabel = isMixing
+        ? (transition.isPaused
+            ? 'Crossfade paused'
+            : (transition.incomingTitle != null
+                ? 'Mixing into ${transition.incomingTitle}'
+                : 'Mixing…'))
+        : '';
 
     final appBar = GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -312,7 +322,50 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 32),
+          SizedBox(
+            height: 32,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: isMixing
+                    ? Container(
+                        key: ValueKey(mixingLabel),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer
+                              .withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              PhosphorIconsRegular.waveSine,
+                              size: 14,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                mixingLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
           _PlaybackProgress(fallbackDuration: currentSong.duration),
           const SizedBox(height: 24),
           Row(

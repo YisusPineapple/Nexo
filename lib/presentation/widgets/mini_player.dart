@@ -197,6 +197,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
   Widget build(BuildContext context) {
     final queueAsync = ref.watch(playbackControllerProvider);
     final isPlaying = ref.watch(playingStreamProvider).valueOrNull ?? false;
+    final transition = ref.watch(transitionStateProvider).valueOrNull;
 
     final queue = queueAsync.valueOrNull;
     final currentSong = queue?.currentSong;
@@ -216,6 +217,15 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
     final isDraggingRight = _dragOffsetX > 4.0;
     final isDraggingLeft = _dragOffsetX < -4.0;
     final isDraggingDown = _dragOffsetY > 4.0;
+
+    final isMixing = transition != null && transition.isCrossfading;
+    final subtitleText = isMixing
+        ? (transition.isPaused
+            ? 'Crossfade paused'
+            : (transition.incomingTitle != null
+                ? 'Mixing → ${transition.incomingTitle}'
+                : 'Mixing…'))
+        : currentSong.trackArtistId.value;
 
     return Padding(
       padding: const EdgeInsets.only(left: 12, right: 12, bottom: 12),
@@ -350,14 +360,27 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
                                       ),
                                     ),
                                   ),
-                                  Text(
-                                    currentSong.trackArtistId.value,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme
-                                          .colorScheme.onSecondaryContainer
-                                          .withValues(alpha: 0.8),
+                                  AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 180),
+                                    child: Align(
+                                      key: ValueKey('$isMixing|$subtitleText'),
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        subtitleText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style:
+                                            theme.textTheme.bodySmall?.copyWith(
+                                          fontWeight: isMixing
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                          color: isMixing
+                                              ? theme.colorScheme.primary
+                                              : theme.colorScheme
+                                                  .onSecondaryContainer
+                                                  .withValues(alpha: 0.8),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],

@@ -5,6 +5,7 @@ import 'package:nexo/core/utils/result.dart';
 import 'package:nexo/domain/entities/app_preferences.dart';
 import 'package:nexo/domain/entities/crossfade_config.dart';
 import 'package:nexo/domain/entities/playback_speed.dart';
+import 'package:nexo/domain/entities/playback_transition.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
 import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/repositories/audio_player_repository.dart';
@@ -30,6 +31,8 @@ class FakeAudioPlayerRepository implements AudioPlayerRepository {
       StreamController<PlaybackFailure>.broadcast();
   final StreamController<bool> _playingController =
       StreamController<bool>.broadcast();
+  final StreamController<PlaybackTransitionState> _transitionController =
+      StreamController<PlaybackTransitionState>.broadcast();
 
   void emitError(PlaybackFailure failure) {
     if (!_errorController.isClosed) {
@@ -40,6 +43,12 @@ class FakeAudioPlayerRepository implements AudioPlayerRepository {
   void emitPlaying(bool isPlaying) {
     if (!_playingController.isClosed) {
       _playingController.add(isPlaying);
+    }
+  }
+
+  void emitTransition(PlaybackTransitionState transition) {
+    if (!_transitionController.isClosed) {
+      _transitionController.add(transition);
     }
   }
 
@@ -197,4 +206,8 @@ class FakeAudioPlayerRepository implements AudioPlayerRepository {
 
   @override
   Stream<PlaybackFailure> get errorStream => _errorController.stream;
+
+  @override
+  Stream<PlaybackTransitionState> get transitionStream =>
+      _transitionController.stream;
 }

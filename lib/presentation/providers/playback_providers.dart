@@ -7,6 +7,7 @@ import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/playback_queue.dart';
+import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
@@ -43,6 +44,10 @@ final playingStreamProvider = StreamProvider<bool>((ref) {
 
 final sleepTimerProvider = StreamProvider<Duration?>((ref) {
   return ref.watch(audioPlayerRepositoryProvider).sleepTimerStream;
+});
+
+final transitionStateProvider = StreamProvider<PlaybackTransitionState>((ref) {
+  return ref.watch(audioPlayerRepositoryProvider).transitionStream;
 });
 
 /// Reactive like/dislike interaction for the currently active track, watched

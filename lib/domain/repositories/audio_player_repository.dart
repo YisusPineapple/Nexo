@@ -3,6 +3,7 @@ import '../../core/utils/result.dart';
 import '../entities/app_preferences.dart';
 import '../entities/crossfade_config.dart';
 import '../entities/playback_speed.dart';
+import '../entities/playback_transition.dart';
 import '../entities/repeat_mode.dart';
 import '../entities/song.dart';
 
@@ -36,4 +37,5 @@ abstract interface class AudioPlayerRepository {
   Stream<void> get completedStream;
   Stream<Duration?> get sleepTimerStream;
   Stream<PlaybackFailure> get errorStream;
+  Stream<PlaybackTransitionState> get transitionStream;
 }
