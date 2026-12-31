@@ -197,7 +197,16 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
   Widget build(BuildContext context) {
     final queueAsync = ref.watch(playbackControllerProvider);
     final isPlaying = ref.watch(playingStreamProvider).valueOrNull ?? false;
-    final transition = ref.watch(transitionStateProvider).valueOrNull;
+    final isMixing = ref.watch(
+      transitionStateProvider
+          .select((s) => s.valueOrNull?.isCrossfading ?? false),
+    );
+    final isMixPaused = ref.watch(
+      transitionStateProvider.select((s) => s.valueOrNull?.isPaused ?? false),
+    );
+    final incomingTitle = ref.watch(
+      transitionStateProvider.select((s) => s.valueOrNull?.incomingTitle),
+    );
 
     final queue = queueAsync.valueOrNull;
     final currentSong = queue?.currentSong;
@@ -218,13 +227,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
     final isDraggingLeft = _dragOffsetX < -4.0;
     final isDraggingDown = _dragOffsetY > 4.0;
 
-    final isMixing = transition != null && transition.isCrossfading;
     final subtitleText = isMixing
-        ? (transition.isPaused
+        ? (isMixPaused
             ? 'Crossfade paused'
-            : (transition.incomingTitle != null
-                ? 'Mixing → ${transition.incomingTitle}'
-                : 'Mixing…'))
+            : (incomingTitle != null ? 'Mixing → $incomingTitle' : 'Mixing…'))
         : currentSong.trackArtistId.value;
 
     return Padding(

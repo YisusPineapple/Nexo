@@ -199,6 +199,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   bool _isPausing = false;
   bool _isCrossfadePaused = false;
   String? _activeCrossfadeIncomingTitle;
+  double _lastEmittedProgress = -1.0;
   PlaybackTransitionState _lastTransition = PlaybackTransitionState.idle;
 
   // Serializes background preloads and cancels stale ones on rapid skips or
@@ -1194,6 +1195,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _crossfadeTotalDuration = duration;
     }
     _frozenProgress = 0.0;
+    _lastEmittedProgress = startProgress;
 
     if (resuming && startProgress >= 1.0) {
       _completeCrossfade();
@@ -1211,6 +1213,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         isCrossfading: true,
         incomingTitle: incomingTitle,
         isPaused: false,
+        progress: startProgress,
+        remainingDuration: duration,
       ),
     );
 
@@ -1262,6 +1266,21 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
       _fire(_activePlayer.setVolume(volActive));
       _fire(_inactivePlayer.setVolume(volIncoming));
+
+      if ((rawProgress - _lastEmittedProgress).abs() >= 0.02) {
+        _lastEmittedProgress = rawProgress;
+        final remainingMs =
+            max(0, (duration.inMilliseconds - accumulatedTrackMs).round());
+        _emitTransition(
+          PlaybackTransitionState(
+            isCrossfading: true,
+            incomingTitle: incomingTitle,
+            isPaused: false,
+            progress: rawProgress,
+            remainingDuration: Duration(milliseconds: remainingMs),
+          ),
+        );
+      }
     });
   }
 
@@ -1274,6 +1293,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
     _crossfadeTotalDuration = Duration.zero;
+    _lastEmittedProgress = -1.0;
     _activeCrossfadeIncomingTitle = null;
     if (_crossfadeTimer != null) {
       _crossfadeTimer!.cancel();
@@ -1328,6 +1348,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _frozenProgress = 0.0;
     _crossfadeProgress = 0.0;
     _crossfadeTotalDuration = Duration.zero;
+    _lastEmittedProgress = -1.0;
     _activeCrossfadeIncomingTitle = null;
     _emitTransition(PlaybackTransitionState.idle);
     _fire(_playerA.setVolume(_isPlayerAActive ? _gainA : 0.0));
@@ -1457,11 +1478,18 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
           _crossfadeTimer = null;
         }
         _isTransitioning = false;
+        final remainingMs = max(
+          0,
+          (_crossfadeTotalDuration.inMilliseconds * (1.0 - _frozenProgress))
+              .round(),
+        );
         _emitTransition(
           PlaybackTransitionState(
             isCrossfading: true,
             incomingTitle: _activeCrossfadeIncomingTitle,
             isPaused: true,
+            progress: _frozenProgress,
+            remainingDuration: Duration(milliseconds: remainingMs),
           ),
         );
         await Future.wait([
@@ -1511,6 +1539,7 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _frozenProgress = 0.0;
         _crossfadeProgress = 0.0;
         _crossfadeTotalDuration = Duration.zero;
+        _lastEmittedProgress = -1.0;
         _activeCrossfadeIncomingTitle = null;
         _emitTransition(PlaybackTransitionState.idle);
 

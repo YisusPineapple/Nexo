@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart' hide RepeatMode;
@@ -18,6 +19,7 @@ import '../widgets/animated_interaction_button.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/queue_tab_strip.dart';
 import 'queue_screen.dart';
+import 'settings_screen.dart';
 
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({
@@ -49,6 +51,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     setState(() {
       _isFullScreen = !_isFullScreen;
     });
+  }
+
+  void _showLiveCrossfadeSheet(BuildContext context, String outgoingTitle) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (sheetCtx) =>
+            _LiveCrossfadeSheet(initialOutgoingTitle: outgoingTitle),
+      ),
+    );
   }
 
   void _showSleepTimerDialog(BuildContext context, WidgetRef ref) {
@@ -105,7 +121,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final queue = ref.watch(playbackControllerProvider).valueOrNull;
     final isPlaying = ref.watch(playingStreamProvider).valueOrNull ?? false;
     final sleepTimer = ref.watch(sleepTimerProvider).valueOrNull;
-    final transition = ref.watch(transitionStateProvider).valueOrNull;
+    final isMixing = ref.watch(
+      transitionStateProvider
+          .select((s) => s.valueOrNull?.isCrossfading ?? false),
+    );
+    final isMixPaused = ref.watch(
+      transitionStateProvider.select((s) => s.valueOrNull?.isPaused ?? false),
+    );
+    final incomingTitle = ref.watch(
+      transitionStateProvider.select((s) => s.valueOrNull?.incomingTitle),
+    );
 
     final currentSong = queue?.currentSong;
 
@@ -133,12 +158,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     ));
     final interaction = interactionAsync.valueOrNull;
 
-    final isMixing = transition != null && transition.isCrossfading;
     final mixingLabel = isMixing
-        ? (transition.isPaused
+        ? (isMixPaused
             ? 'Crossfade paused'
-            : (transition.incomingTitle != null
-                ? 'Mixing into ${transition.incomingTitle}'
+            : (incomingTitle != null
+                ? 'Mixing into $incomingTitle'
                 : 'Mixing…'))
         : '';
 
@@ -328,38 +352,55 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: isMixing
-                    ? Container(
+                    ? Material(
                         key: ValueKey(mixingLabel),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer
-                              .withValues(alpha: 0.7),
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          onTap: () => _showLiveCrossfadeSheet(
+                            context,
+                            currentSong.title,
+                          ),
                           borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              PhosphorIconsRegular.waveSine,
-                              size: 14,
-                              color: theme.colorScheme.onPrimaryContainer,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                mixingLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primaryContainer
+                                  .withValues(alpha: 0.75),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  PhosphorIconsRegular.waveSine,
+                                  size: 14,
                                   color: theme.colorScheme.onPrimaryContainer,
                                 ),
-                              ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    mixingLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          theme.colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  PhosphorIconsRegular.caretUp,
+                                  size: 12,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       )
                     : const SizedBox.shrink(),
@@ -581,6 +622,351 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ),
       ),
     );
+  }
+}
+
+class _LiveCrossfadeSheet extends ConsumerWidget {
+  const _LiveCrossfadeSheet({required this.initialOutgoingTitle});
+
+  final String initialOutgoingTitle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final transition = ref.watch(transitionStateProvider).valueOrNull;
+    final activeTitle = ref.watch(
+          playbackControllerProvider
+              .select((q) => q.valueOrNull?.currentSong?.title),
+        ) ??
+        initialOutgoingTitle;
+
+    final isActive = transition != null && transition.isCrossfading;
+    final progress = isActive ? transition.progress.clamp(0.0, 1.0) : 1.0;
+    final smooth = progress * progress * (3 - 2 * progress);
+    final angle = smooth * (math.pi / 2);
+    final outLevel = math.cos(angle);
+    final inLevel = math.sin(angle);
+    final remainingSec =
+        isActive ? transition.remainingDuration.inMilliseconds / 1000.0 : 0.0;
+
+    final outgoingColor = theme.colorScheme.tertiary;
+    final incomingColor = theme.colorScheme.primary;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color:
+                      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Icon(
+                  PhosphorIconsRegular.waveSine,
+                  color: incomingColor,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    isActive
+                        ? (transition.isPaused
+                            ? 'Crossfade Paused'
+                            : 'Live Crossfade')
+                        : 'Transition Complete',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    isActive
+                        ? '${(progress * 100).round()}% • '
+                            '${remainingSec.toStringAsFixed(1)}s'
+                        : '100%',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  RepaintBoundary(
+                    child: SizedBox(
+                      height: 108,
+                      width: double.infinity,
+                      child: CustomPaint(
+                        painter: _CrossfadeCurvePainter(
+                          progress: progress,
+                          outgoingColor: outgoingColor,
+                          incomingColor: incomingColor,
+                          gridColor: theme.colorScheme.outlineVariant
+                              .withValues(alpha: 0.5),
+                          needleColor: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TrackGainLabel(
+                          dotColor: outgoingColor,
+                          label: isActive
+                              ? '$initialOutgoingTitle (${(outLevel * 100).round()}%)'
+                              : 'Faded out',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _TrackGainLabel(
+                          dotColor: incomingColor,
+                          alignRight: true,
+                          label: isActive
+                              ? '${transition.incomingTitle ?? 'Next'} (${(inLevel * 100).round()}%)'
+                              : activeTitle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(
+                      PhosphorIconsRegular.slidersHorizontal,
+                      size: 18,
+                    ),
+                    label: const Text('Settings'),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const SettingsScreen(),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: Icon(
+                      isActive
+                          ? PhosphorIconsFill.skipForward
+                          : PhosphorIconsRegular.caretDown,
+                      size: 18,
+                    ),
+                    label: Text(isActive ? 'Complete Now' : 'Close'),
+                    onPressed: () {
+                      if (isActive) {
+                        unawaited(
+                          ref
+                              .read(playbackControllerProvider.notifier)
+                              .skipNext(),
+                        );
+                      }
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackGainLabel extends StatelessWidget {
+  const _TrackGainLabel({
+    required this.dotColor,
+    required this.label,
+    this.alignRight = false,
+  });
+
+  final Color dotColor;
+  final String label;
+  final bool alignRight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment:
+          alignRight ? MainAxisAlignment.end : MainAxisAlignment.start,
+      children: [
+        if (!alignRight) ...[
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: alignRight ? TextAlign.right : TextAlign.left,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        if (alignRight) ...[
+          const SizedBox(width: 6),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _CrossfadeCurvePainter extends CustomPainter {
+  const _CrossfadeCurvePainter({
+    required this.progress,
+    required this.outgoingColor,
+    required this.incomingColor,
+    required this.gridColor,
+    required this.needleColor,
+  });
+
+  final double progress;
+  final Color outgoingColor;
+  final Color incomingColor;
+  final Color gridColor;
+  final Color needleColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double padY = 8.0;
+    final double usableH = size.height - padY * 2;
+    final double midY = padY + usableH * 0.5;
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1.0;
+
+    canvas.drawLine(const Offset(0, padY), Offset(size.width, padY), gridPaint);
+    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), gridPaint);
+    canvas.drawLine(
+      Offset(0, size.height - padY),
+      Offset(size.width, size.height - padY),
+      gridPaint,
+    );
+
+    const int steps = 40;
+    final outPath = Path();
+    final inPath = Path();
+
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final smooth = t * t * (3 - 2 * t);
+      final angle = smooth * (math.pi / 2);
+      final x = t * size.width;
+      final outY = padY + usableH * (1.0 - math.cos(angle));
+      final inY = padY + usableH * (1.0 - math.sin(angle));
+
+      if (i == 0) {
+        outPath.moveTo(x, outY);
+        inPath.moveTo(x, inY);
+      } else {
+        outPath.lineTo(x, outY);
+        inPath.lineTo(x, inY);
+      }
+    }
+
+    final outPaint = Paint()
+      ..color = outgoingColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+
+    final inPaint = Paint()
+      ..color = incomingColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawPath(outPath, outPaint);
+    canvas.drawPath(inPath, inPaint);
+
+    final clamped = progress.clamp(0.0, 1.0);
+    final curSmooth = clamped * clamped * (3 - 2 * clamped);
+    final curAngle = curSmooth * (math.pi / 2);
+    final curX = clamped * size.width;
+    final curOutY = padY + usableH * (1.0 - math.cos(curAngle));
+    final curInY = padY + usableH * (1.0 - math.sin(curAngle));
+
+    final needlePaint = Paint()
+      ..color = needleColor.withValues(alpha: 0.7)
+      ..strokeWidth = 1.5;
+
+    canvas.drawLine(
+      Offset(curX, 0),
+      Offset(curX, size.height),
+      needlePaint,
+    );
+
+    canvas.drawCircle(
+        Offset(curX, curOutY), 4.5, Paint()..color = outgoingColor);
+    canvas.drawCircle(
+        Offset(curX, curInY), 4.5, Paint()..color = incomingColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CrossfadeCurvePainter oldDelegate) {
+    return (oldDelegate.progress - progress).abs() > 0.001 ||
+        oldDelegate.outgoingColor != outgoingColor ||
+        oldDelegate.incomingColor != incomingColor ||
+        oldDelegate.gridColor != gridColor ||
+        oldDelegate.needleColor != needleColor;
   }
 }
 

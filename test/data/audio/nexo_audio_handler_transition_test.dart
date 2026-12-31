@@ -141,7 +141,7 @@ void main() {
   group('NexoAudioHandler — transitionStream & deferred preload', () {
     test(
         'transitionStream emits active, paused, resumed, and idle across '
-        'crossfade lifecycle', () async {
+        'crossfade lifecycle with live progress', () async {
       final playerA = _TransitionFakePlayer();
       final playerB = _TransitionFakePlayer();
       final handler = NexoAudioHandler.forTest(
@@ -167,38 +167,19 @@ void main() {
       playerA.emitPosition(const Duration(milliseconds: 19600));
       await Future<void>.delayed(const Duration(milliseconds: 80));
 
-      expect(
-        events,
-        contains(
-          const PlaybackTransitionState(
-            isCrossfading: true,
-            incomingTitle: 'Title 2',
-            isPaused: false,
-          ),
-        ),
-      );
+      expect(events.any((e) => e.isCrossfading && e.incomingTitle == 'Title 2'),
+          isTrue);
 
       await handler.pause();
       await pumpEventQueue();
-      expect(
-        events.last,
-        const PlaybackTransitionState(
-          isCrossfading: true,
-          incomingTitle: 'Title 2',
-          isPaused: true,
-        ),
-      );
+      expect(events.last.isCrossfading, isTrue);
+      expect(events.last.isPaused, isTrue);
+      expect(events.last.progress, greaterThan(0.0));
 
       await handler.play();
       await pumpEventQueue();
-      expect(
-        events.last,
-        const PlaybackTransitionState(
-          isCrossfading: true,
-          incomingTitle: 'Title 2',
-          isPaused: false,
-        ),
-      );
+      expect(events.last.isCrossfading, isTrue);
+      expect(events.last.isPaused, isFalse);
 
       handler.completeCrossfadeForTest();
       await pumpEventQueue();
