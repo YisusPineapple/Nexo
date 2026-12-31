@@ -9,7 +9,7 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `10fe6d6` (last commit with `flutter analyze` + `flutter test` verified; CI #190 confirmed `9f65ca7`/`903cd6a` green, CI for `10fe6d6` pending).
+- **Code anchor:** `b017576` (last commit with `flutter analyze` + `flutter test` verified; CI #190 confirmed `9f65ca7`/`903cd6a` green, CI for `10fe6d6`, `9f9f6d7` and `b017576` pending).
 - **Check the anchor before relying on it:**
   `git diff --stat 10fe6d6..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
@@ -22,8 +22,8 @@ How to update this file: `AGENTS.md` §12.
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0, `dbus` 0.7.14, `tray_manager` 0.5.3, and
   `window_manager` 0.5.2.
-- **`flutter analyze`:** 0 issues (run on `10fe6d6`, `2026-12-31`).
-- **`flutter test`:** 482 passed, 1 skipped (481 passed + 1 skipped on full run before reverting `migration_v19_to_v20_test.dart:69` from `26` back to `25`, followed by `migration_v19_to_v20_test.dart` passing `3/3`, `2026-12-31`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #190 (`903cd6a`) passed in `8m 25s`. CI for `10fe6d6` is pending.
+- **`flutter analyze`:** 0 issues (run on `b017576`, `2026-12-31`).
+- **`flutter test`:** 491 passed, 1 skipped on `b017576` (`2026-12-31`; 9 new keyboard-shortcut tests in `desktop_keyboard_shortcuts_test.dart`). Previous run: 482 passed, 1 skipped (481 passed + 1 skipped on full run before reverting `migration_v19_to_v20_test.dart:69` from `26` back to `25`, followed by `migration_v19_to_v20_test.dart` passing `3/3`, `2026-12-31`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #190 (`903cd6a`) passed in `8m 25s`. CI for `10fe6d6` is pending.
 
 ## 2. Minimum reading
 
@@ -41,11 +41,12 @@ Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
 1. **Phase 2 — Core Player Features:**
-   - **Next to pick:** Controls & keyboard shortcuts, offline listening
-     statistics (`playback_history` indexes ready since schema 22), real
+   - **Next to pick:** offline listening statistics (`playback_history` indexes ready since schema 22), real
      Multi-Queue overhaul, multi-selection, real Equalizer DSP, or lyrics
      enhancements.
-   - *(Completed in code & verified/pending CI: Android notification controls
+   - *(Completed in code & verified/pending CI: fixed desktop keyboard shortcuts
+     in `9f9f6d7` and read-only Settings list in `b017576` (configurable shortcuts
+     remain in §5); Android notification controls
      + `onTaskRemoved` closed in `893c48d`; Linux custom D-Bus MPRIS + System
      Tray verified in `78c588f`; crossfade transition UI, deferred Linux `mpv`
      preload & interactive live curve sheet in `06fc5e3`/`9f65ca7` — CI #190
@@ -81,6 +82,12 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **Keyboard shortcuts check for `9f9f6d7` & `b017576` (Linux E5800 verified, Windows and CI pending).**
+  Linux E5800 manual checklist passed: Space with and without focused button, `←`/`→` seek 5 s
+  with hold-to-repeat, `Ctrl+←`/`→` previous/next, `Ctrl+↑`/`↓` volume 5 % / 1 % with fine control
+  stopping at the loud-volume limit, and no interference while typing in *Search*. Still pending:
+  Windows runtime check of the same keys, the Settings "Keyboard Shortcuts" list (7 rows), and CI
+  for both commits.
 - **CI build & physical verification for `10fe6d6` (Volume & ReplayGain, schema 26).**
   Verify CI Run for `10fe6d6` passes across Android/Linux/Windows. Verify on
   Linux E5800 and Android TECNO KJ5: upgrade without data loss (schema 25 → 26),
@@ -190,7 +197,8 @@ product roadmap:
   artists/songs/albums, music ratio (`playback_history` indexes added in
   schema 22 / `657a44f`).
 - **Multi-selection** (desktop `Ctrl`/`Shift`, Android long-press).
-- **Controls & headphones:** configurable keyboard shortcuts, auto-play on
+- **Controls & headphones:** configurable keyboard shortcuts (fixed set and read-only Settings list
+  done in `9f9f6d7` / `b017576`, see §6), auto-play on
   headphones/car connect (`off`/`reconnect`/`always`), pause when muted,
   shuffle library when empty. *(Android stop when cleared from recents completed
   in `893c48d`.)*
@@ -234,6 +242,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 2: fixed desktop keyboard shortcuts & read-only Settings list | `9f9f6d7`, `b017576` (`2026-12-31`) | Space play/pause; `←`/`→` seek 5 s (hold-to-repeat); `Ctrl+←`/`→` previous/next; `Ctrl+↑`/`↓` volume 5 % (1 % with Fine Volume Control), stopping at the Confirm Loud Volume limit. Ignored while a text field has focus and with Alt/Shift/Meta. Bindings are a single `desktopShortcutBindings` list shared by the key handler and Settings → Keyboard Shortcuts (Linux/Windows only). No schema change. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 491 passed, 1 skipped. Verified on Linux E5800 (manual checklist). Windows and CI pending in section 5. |
 | Phase 2: Volume & ReplayGain options (schema 26) | `10fe6d6` (`2026-12-31`) | Added `ReplayGainConfig` (`off`/`track`/`album`, `preAmpDb` `-12..+12 dB`, `preventClipping`, desktop `150%` ceiling when off / Android `100%` OS cap), `ReplayGainModeConverter`, `PlaybackSettings` fields (`volume`, `fineVolumeControl`, `loudVolumeWarningPercent` `0/60/70/80/90%`), Drift schema 26 (`migration_v25_to_v26_test.dart`, `replay_gain_config_test.dart`), live volume/ReplayGain application in `NexoAudioHandler` (incl. crossfade) + startup `ref.listen` in `PlaybackController`, and `Settings → Audio Engine` UI with `-`/`+` steps and high-volume confirmation dialog. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 482 passed, 1 skipped (481 + 1 skipped full run + `migration_v19_to_v20_test.dart` 3/3 after line-69 revert). CI & physical checks pending in section 5. |
 | Phase 2: interactive live crossfade curve sheet on *Now Playing* (CI #190) | `9f65ca7` (`2026-12-31`) | Added `progress` & `remainingDuration` to `PlaybackTransitionState` (throttled `>= 0.02` ticks in `NexoAudioHandler`), switched *Now Playing* and *Mini-Player* to `.select(...)` (0 rebuilds on progress ticks while closed), made *Now Playing* pill open `_LiveCrossfadeSheet` with single `_CrossfadeCurvePainter` (`cos`/`sin` smoothstep curves inside `RepaintBoundary`, `Complete Now` and `Settings` actions). `dart format lib test` 0 changed; `flutter analyze` 0 issues; CI Run #190 (`903cd6a`, `8m 25s`) green across Android (`31.6 MB`), Linux (`13.9 MB`), and Windows (`23.4 MB`). Verified live on Linux E5800. Android check pending in section 5. |
 | Phase 2: crossfade transition feedback UI & deferred Linux `mpv` preload | `06fc5e3` (`2026-12-30`) | Added `PlaybackTransitionState`, `AudioPlayerRepository.transitionStream`, `transitionStateProvider`, tonal mixing pill in *Now Playing* and mixing subtitle in *Mini-Player* (`Mixing into…` / `Mixing →…` / `Crossfade paused`); deferred Linux `_playerB` preload via cancelable `Timer` (2 s crossfade, 4 s disabled, skipped in `eco` + `disabled`); added `nexo_audio_handler_transition_test.dart`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 476 passed, 1 skipped. Verified on Linux E5800 (pill + Mini-Player + pause state OK; slight startup feel gain, whole-app UI lag still tracked). CI #190 green; Android check pending in section 5. |
