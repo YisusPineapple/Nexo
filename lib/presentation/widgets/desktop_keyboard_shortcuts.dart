@@ -12,6 +12,76 @@ enum PlaybackShortcut {
   volumeDown,
 }
 
+/// One fixed desktop shortcut. Settings shows this list and the key handler
+/// resolves keys from it, so the two cannot drift apart.
+class ShortcutBinding {
+  const ShortcutBinding({
+    required this.keyLabel,
+    required this.action,
+    required this.key,
+    required this.shortcut,
+    this.ctrl = false,
+  });
+
+  /// Text shown in Settings, for example `Ctrl + ←`.
+  final String keyLabel;
+
+  /// Text shown in Settings, for example `Next song`.
+  final String action;
+  final LogicalKeyboardKey key;
+  final bool ctrl;
+  final PlaybackShortcut shortcut;
+}
+
+const desktopShortcutBindings = <ShortcutBinding>[
+  ShortcutBinding(
+    keyLabel: 'Space',
+    action: 'Play / pause',
+    key: LogicalKeyboardKey.space,
+    shortcut: PlaybackShortcut.togglePlayPause,
+  ),
+  ShortcutBinding(
+    keyLabel: '←',
+    action: 'Seek back 5 s',
+    key: LogicalKeyboardKey.arrowLeft,
+    shortcut: PlaybackShortcut.seekBackward,
+  ),
+  ShortcutBinding(
+    keyLabel: '→',
+    action: 'Seek forward 5 s',
+    key: LogicalKeyboardKey.arrowRight,
+    shortcut: PlaybackShortcut.seekForward,
+  ),
+  ShortcutBinding(
+    keyLabel: 'Ctrl + ←',
+    action: 'Previous song',
+    key: LogicalKeyboardKey.arrowLeft,
+    ctrl: true,
+    shortcut: PlaybackShortcut.previous,
+  ),
+  ShortcutBinding(
+    keyLabel: 'Ctrl + →',
+    action: 'Next song',
+    key: LogicalKeyboardKey.arrowRight,
+    ctrl: true,
+    shortcut: PlaybackShortcut.next,
+  ),
+  ShortcutBinding(
+    keyLabel: 'Ctrl + ↑',
+    action: 'Volume up (5 %, or 1 % with Fine Volume Control)',
+    key: LogicalKeyboardKey.arrowUp,
+    ctrl: true,
+    shortcut: PlaybackShortcut.volumeUp,
+  ),
+  ShortcutBinding(
+    keyLabel: 'Ctrl + ↓',
+    action: 'Volume down (5 %, or 1 % with Fine Volume Control)',
+    key: LogicalKeyboardKey.arrowDown,
+    ctrl: true,
+    shortcut: PlaybackShortcut.volumeDown,
+  ),
+];
+
 /// Next volume (as a fraction, `1.0` = 100%) for one keyboard step.
 ///
 /// A step never crosses [warningPercent] from below: the keyboard stops at the
@@ -107,29 +177,10 @@ class DesktopKeyboardShortcuts extends StatelessWidget {
   }
 
   PlaybackShortcut? _resolve(LogicalKeyboardKey key, bool control) {
-    if (control) {
-      if (key == LogicalKeyboardKey.arrowRight) {
-        return PlaybackShortcut.next;
+    for (final binding in desktopShortcutBindings) {
+      if (binding.key == key && binding.ctrl == control) {
+        return binding.shortcut;
       }
-      if (key == LogicalKeyboardKey.arrowLeft) {
-        return PlaybackShortcut.previous;
-      }
-      if (key == LogicalKeyboardKey.arrowUp) {
-        return PlaybackShortcut.volumeUp;
-      }
-      if (key == LogicalKeyboardKey.arrowDown) {
-        return PlaybackShortcut.volumeDown;
-      }
-      return null;
-    }
-    if (key == LogicalKeyboardKey.space) {
-      return PlaybackShortcut.togglePlayPause;
-    }
-    if (key == LogicalKeyboardKey.arrowRight) {
-      return PlaybackShortcut.seekForward;
-    }
-    if (key == LogicalKeyboardKey.arrowLeft) {
-      return PlaybackShortcut.seekBackward;
     }
     return null;
   }

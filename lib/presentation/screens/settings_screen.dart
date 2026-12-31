@@ -25,6 +25,7 @@ import '../providers/settings_providers.dart';
 import 'equalizer_screen.dart';
 import 'library/folder_management_screen.dart';
 import 'notification_diagnostics_screen.dart';
+import '../widgets/desktop_keyboard_shortcuts.dart';
 
 bool _nexoLicensesRegistered = false;
 
@@ -1346,6 +1347,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             .toggleMinimizeToTrayOnClose(val),
                       ),
                     ),
+                  ],
+                ),
+              if (Platform.isLinux || Platform.isWindows)
+                _SettingsGroup(
+                  title: 'Keyboard Shortcuts',
+                  children: [
+                    for (var i = 0;
+                        i < desktopShortcutBindings.length;
+                        i++) ...[
+                      if (i > 0) const _GroupDivider(),
+                      ListTile(
+                        title: Text(desktopShortcutBindings[i].action),
+                        trailing: Text(
+                          desktopShortcutBindings[i].keyLabel,
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               _SettingsGroup(
