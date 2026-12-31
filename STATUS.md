@@ -9,12 +9,16 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `06fc5e3` (last commit with `flutter analyze` + `flutter test` recorded).
+- **Code anchor:** `06fc5e3` (last commit with both `flutter analyze` and
+  `flutter test` recorded on the exact tree).
 - **Check the anchor before relying on it:**
   `git diff --stat 06fc5e3..HEAD -- lib test android pubspec.yaml`
-  must print nothing for the anchor to remain valid. Run
-  `flutter analyze` and `flutter test` on HEAD after changes and move the
-  anchor on the next verification pass.
+  shows `9f65ca7` (interactive live crossfade sheet). On `9f65ca7`
+  (`2026-12-31`), `dart format lib test` reported 0 changed and
+  `flutter analyze` reported 0 issues; `flutter test` reported 476 passed,
+  1 skipped immediately before the single `const Offset(0, padY)` fix. Run
+  `flutter analyze` and `flutter test` on HEAD (or confirm CI) to move the
+  anchor.
 - **Version:** `0.0.12-beta+114` (`AGENTS.md` §9). The `+N` suffix is not
   bumped per commit.
 - **Drift `schemaVersion`:** 25.
@@ -22,18 +26,19 @@ How to update this file: `AGENTS.md` §12.
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0, `dbus` 0.7.14, `tray_manager` 0.5.3, and
   `window_manager` 0.5.2.
-- **`flutter analyze`:** 0 issues (run on `06fc5e3`, `2026-12-30`).
-- **`flutter test`:** 476 passed, 1 skipped (run on `06fc5e3`). The skipped
-  entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see
-  `dart_test.yaml`). Neither command compiles `linux/runner`; Linux was built
-  and run locally on E5800 (`flutter build linux --release`). CI verification
-  for `78c588f` and `06fc5e3` is pending.
+- **`flutter analyze`:** 0 issues (run on `9f65ca7`, `2026-12-31`).
+- **`flutter test`:** 476 passed, 1 skipped (run on `06fc5e3` and on pre-`const`
+  `9f65ca7`). The skipped entry is the opt-in benchmark file
+  (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles
+  `linux/runner`; Linux was built and run locally on E5800
+  (`flutter build linux --release`). CI verification for `78c588f`, `06fc5e3`,
+  and `9f65ca7` is pending.
 
 ## 2. Minimum reading
 
 - Every task: `AGENTS.md`, then this file.
 - Design or architecture questions: `ARCHITECTURE.md`.
-- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`06fc5e3`): `docs/AUDIT.md`.
+- Verified codebase audit snapshot (`2026-12-25`, pre-`5c27eae`..`9f65ca7`): `docs/AUDIT.md`.
 - Code changes: `CONVENTIONS.md`.
 - Why a decision was made: `docs/decisions/`. ADR-001 covers the queue-end
   audio contract; ADR-002 covers engine failure policy and crossfade
@@ -45,17 +50,16 @@ Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
 1. **Phase 2 — Core Player Features:**
-   - **Interactive live crossfade sheet** (optional tap on *Now Playing* mixing
-     pill: single `CustomPainter` `cos`/`sin` smoothstep curves inside
-     `RepaintBoundary`, throttled ticks only while open, no PCM waveform) or
-     **Volume / ReplayGain options**.
+   - **Volume / ReplayGain options:** ReplayGain mode (`Track` / `Album` /
+     `Off`), pre-amp / boost quiet tracks, volume bar, fine volume control,
+     confirm loud volume (`60/70/80/90%`).
    - Multi-queue enhancements, real Equalizer DSP, offline listening statistics,
      multi-selection, controls & headphones, and lyrics enhancements.
      *(Android notification controls + `onTaskRemoved` closed in `893c48d`;
      Linux custom D-Bus MPRIS + System Tray verified in `78c588f`; crossfade
      transition UI & deferred Linux `mpv` preload verified on Linux in
-     `06fc5e3`; Windows SMTC/Tray & `78c588f`/`06fc5e3` CI pending in
-     section 5.)*
+     `06fc5e3`; interactive live crossfade curve sheet verified on Linux in
+     `9f65ca7`; Windows SMTC/Tray & CI checks pending in section 5.)*
 
 ## 4. Gates and blockers
 
@@ -86,6 +90,13 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **CI build & Android check for `9f65ca7` (interactive live crossfade curve sheet).**
+  Linux E5800 verified live sheet curves, remaining time, pause state, and
+  improved startup feel from deferred preload. Pending: CI test pass after the
+  1-token `const Offset(0, padY)` fix, Android physical check, and future UX
+  polish (pre-transition countdown notice; note 12 s manual fade can start
+  later if track is short due to 30% cap or skipped to end before Linux 2 s
+  preload finishes).
 - **CI build & Android check for `06fc5e3` (crossfade transition UI & deferred Linux preload).**
   Linux E5800 verified *Now Playing* pill (`Mixing into…` / `Crossfade paused`),
   *Mini-Player* subtitle (`Mixing →…` / `Crossfade paused`), and slight startup
@@ -169,16 +180,15 @@ product roadmap:
   upgrade remaining Node 20 GitHub Actions (`checkout`, `cache`,
   `upload-artifact`, `download-artifact`) once verified on Node 24, and
   silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `06fc5e3`).
+  printed on `9f65ca7`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
-- **Crossfade / AutoMix upgrade:** true automatic mixing behavior and
-  optional interactive live crossfade curve sheet on pill tap (single
-  `CustomPainter` `cos`/`sin` smoothstep curves inside `RepaintBoundary`,
-  throttled only while open, no PCM waveform). *(Basic mixing indicator UI &
-  deferred Linux `mpv` preload completed in `06fc5e3`.)*
 - **Volume options:** ReplayGain mode (Track/Album/Off), pre-amp / boost quiet
   tracks, volume bar, fine volume control, confirm loud volume (`60/70/80/90%`).
+- **Crossfade / AutoMix polish:** true automatic mixing behavior and optional
+  pre-transition countdown notice (Phase 2/3 lightweight Dart) before the live
+  sheet starts. *(Transition UI, deferred Linux `mpv` preload & interactive live
+  curve sheet completed in `06fc5e3` / `9f65ca7`.)*
 - **Real Multi-Queue overhaul:** no duplicates option, lock queue,
   gapless/AutoMix/album-straight-through rules, local autoplay options &
   recommendation reset (lightweight `QueueSummary` tab strip completed in
@@ -234,6 +244,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 2: interactive live crossfade curve sheet on *Now Playing* | `9f65ca7` (`2026-12-31`) | Added `progress` & `remainingDuration` to `PlaybackTransitionState` (throttled `>= 0.02` ticks in `NexoAudioHandler`), switched *Now Playing* and *Mini-Player* to `.select(...)` (0 rebuilds on progress ticks while closed), made *Now Playing* pill open `_LiveCrossfadeSheet` with single `_CrossfadeCurvePainter` (`cos`/`sin` smoothstep curves inside `RepaintBoundary`, `Complete Now` and `Settings` actions). `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 476 passed, 1 skipped (prior to 1-token `const Offset(0, padY)` fix). Verified live on Linux E5800. CI & Android checks pending in section 5. |
 | Phase 2: crossfade transition feedback UI & deferred Linux `mpv` preload | `06fc5e3` (`2026-12-30`) | Added `PlaybackTransitionState`, `AudioPlayerRepository.transitionStream`, `transitionStateProvider`, tonal mixing pill in *Now Playing* and mixing subtitle in *Mini-Player* (`Mixing into…` / `Mixing →…` / `Crossfade paused`); deferred Linux `_playerB` preload via cancelable `Timer` (2 s crossfade, 4 s disabled, skipped in `eco` + `disabled`); added `nexo_audio_handler_transition_test.dart`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 476 passed, 1 skipped. Verified on Linux E5800 (pill + Mini-Player + pause state OK; slight startup feel gain, whole-app UI lag still tracked). CI & Android checks pending in section 5. |
 | Phase 2: Linux custom D-Bus MPRIS (`NexoMprisService`), System Tray & `minimizeToTrayOnClose` (schema 25) | `78c588f` (`2026-12-30`) | Replaced `audio_service_mpris` with pure-Dart `NexoMprisService` over `dbus: ^0.7.14` (`Identity: Nexo`, `DesktopEntry: nexo`, `Shuffle`, `LoopStatus`, `Rate`, `Seek`, `SetPosition`, `Raise`, `Quit`, `Metadata` + `mpris:artUrl`); added `DesktopTrayService` (`tray_manager: ^0.5.3`, `window_manager: ^0.5.2`, `assets/icon.ico`, `libayatana-appindicator3-dev` on Linux CI) with automatic close-intercept fallback when no tray is available; added `minimize_to_tray_on_close` (default `true`) under Drift schema 25 (`migration_v24_to_v25_test.dart`, `app_preferences_test.dart`) + `Settings → Desktop Controls`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 473 passed, 1 skipped. Verified on Linux E5800 (`flutter build linux --release`): `playerctl -l` prints `nexo`, `metadata` incl. `mpris:artUrl`, `shuffle On`, `loop Track`, tray icon + menu (`Show Nexo`/`Play-Pause`/`Next`/`Previous`/`Quit`), hide-to-tray on `X`, live Settings toggle. CI & Windows checks pending in section 5. |
 | Phase 2: Linux MPRIS baseline & Windows SMTC wiring (CI #183) | `a599d08` (`2026-12-29`) | Added `audio_service_mpris: ^0.2.1` (MIT) and `audio_service_win: ^0.1.1` (MIT, bumped SDK constraint to `>=3.6.2 <4.0.0`), initialized `AudioService` on desktop with graceful fallback to in-process `NexoAudioHandler` logged via `CrashLogger`. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 469 passed, 1 skipped. CI Run #183 green (`7m 45s`): `nexo-android-apk = 31.5 MB`, `nexo-linux-x64 = 13.9 MB`, `nexo-windows-x64 = 23.2 MB`. Verified on Linux E5800 (`playerctl -l` + `metadata` incl. `mpris:artUrl` + XFCE PulseAudio controls). Windows SMTC runtime check remains in section 5. |
