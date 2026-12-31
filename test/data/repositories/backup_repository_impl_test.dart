@@ -782,7 +782,7 @@ void main() {
           expect(songs.map((s) => s.title), ['Legacy v16 Song']);
           final ver =
               await reopened.customSelect('PRAGMA user_version;').getSingle();
-          expect(ver.data['user_version'], 25);
+          expect(ver.data['user_version'], 26);
         } finally {
           await reopened.close();
         }

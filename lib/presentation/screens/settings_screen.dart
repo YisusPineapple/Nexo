@@ -15,6 +15,8 @@ import '../../core/utils/result.dart';
 import '../../domain/entities/app_preferences.dart';
 import '../../domain/entities/backup_progress.dart';
 import '../../domain/entities/crossfade_config.dart';
+import '../../domain/entities/playback_settings.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/app_version_provider.dart';
 import '../providers/backup_providers.dart';
@@ -79,6 +81,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  Future<void> _applyVolumeWithWarning({
+    required BuildContext context,
+    required SettingsController controller,
+    required PlaybackSettings settings,
+    required double targetVolume,
+  }) async {
+    final clamped = targetVolume.clamp(
+      PlaybackSettings.minVolume,
+      PlaybackSettings.maxVolume,
+    );
+    final prevPercent = (settings.volume * 100).round();
+    final targetPercent = (clamped * 100).round();
+    final threshold = settings.loudVolumeWarningPercent;
+
+    if (threshold > 0 &&
+        prevPercent < threshold &&
+        targetPercent >= threshold) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('High Volume Warning'),
+          content: Text(
+            'Raise playback volume to $targetPercent%? '
+            'Listening at high volume for long periods can affect your hearing.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogCtx, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        return;
+      }
+    }
+
+    final error = await controller.updateVolume(clamped);
+    _showErrorIfAny(error);
   }
 
   Future<void> _triggerLibraryScan(
@@ -509,6 +557,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  String _replayGainModeLabel(ReplayGainMode mode) {
+    switch (mode) {
+      case ReplayGainMode.off:
+        return 'OFF';
+      case ReplayGainMode.track:
+        return 'TRACK';
+      case ReplayGainMode.album:
+        return 'ALBUM';
+    }
+  }
+
   int _snapPlayLogPercent(double value) {
     if (value <= 2.5) {
       return 1;
@@ -575,6 +634,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               .toDouble()
               .clamp(0.0, maxCrossfadeSeconds);
           final persistedSpeed = settings.speed.multiplier.clamp(0.5, 2.0);
+          final volumeStep = settings.fineVolumeControl ? 0.01 : 0.05;
           final persistedPlayPercent =
               prefs.playLogThresholdPercent.toDouble().clamp(
                     AppPreferences.minPlayLogThresholdPercent.toDouble(),
@@ -718,6 +778,180 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .then(_showErrorIfAny),
                     ),
                   ),
+                  const _GroupDivider(),
+                  ListTile(
+                    title: const Text('Volume'),
+                    subtitle: Text(
+                      '${(settings.volume * 100).round()}% '
+                      '(${settings.fineVolumeControl ? '1%' : '5%'} steps)',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(
+                            PhosphorIconsRegular.minus,
+                            size: 16,
+                          ),
+                          tooltip: 'Decrease volume',
+                          onPressed: () => unawaited(
+                            _applyVolumeWithWarning(
+                              context: context,
+                              controller: controller,
+                              settings: settings,
+                              targetVolume: settings.volume - volumeStep,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            PhosphorIconsRegular.plus,
+                            size: 16,
+                          ),
+                          tooltip: 'Increase volume',
+                          onPressed: () => unawaited(
+                            _applyVolumeWithWarning(
+                              context: context,
+                              controller: controller,
+                              settings: settings,
+                              targetVolume: settings.volume + volumeStep,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
+                    child: _SmoothSliderControl(
+                      key: ValueKey(
+                          'volume_slider_${settings.fineVolumeControl}'),
+                      value: settings.volume.clamp(
+                        PlaybackSettings.minVolume,
+                        PlaybackSettings.maxVolume,
+                      ),
+                      min: PlaybackSettings.minVolume,
+                      max: PlaybackSettings.maxVolume,
+                      labelBuilder: (val) =>
+                          'Output Level: ${(val * 100).round()}%',
+                      snapValue: (val) =>
+                          ((val / volumeStep).round() * volumeStep).clamp(
+                        PlaybackSettings.minVolume,
+                        PlaybackSettings.maxVolume,
+                      ),
+                      onCommit: (val) => _applyVolumeWithWarning(
+                        context: context,
+                        controller: controller,
+                        settings: settings,
+                        targetVolume: val,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.only(left: 56, right: 16),
+                    title: const Text('Fine Volume Control'),
+                    subtitle: const Text('Use 1% increments instead of 5%'),
+                    value: settings.fineVolumeControl,
+                    onChanged: (val) => unawaited(
+                      controller
+                          .toggleFineVolumeControl(val)
+                          .then(_showErrorIfAny),
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: const EdgeInsets.only(left: 56, right: 16),
+                    title: const Text('Confirm Loud Volume'),
+                    subtitle: const Text('Prompt before raising above limit'),
+                    trailing: DropdownButton<int>(
+                      value: PlaybackSettings.loudWarningOptions
+                              .contains(settings.loudVolumeWarningPercent)
+                          ? settings.loudVolumeWarningPercent
+                          : 0,
+                      underline: const SizedBox(),
+                      icon:
+                          const Icon(PhosphorIconsRegular.caretDown, size: 16),
+                      items: PlaybackSettings.loudWarningOptions
+                          .map((pct) => DropdownMenuItem(
+                                value: pct,
+                                child: Text(pct == 0 ? 'OFF' : '$pct%'),
+                              ))
+                          .toList(),
+                      onChanged: (pct) {
+                        if (pct != null) {
+                          unawaited(
+                            controller
+                                .updateLoudVolumeWarningPercent(pct)
+                                .then(_showErrorIfAny),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                  const _GroupDivider(),
+                  ListTile(
+                    title: const Text('ReplayGain Mode'),
+                    subtitle: Text(
+                      _replayGainModeLabel(settings.replayGain.mode),
+                    ),
+                    trailing: DropdownButton<ReplayGainMode>(
+                      value: settings.replayGain.mode,
+                      underline: const SizedBox(),
+                      icon:
+                          const Icon(PhosphorIconsRegular.caretDown, size: 16),
+                      items: ReplayGainMode.values
+                          .map((mode) => DropdownMenuItem(
+                                value: mode,
+                                child: Text(_replayGainModeLabel(mode)),
+                              ))
+                          .toList(),
+                      onChanged: (mode) {
+                        if (mode != null) {
+                          unawaited(
+                            controller
+                                .updateReplayGain(mode: mode)
+                                .then(_showErrorIfAny),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                  if (settings.replayGain.mode != ReplayGainMode.off) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
+                      child: _SmoothSliderControl(
+                        key: const ValueKey('replay_gain_preamp_slider'),
+                        value: settings.replayGain.preAmpDb.clamp(
+                          ReplayGainConfig.minPreAmpDb,
+                          ReplayGainConfig.maxPreAmpDb,
+                        ),
+                        min: ReplayGainConfig.minPreAmpDb,
+                        max: ReplayGainConfig.maxPreAmpDb,
+                        labelBuilder: (val) =>
+                            'Pre-Amp: ${val >= 0 ? '+' : ''}${val.toStringAsFixed(1)} dB',
+                        snapValue: (val) => (val * 2).round() / 2.0,
+                        onCommit: (val) async {
+                          final error =
+                              await controller.updateReplayGain(preAmpDb: val);
+                          _showErrorIfAny(error);
+                        },
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding:
+                          const EdgeInsets.only(left: 56, right: 16),
+                      title: const Text('Prevent Clipping'),
+                      subtitle: const Text(
+                        'Caps gain at 100% (Android always caps linear output at 100%; '
+                        'desktop allows up to 150% when off)',
+                      ),
+                      value: settings.replayGain.preventClipping,
+                      onChanged: (val) => unawaited(
+                        controller
+                            .updateReplayGain(preventClipping: val)
+                            .then(_showErrorIfAny),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               _SettingsGroup(

@@ -8,10 +8,12 @@ import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/app_preferences.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import 'converters/audio_format_converter.dart';
 import 'converters/crossfade_mode_converter.dart';
 import 'converters/queue_source_converter.dart';
 import 'converters/repeat_mode_converter.dart';
+import 'converters/replay_gain_mode_converter.dart';
 import 'converters/string_list_converter.dart';
 import 'converters/performance_profile_converter.dart';
 import 'converters/app_theme_mode_converter.dart';
@@ -64,7 +66,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -201,8 +203,57 @@ class AppDatabase extends _$AppDatabase {
           if (from < 25) {
             await _addMinimizeToTrayColumn(m);
           }
+          if (from < 26) {
+            await _addVolumeAndReplayGainColumns(m);
+          }
         },
       );
+
+  /// Schema 26 migration: adds ReplayGain (`replay_gain_mode`,
+  /// `replay_gain_pre_amp_db`, `replay_gain_prevent_clipping`) and volume
+  /// (`volume`, `fine_volume_control`, `loud_volume_warning_percent`) columns
+  /// to `playback_settings_table`.
+  Future<void> _addVolumeAndReplayGainColumns(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='playback_settings_table'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(playbackSettingsTable);
+      return;
+    }
+
+    final rows =
+        await customSelect('PRAGMA table_info(playback_settings_table)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    Future<void> addIfMissing(String colName, GeneratedColumn col) async {
+      if (!existingCols.contains(colName)) {
+        await m.addColumn(playbackSettingsTable, col);
+      }
+    }
+
+    await addIfMissing(
+      'replay_gain_mode',
+      playbackSettingsTable.replayGainMode,
+    );
+    await addIfMissing(
+      'replay_gain_pre_amp_db',
+      playbackSettingsTable.replayGainPreAmpDb,
+    );
+    await addIfMissing(
+      'replay_gain_prevent_clipping',
+      playbackSettingsTable.replayGainPreventClipping,
+    );
+    await addIfMissing('volume', playbackSettingsTable.volume);
+    await addIfMissing(
+      'fine_volume_control',
+      playbackSettingsTable.fineVolumeControl,
+    );
+    await addIfMissing(
+      'loud_volume_warning_percent',
+      playbackSettingsTable.loudVolumeWarningPercent,
+    );
+  }
 
   /// Schema 25 migration: adds `minimize_to_tray_on_close` (default `true`)
   /// for desktop system-tray window close behavior.

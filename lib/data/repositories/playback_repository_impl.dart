@@ -9,6 +9,7 @@ import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_speed.dart';
 import '../../domain/entities/queue_summary.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/playback_repository.dart';
 import '../../domain/value_objects/queue_id.dart';
@@ -286,7 +287,26 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
           speed = v;
       }
 
-      return Ok(PlaybackSettings(crossfade: crossfade, speed: speed));
+      final replayGain = ReplayGainConfig(
+        mode: row.replayGainMode,
+        preAmpDb: row.replayGainPreAmpDb.clamp(
+          ReplayGainConfig.minPreAmpDb,
+          ReplayGainConfig.maxPreAmpDb,
+        ),
+        preventClipping: row.replayGainPreventClipping,
+      );
+
+      return Ok(PlaybackSettings(
+        crossfade: crossfade,
+        speed: speed,
+        replayGain: replayGain,
+        volume: row.volume.clamp(
+          PlaybackSettings.minVolume,
+          PlaybackSettings.maxVolume,
+        ),
+        fineVolumeControl: row.fineVolumeControl,
+        loudVolumeWarningPercent: row.loudVolumeWarningPercent,
+      ));
     } catch (e) {
       return Err(
           UnexpectedFailure('Failed to fetch playback settings.', cause: e));
@@ -309,6 +329,14 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
                 isAutoDuration: Value(settings.crossfade.isAutoDuration),
                 speedHundredths: settings.speed.speedHundredths,
                 pitchCorrectionEnabled: settings.speed.pitchCorrectionEnabled,
+                replayGainMode: Value(settings.replayGain.mode),
+                replayGainPreAmpDb: Value(settings.replayGain.preAmpDb),
+                replayGainPreventClipping:
+                    Value(settings.replayGain.preventClipping),
+                volume: Value(settings.volume),
+                fineVolumeControl: Value(settings.fineVolumeControl),
+                loudVolumeWarningPercent:
+                    Value(settings.loudVolumeWarningPercent),
               ),
             );
       });

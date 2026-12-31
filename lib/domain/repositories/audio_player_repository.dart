@@ -5,6 +5,7 @@ import '../entities/crossfade_config.dart';
 import '../entities/playback_speed.dart';
 import '../entities/playback_transition.dart';
 import '../entities/repeat_mode.dart';
+import '../entities/replay_gain_config.dart';
 import '../entities/song.dart';
 
 abstract interface class AudioPlayerRepository {
@@ -16,6 +17,8 @@ abstract interface class AudioPlayerRepository {
   Future<Result<void, Failure>> seekTo(Duration position);
   Future<Result<void, Failure>> setSpeed(PlaybackSpeed speed);
   Future<Result<void, Failure>> setCrossfade(CrossfadeConfig config);
+  Future<Result<void, Failure>> setReplayGain(ReplayGainConfig config);
+  Future<Result<void, Failure>> setVolume(double volume);
   Future<Result<void, Failure>> setPerformanceProfile(
       PerformanceProfile profile);
   Future<Result<Duration, Failure>> getCurrentPosition();

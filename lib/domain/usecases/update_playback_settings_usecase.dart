@@ -6,11 +6,7 @@ import '../repositories/playback_repository.dart';
 import 'use_case.dart';
 
 /// Persists new engine-wide [PlaybackSettings] AND applies them to the
-/// live engine immediately — bundled deliberately, since from the
-/// user's perspective dragging the crossfade or speed slider is ONE
-/// action ("change this now"), not two. Splitting "persist" and
-/// "apply live" across separate calls at the Presentation layer would
-/// leak that this is a single business operation up out of Domain.
+/// live engine immediately as one business operation.
 final class UpdatePlaybackSettingsUseCase
     implements UseCase<void, PlaybackSettings> {
   UpdatePlaybackSettingsUseCase(
@@ -26,9 +22,17 @@ final class UpdatePlaybackSettingsUseCase
     final saveResult = await _playbackRepository.savePlaybackSettings(params);
     return saveResult.asyncAndThen((_) async {
       final speedResult = await _audioPlayerRepository.setSpeed(params.speed);
-      return speedResult.asyncAndThen(
-        (_) => _audioPlayerRepository.setCrossfade(params.crossfade),
-      );
+      return speedResult.asyncAndThen((_) async {
+        final crossfadeResult =
+            await _audioPlayerRepository.setCrossfade(params.crossfade);
+        return crossfadeResult.asyncAndThen((_) async {
+          final replayGainResult =
+              await _audioPlayerRepository.setReplayGain(params.replayGain);
+          return replayGainResult.asyncAndThen(
+            (_) => _audioPlayerRepository.setVolume(params.volume),
+          );
+        });
+      });
     });
   }
 }

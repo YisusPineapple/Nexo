@@ -10,6 +10,7 @@ import '../../core/error/failures.dart';
 import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_speed.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import '../../domain/usecases/clear_cover_art_cache_usecase.dart';
 import '../../domain/usecases/update_playback_settings_usecase.dart';
 import '../../domain/usecases/use_case.dart';
@@ -86,6 +87,47 @@ class SettingsController {
     );
     debugPrint('Error updating speed: $errorMsg');
     return errorMsg;
+  }
+
+  Future<String?> updateReplayGain({
+    ReplayGainMode? mode,
+    double? preAmpDb,
+    bool? preventClipping,
+  }) async {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull ??
+        PlaybackSettings.defaults;
+    final updated = current.copyWith(
+      replayGain: current.replayGain.copyWith(
+        mode: mode,
+        preAmpDb: preAmpDb,
+        preventClipping: preventClipping,
+      ),
+    );
+    return _applyAndSave(updated);
+  }
+
+  Future<String?> updateVolume(double volume) async {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull ??
+        PlaybackSettings.defaults;
+    final updated = current.copyWith(
+      volume: volume.clamp(
+        PlaybackSettings.minVolume,
+        PlaybackSettings.maxVolume,
+      ),
+    );
+    return _applyAndSave(updated);
+  }
+
+  Future<String?> toggleFineVolumeControl(bool enabled) async {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull ??
+        PlaybackSettings.defaults;
+    return _applyAndSave(current.copyWith(fineVolumeControl: enabled));
+  }
+
+  Future<String?> updateLoudVolumeWarningPercent(int percent) async {
+    final current = _ref.read(playbackSettingsProvider).valueOrNull ??
+        PlaybackSettings.defaults;
+    return _applyAndSave(current.copyWith(loudVolumeWarningPercent: percent));
   }
 
   Future<String?> _applyAndSave(PlaybackSettings settings) async {

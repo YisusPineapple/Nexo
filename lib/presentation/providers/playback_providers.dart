@@ -7,6 +7,7 @@ import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/playback_queue.dart';
+import '../../domain/entities/playback_settings.dart';
 import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
@@ -28,6 +29,7 @@ import 'playback_queue_callbacks.dart';
 import 'queue_manager_provider.dart';
 import 'repository_providers.dart';
 import 'serialized_task_queue.dart';
+import 'settings_providers.dart';
 import 'user_metrics_providers.dart';
 
 final positionStreamProvider = StreamProvider<Duration>((ref) {
@@ -242,6 +244,19 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       appPreferencesProvider,
       (prev, next) {
         handler.setNotificationPreferences(next);
+      },
+      fireImmediately: true,
+    );
+
+    ref.listen<AsyncValue<PlaybackSettings>>(
+      playbackSettingsProvider,
+      (prev, next) {
+        next.whenData((settings) {
+          unawaited(audioRepo.setSpeed(settings.speed));
+          unawaited(audioRepo.setCrossfade(settings.crossfade));
+          unawaited(audioRepo.setReplayGain(settings.replayGain));
+          unawaited(audioRepo.setVolume(settings.volume));
+        });
       },
       fireImmediately: true,
     );

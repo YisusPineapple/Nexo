@@ -16,6 +16,7 @@ import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/repeat_mode.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import '../../domain/entities/song.dart';
 
 typedef AudioFileCompatibilityChecker = Future<bool> Function(
@@ -181,7 +182,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   int? _currentLoadedSongId;
   double _currentSpeed = 1.0;
   double _currentPitch = 1.0;
+  double _masterVolume = 1.0;
   CrossfadeConfig _config = CrossfadeConfig.disabled;
+  ReplayGainConfig _replayGainConfig = ReplayGainConfig.defaults;
   PerformanceProfile _performanceProfile = PerformanceProfile.balanced;
   Set<AudioFormat> _unsupportedFormats = const {};
   AudioFileCompatibilityChecker? _compatibilityChecker;
@@ -214,6 +217,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   double _crossfadeProgress = 0.0;
   double _frozenProgress = 0.0;
   Duration _crossfadeTotalDuration = Duration.zero;
+  Song? _songA;
+  Song? _songB;
   double _gainA = 1.0;
   double _gainB = 1.0;
 
@@ -311,6 +316,49 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   void _cancelPendingPreloadTimer() {
     _preloadDelayTimer?.cancel();
     _preloadDelayTimer = null;
+  }
+
+  double _computeSongGain(Song song) {
+    return _replayGainConfig.computeGainFactor(
+      trackGainDb: song.replayGainTrackDb,
+      albumGainDb: song.replayGainAlbumDb,
+      maxLinearGain: Platform.isAndroid
+          ? ReplayGainConfig.maxUnclippedLinearGain
+          : ReplayGainConfig.maxBoostedLinearGain,
+    );
+  }
+
+  double _effectiveVolume(double songGain) {
+    final double ceiling = Platform.isAndroid
+        ? ReplayGainConfig.maxUnclippedLinearGain
+        : (_replayGainConfig.preventClipping
+            ? ReplayGainConfig.maxUnclippedLinearGain
+            : ReplayGainConfig.maxBoostedLinearGain);
+    return (songGain * _masterVolume).clamp(0.0, ceiling);
+  }
+
+  Future<void> _applyActivePlayerVolume() async {
+    if (_isTransitioning || _isCrossfadePaused) {
+      final double t =
+          (_isCrossfadePaused ? _frozenProgress : _crossfadeProgress)
+              .clamp(0.0, 1.0);
+      final double smooth = t * t * (3 - 2 * t);
+      final double angle = smooth * (pi / 2);
+      final double volActive = _effectiveVolume(
+        cos(angle) * (_isPlayerAActive ? _gainA : _gainB),
+      );
+      final double volIncoming = _effectiveVolume(
+        sin(angle) * (_isPlayerAActive ? _gainB : _gainA),
+      );
+      await _activePlayer.setVolume(volActive);
+      await _inactivePlayer.setVolume(volIncoming);
+      return;
+    }
+    if (_activePlayer.processingState != ja.ProcessingState.idle) {
+      await _activePlayer.setVolume(
+        _effectiveVolume(_isPlayerAActive ? _gainA : _gainB),
+      );
+    }
   }
 
   void setUnsupportedFormats(Set<AudioFormat> formats) {
@@ -713,17 +761,14 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         await targetPlayer.setClip(start: startTrim, end: effectiveEnd);
       }
 
-      const double targetDb = -14.0;
-      final double? gainDb = song.replayGainTrackDb ?? song.replayGainAlbumDb;
-      final double gainFactor = (gainDb != null
-              ? pow(10, (gainDb - targetDb) / 20.0).toDouble()
-              : 1.0)
-          .clamp(0.0, 1.0);
-      await targetPlayer.setVolume(gainFactor);
+      final double gainFactor = _computeSongGain(song);
+      await targetPlayer.setVolume(_effectiveVolume(gainFactor));
 
       if (identical(targetPlayer, _playerA)) {
+        _songA = song;
         _gainA = gainFactor;
       } else {
+        _songB = song;
         _gainB = gainFactor;
       }
 
@@ -1259,10 +1304,12 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final double smooth = t * t * (3 - 2 * t);
       final double angle = smooth * (pi / 2);
 
-      final double volActive =
-          cos(angle) * (_isPlayerAActive ? _gainA : _gainB);
-      final double volIncoming =
-          sin(angle) * (_isPlayerAActive ? _gainB : _gainA);
+      final double volActive = _effectiveVolume(
+        cos(angle) * (_isPlayerAActive ? _gainA : _gainB),
+      );
+      final double volIncoming = _effectiveVolume(
+        sin(angle) * (_isPlayerAActive ? _gainB : _gainA),
+      );
 
       _fire(_activePlayer.setVolume(volActive));
       _fire(_inactivePlayer.setVolume(volIncoming));
@@ -1320,7 +1367,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _isPlayerAActive = !_isPlayerAActive;
     _switchActivePlayer();
 
-    _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
+    _fire(_activePlayer
+        .setVolume(_effectiveVolume(_isPlayerAActive ? _gainA : _gainB)));
     _fire(_stopPlayerIfNeeded(outgoingPlayer));
 
     final currentSong = _queue[_currentIndex];
@@ -1351,8 +1399,10 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _lastEmittedProgress = -1.0;
     _activeCrossfadeIncomingTitle = null;
     _emitTransition(PlaybackTransitionState.idle);
-    _fire(_playerA.setVolume(_isPlayerAActive ? _gainA : 0.0));
-    _fire(_playerB.setVolume(_isPlayerAActive ? 0.0 : _gainB));
+    _fire(
+        _playerA.setVolume(_isPlayerAActive ? _effectiveVolume(_gainA) : 0.0));
+    _fire(
+        _playerB.setVolume(_isPlayerAActive ? 0.0 : _effectiveVolume(_gainB)));
     if (wasCrossfading) {
       await _stopPlayerIfNeeded(_inactivePlayer);
     }
@@ -1403,7 +1453,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _switchActivePlayer();
 
     _currentLoadedSongId = targetSong.id.value;
-    _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
+    _fire(_activePlayer
+        .setVolume(_effectiveVolume(_isPlayerAActive ? _gainA : _gainB)));
     _fire(_activePlayer.play());
 
     await _stopPlayerIfNeeded(outgoingPlayer);
@@ -1551,7 +1602,9 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         final targetSong = _queue[_currentIndex];
         _currentLoadedSongId = targetSong.id.value;
         await _activePlayer.seek(Duration.zero);
-        await _activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB);
+        await _activePlayer.setVolume(
+          _effectiveVolume(_isPlayerAActive ? _gainA : _gainB),
+        );
         await _activePlayer.play();
         await _stopPlayerIfNeeded(outgoingPlayer);
 
@@ -1617,7 +1670,8 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         _isPlayerAActive = !_isPlayerAActive;
         _switchActivePlayer();
         _currentLoadedSongId = targetSong.id.value;
-        _fire(_activePlayer.setVolume(_isPlayerAActive ? _gainA : _gainB));
+        _fire(_activePlayer
+            .setVolume(_effectiveVolume(_isPlayerAActive ? _gainA : _gainB)));
         _fire(_activePlayer.play());
 
         await _stopPlayerIfNeeded(outgoingPlayer);
@@ -1729,6 +1783,22 @@ class NexoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _preloadEpoch++;
       _fire(_stopPlayerIfNeeded(_inactivePlayer));
     }
+  }
+
+  Future<void> setReplayGainConfig(ReplayGainConfig config) async {
+    _replayGainConfig = config;
+    if (_songA != null) {
+      _gainA = _computeSongGain(_songA!);
+    }
+    if (_songB != null) {
+      _gainB = _computeSongGain(_songB!);
+    }
+    await _applyActivePlayerVolume();
+  }
+
+  Future<void> setMasterVolume(double volume) async {
+    _masterVolume = volume.clamp(0.0, 1.0);
+    await _applyActivePlayerVolume();
   }
 
   void setPerformanceProfile(PerformanceProfile profile) {

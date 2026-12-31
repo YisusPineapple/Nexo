@@ -10,6 +10,7 @@ import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/playback_speed.dart';
 import '../../domain/entities/playback_transition.dart';
 import '../../domain/entities/repeat_mode.dart';
+import '../../domain/entities/replay_gain_config.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/repositories/audio_player_repository.dart';
 import 'nexo_audio_handler.dart';
@@ -141,6 +142,34 @@ final class AudioPlayerRepositoryImpl implements AudioPlayerRepository {
   Future<Result<void, Failure>> setCrossfade(CrossfadeConfig config) async {
     _handler.setCrossfadeConfig(config);
     return const Ok(null);
+  }
+
+  @override
+  Future<Result<void, Failure>> setReplayGain(ReplayGainConfig config) async {
+    try {
+      await _handler.setReplayGainConfig(config);
+      return const Ok(null);
+    } catch (e) {
+      return Err(PlaybackFailure(
+        'Engine failed to apply ReplayGain settings.',
+        reason: PlaybackFailureReason.engineError,
+        cause: e,
+      ));
+    }
+  }
+
+  @override
+  Future<Result<void, Failure>> setVolume(double volume) async {
+    try {
+      await _handler.setMasterVolume(volume);
+      return const Ok(null);
+    } catch (e) {
+      return Err(PlaybackFailure(
+        'Engine failed to set playback volume.',
+        reason: PlaybackFailureReason.engineError,
+        cause: e,
+      ));
+    }
   }
 
   @override

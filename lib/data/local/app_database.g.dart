@@ -2248,13 +2248,71 @@ class $PlaybackSettingsTableTable extends PlaybackSettingsTable
           defaultConstraints: GeneratedColumn.constraintIsAlways(
               'CHECK ("pitch_correction_enabled" IN (0, 1))'));
   @override
+  late final GeneratedColumnWithTypeConverter<ReplayGainMode, String>
+      replayGainMode = GeneratedColumn<String>(
+              'replay_gain_mode', aliasedName, false,
+              type: DriftSqlType.string,
+              requiredDuringInsert: false,
+              defaultValue: const Constant('track'))
+          .withConverter<ReplayGainMode>(
+              $PlaybackSettingsTableTable.$converterreplayGainMode);
+  static const VerificationMeta _replayGainPreAmpDbMeta =
+      const VerificationMeta('replayGainPreAmpDb');
+  @override
+  late final GeneratedColumn<double> replayGainPreAmpDb =
+      GeneratedColumn<double>('replay_gain_pre_amp_db', aliasedName, false,
+          type: DriftSqlType.double,
+          requiredDuringInsert: false,
+          defaultValue: const Constant(0.0));
+  static const VerificationMeta _replayGainPreventClippingMeta =
+      const VerificationMeta('replayGainPreventClipping');
+  @override
+  late final GeneratedColumn<bool> replayGainPreventClipping =
+      GeneratedColumn<bool>('replay_gain_prevent_clipping', aliasedName, false,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("replay_gain_prevent_clipping" IN (0, 1))'),
+          defaultValue: const Constant(true));
+  static const VerificationMeta _volumeMeta = const VerificationMeta('volume');
+  @override
+  late final GeneratedColumn<double> volume = GeneratedColumn<double>(
+      'volume', aliasedName, false,
+      type: DriftSqlType.double,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(1.0));
+  static const VerificationMeta _fineVolumeControlMeta =
+      const VerificationMeta('fineVolumeControl');
+  @override
+  late final GeneratedColumn<bool> fineVolumeControl = GeneratedColumn<bool>(
+      'fine_volume_control', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("fine_volume_control" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _loudVolumeWarningPercentMeta =
+      const VerificationMeta('loudVolumeWarningPercent');
+  @override
+  late final GeneratedColumn<int> loudVolumeWarningPercent =
+      GeneratedColumn<int>('loud_volume_warning_percent', aliasedName, false,
+          type: DriftSqlType.int,
+          requiredDuringInsert: false,
+          defaultValue: const Constant(0));
+  @override
   List<GeneratedColumn> get $columns => [
         id,
         crossfadeMode,
         crossfadeDurationMs,
         isAutoDuration,
         speedHundredths,
-        pitchCorrectionEnabled
+        pitchCorrectionEnabled,
+        replayGainMode,
+        replayGainPreAmpDb,
+        replayGainPreventClipping,
+        volume,
+        fineVolumeControl,
+        loudVolumeWarningPercent
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2300,6 +2358,36 @@ class $PlaybackSettingsTableTable extends PlaybackSettingsTable
     } else if (isInserting) {
       context.missing(_pitchCorrectionEnabledMeta);
     }
+    if (data.containsKey('replay_gain_pre_amp_db')) {
+      context.handle(
+          _replayGainPreAmpDbMeta,
+          replayGainPreAmpDb.isAcceptableOrUnknown(
+              data['replay_gain_pre_amp_db']!, _replayGainPreAmpDbMeta));
+    }
+    if (data.containsKey('replay_gain_prevent_clipping')) {
+      context.handle(
+          _replayGainPreventClippingMeta,
+          replayGainPreventClipping.isAcceptableOrUnknown(
+              data['replay_gain_prevent_clipping']!,
+              _replayGainPreventClippingMeta));
+    }
+    if (data.containsKey('volume')) {
+      context.handle(_volumeMeta,
+          volume.isAcceptableOrUnknown(data['volume']!, _volumeMeta));
+    }
+    if (data.containsKey('fine_volume_control')) {
+      context.handle(
+          _fineVolumeControlMeta,
+          fineVolumeControl.isAcceptableOrUnknown(
+              data['fine_volume_control']!, _fineVolumeControlMeta));
+    }
+    if (data.containsKey('loud_volume_warning_percent')) {
+      context.handle(
+          _loudVolumeWarningPercentMeta,
+          loudVolumeWarningPercent.isAcceptableOrUnknown(
+              data['loud_volume_warning_percent']!,
+              _loudVolumeWarningPercentMeta));
+    }
     return context;
   }
 
@@ -2323,6 +2411,21 @@ class $PlaybackSettingsTableTable extends PlaybackSettingsTable
       pitchCorrectionEnabled: attachedDatabase.typeMapping.read(
           DriftSqlType.bool,
           data['${effectivePrefix}pitch_correction_enabled'])!,
+      replayGainMode: $PlaybackSettingsTableTable.$converterreplayGainMode
+          .fromSql(attachedDatabase.typeMapping.read(DriftSqlType.string,
+              data['${effectivePrefix}replay_gain_mode'])!),
+      replayGainPreAmpDb: attachedDatabase.typeMapping.read(DriftSqlType.double,
+          data['${effectivePrefix}replay_gain_pre_amp_db'])!,
+      replayGainPreventClipping: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}replay_gain_prevent_clipping'])!,
+      volume: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}volume'])!,
+      fineVolumeControl: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}fine_volume_control'])!,
+      loudVolumeWarningPercent: attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}loud_volume_warning_percent'])!,
     );
   }
 
@@ -2333,6 +2436,8 @@ class $PlaybackSettingsTableTable extends PlaybackSettingsTable
 
   static TypeConverter<CrossfadeMode, String> $convertercrossfadeMode =
       const CrossfadeModeConverter();
+  static TypeConverter<ReplayGainMode, String> $converterreplayGainMode =
+      const ReplayGainModeConverter();
 }
 
 class PlaybackSettingsRow extends DataClass
@@ -2341,17 +2446,31 @@ class PlaybackSettingsRow extends DataClass
   final CrossfadeMode crossfadeMode;
   final int crossfadeDurationMs;
 
-  /// NEW: Stores whether the user selected Auto or Manual duration
+  /// Stores whether the user selected Auto or Manual duration.
   final bool isAutoDuration;
   final int speedHundredths;
   final bool pitchCorrectionEnabled;
+
+  /// Schema-26 ReplayGain & volume options.
+  final ReplayGainMode replayGainMode;
+  final double replayGainPreAmpDb;
+  final bool replayGainPreventClipping;
+  final double volume;
+  final bool fineVolumeControl;
+  final int loudVolumeWarningPercent;
   const PlaybackSettingsRow(
       {required this.id,
       required this.crossfadeMode,
       required this.crossfadeDurationMs,
       required this.isAutoDuration,
       required this.speedHundredths,
-      required this.pitchCorrectionEnabled});
+      required this.pitchCorrectionEnabled,
+      required this.replayGainMode,
+      required this.replayGainPreAmpDb,
+      required this.replayGainPreventClipping,
+      required this.volume,
+      required this.fineVolumeControl,
+      required this.loudVolumeWarningPercent});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -2365,6 +2484,18 @@ class PlaybackSettingsRow extends DataClass
     map['is_auto_duration'] = Variable<bool>(isAutoDuration);
     map['speed_hundredths'] = Variable<int>(speedHundredths);
     map['pitch_correction_enabled'] = Variable<bool>(pitchCorrectionEnabled);
+    {
+      map['replay_gain_mode'] = Variable<String>($PlaybackSettingsTableTable
+          .$converterreplayGainMode
+          .toSql(replayGainMode));
+    }
+    map['replay_gain_pre_amp_db'] = Variable<double>(replayGainPreAmpDb);
+    map['replay_gain_prevent_clipping'] =
+        Variable<bool>(replayGainPreventClipping);
+    map['volume'] = Variable<double>(volume);
+    map['fine_volume_control'] = Variable<bool>(fineVolumeControl);
+    map['loud_volume_warning_percent'] =
+        Variable<int>(loudVolumeWarningPercent);
     return map;
   }
 
@@ -2376,6 +2507,12 @@ class PlaybackSettingsRow extends DataClass
       isAutoDuration: Value(isAutoDuration),
       speedHundredths: Value(speedHundredths),
       pitchCorrectionEnabled: Value(pitchCorrectionEnabled),
+      replayGainMode: Value(replayGainMode),
+      replayGainPreAmpDb: Value(replayGainPreAmpDb),
+      replayGainPreventClipping: Value(replayGainPreventClipping),
+      volume: Value(volume),
+      fineVolumeControl: Value(fineVolumeControl),
+      loudVolumeWarningPercent: Value(loudVolumeWarningPercent),
     );
   }
 
@@ -2391,6 +2528,16 @@ class PlaybackSettingsRow extends DataClass
       speedHundredths: serializer.fromJson<int>(json['speedHundredths']),
       pitchCorrectionEnabled:
           serializer.fromJson<bool>(json['pitchCorrectionEnabled']),
+      replayGainMode:
+          serializer.fromJson<ReplayGainMode>(json['replayGainMode']),
+      replayGainPreAmpDb:
+          serializer.fromJson<double>(json['replayGainPreAmpDb']),
+      replayGainPreventClipping:
+          serializer.fromJson<bool>(json['replayGainPreventClipping']),
+      volume: serializer.fromJson<double>(json['volume']),
+      fineVolumeControl: serializer.fromJson<bool>(json['fineVolumeControl']),
+      loudVolumeWarningPercent:
+          serializer.fromJson<int>(json['loudVolumeWarningPercent']),
     );
   }
   @override
@@ -2403,6 +2550,14 @@ class PlaybackSettingsRow extends DataClass
       'isAutoDuration': serializer.toJson<bool>(isAutoDuration),
       'speedHundredths': serializer.toJson<int>(speedHundredths),
       'pitchCorrectionEnabled': serializer.toJson<bool>(pitchCorrectionEnabled),
+      'replayGainMode': serializer.toJson<ReplayGainMode>(replayGainMode),
+      'replayGainPreAmpDb': serializer.toJson<double>(replayGainPreAmpDb),
+      'replayGainPreventClipping':
+          serializer.toJson<bool>(replayGainPreventClipping),
+      'volume': serializer.toJson<double>(volume),
+      'fineVolumeControl': serializer.toJson<bool>(fineVolumeControl),
+      'loudVolumeWarningPercent':
+          serializer.toJson<int>(loudVolumeWarningPercent),
     };
   }
 
@@ -2412,7 +2567,13 @@ class PlaybackSettingsRow extends DataClass
           int? crossfadeDurationMs,
           bool? isAutoDuration,
           int? speedHundredths,
-          bool? pitchCorrectionEnabled}) =>
+          bool? pitchCorrectionEnabled,
+          ReplayGainMode? replayGainMode,
+          double? replayGainPreAmpDb,
+          bool? replayGainPreventClipping,
+          double? volume,
+          bool? fineVolumeControl,
+          int? loudVolumeWarningPercent}) =>
       PlaybackSettingsRow(
         id: id ?? this.id,
         crossfadeMode: crossfadeMode ?? this.crossfadeMode,
@@ -2421,6 +2582,14 @@ class PlaybackSettingsRow extends DataClass
         speedHundredths: speedHundredths ?? this.speedHundredths,
         pitchCorrectionEnabled:
             pitchCorrectionEnabled ?? this.pitchCorrectionEnabled,
+        replayGainMode: replayGainMode ?? this.replayGainMode,
+        replayGainPreAmpDb: replayGainPreAmpDb ?? this.replayGainPreAmpDb,
+        replayGainPreventClipping:
+            replayGainPreventClipping ?? this.replayGainPreventClipping,
+        volume: volume ?? this.volume,
+        fineVolumeControl: fineVolumeControl ?? this.fineVolumeControl,
+        loudVolumeWarningPercent:
+            loudVolumeWarningPercent ?? this.loudVolumeWarningPercent,
       );
   PlaybackSettingsRow copyWithCompanion(PlaybackSettingsTableCompanion data) {
     return PlaybackSettingsRow(
@@ -2440,6 +2609,22 @@ class PlaybackSettingsRow extends DataClass
       pitchCorrectionEnabled: data.pitchCorrectionEnabled.present
           ? data.pitchCorrectionEnabled.value
           : this.pitchCorrectionEnabled,
+      replayGainMode: data.replayGainMode.present
+          ? data.replayGainMode.value
+          : this.replayGainMode,
+      replayGainPreAmpDb: data.replayGainPreAmpDb.present
+          ? data.replayGainPreAmpDb.value
+          : this.replayGainPreAmpDb,
+      replayGainPreventClipping: data.replayGainPreventClipping.present
+          ? data.replayGainPreventClipping.value
+          : this.replayGainPreventClipping,
+      volume: data.volume.present ? data.volume.value : this.volume,
+      fineVolumeControl: data.fineVolumeControl.present
+          ? data.fineVolumeControl.value
+          : this.fineVolumeControl,
+      loudVolumeWarningPercent: data.loudVolumeWarningPercent.present
+          ? data.loudVolumeWarningPercent.value
+          : this.loudVolumeWarningPercent,
     );
   }
 
@@ -2451,14 +2636,31 @@ class PlaybackSettingsRow extends DataClass
           ..write('crossfadeDurationMs: $crossfadeDurationMs, ')
           ..write('isAutoDuration: $isAutoDuration, ')
           ..write('speedHundredths: $speedHundredths, ')
-          ..write('pitchCorrectionEnabled: $pitchCorrectionEnabled')
+          ..write('pitchCorrectionEnabled: $pitchCorrectionEnabled, ')
+          ..write('replayGainMode: $replayGainMode, ')
+          ..write('replayGainPreAmpDb: $replayGainPreAmpDb, ')
+          ..write('replayGainPreventClipping: $replayGainPreventClipping, ')
+          ..write('volume: $volume, ')
+          ..write('fineVolumeControl: $fineVolumeControl, ')
+          ..write('loudVolumeWarningPercent: $loudVolumeWarningPercent')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, crossfadeMode, crossfadeDurationMs,
-      isAutoDuration, speedHundredths, pitchCorrectionEnabled);
+  int get hashCode => Object.hash(
+      id,
+      crossfadeMode,
+      crossfadeDurationMs,
+      isAutoDuration,
+      speedHundredths,
+      pitchCorrectionEnabled,
+      replayGainMode,
+      replayGainPreAmpDb,
+      replayGainPreventClipping,
+      volume,
+      fineVolumeControl,
+      loudVolumeWarningPercent);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2468,7 +2670,13 @@ class PlaybackSettingsRow extends DataClass
           other.crossfadeDurationMs == this.crossfadeDurationMs &&
           other.isAutoDuration == this.isAutoDuration &&
           other.speedHundredths == this.speedHundredths &&
-          other.pitchCorrectionEnabled == this.pitchCorrectionEnabled);
+          other.pitchCorrectionEnabled == this.pitchCorrectionEnabled &&
+          other.replayGainMode == this.replayGainMode &&
+          other.replayGainPreAmpDb == this.replayGainPreAmpDb &&
+          other.replayGainPreventClipping == this.replayGainPreventClipping &&
+          other.volume == this.volume &&
+          other.fineVolumeControl == this.fineVolumeControl &&
+          other.loudVolumeWarningPercent == this.loudVolumeWarningPercent);
 }
 
 class PlaybackSettingsTableCompanion
@@ -2479,6 +2687,12 @@ class PlaybackSettingsTableCompanion
   final Value<bool> isAutoDuration;
   final Value<int> speedHundredths;
   final Value<bool> pitchCorrectionEnabled;
+  final Value<ReplayGainMode> replayGainMode;
+  final Value<double> replayGainPreAmpDb;
+  final Value<bool> replayGainPreventClipping;
+  final Value<double> volume;
+  final Value<bool> fineVolumeControl;
+  final Value<int> loudVolumeWarningPercent;
   const PlaybackSettingsTableCompanion({
     this.id = const Value.absent(),
     this.crossfadeMode = const Value.absent(),
@@ -2486,6 +2700,12 @@ class PlaybackSettingsTableCompanion
     this.isAutoDuration = const Value.absent(),
     this.speedHundredths = const Value.absent(),
     this.pitchCorrectionEnabled = const Value.absent(),
+    this.replayGainMode = const Value.absent(),
+    this.replayGainPreAmpDb = const Value.absent(),
+    this.replayGainPreventClipping = const Value.absent(),
+    this.volume = const Value.absent(),
+    this.fineVolumeControl = const Value.absent(),
+    this.loudVolumeWarningPercent = const Value.absent(),
   });
   PlaybackSettingsTableCompanion.insert({
     this.id = const Value.absent(),
@@ -2494,6 +2714,12 @@ class PlaybackSettingsTableCompanion
     this.isAutoDuration = const Value.absent(),
     required int speedHundredths,
     required bool pitchCorrectionEnabled,
+    this.replayGainMode = const Value.absent(),
+    this.replayGainPreAmpDb = const Value.absent(),
+    this.replayGainPreventClipping = const Value.absent(),
+    this.volume = const Value.absent(),
+    this.fineVolumeControl = const Value.absent(),
+    this.loudVolumeWarningPercent = const Value.absent(),
   })  : crossfadeMode = Value(crossfadeMode),
         crossfadeDurationMs = Value(crossfadeDurationMs),
         speedHundredths = Value(speedHundredths),
@@ -2505,6 +2731,12 @@ class PlaybackSettingsTableCompanion
     Expression<bool>? isAutoDuration,
     Expression<int>? speedHundredths,
     Expression<bool>? pitchCorrectionEnabled,
+    Expression<String>? replayGainMode,
+    Expression<double>? replayGainPreAmpDb,
+    Expression<bool>? replayGainPreventClipping,
+    Expression<double>? volume,
+    Expression<bool>? fineVolumeControl,
+    Expression<int>? loudVolumeWarningPercent,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2515,6 +2747,15 @@ class PlaybackSettingsTableCompanion
       if (speedHundredths != null) 'speed_hundredths': speedHundredths,
       if (pitchCorrectionEnabled != null)
         'pitch_correction_enabled': pitchCorrectionEnabled,
+      if (replayGainMode != null) 'replay_gain_mode': replayGainMode,
+      if (replayGainPreAmpDb != null)
+        'replay_gain_pre_amp_db': replayGainPreAmpDb,
+      if (replayGainPreventClipping != null)
+        'replay_gain_prevent_clipping': replayGainPreventClipping,
+      if (volume != null) 'volume': volume,
+      if (fineVolumeControl != null) 'fine_volume_control': fineVolumeControl,
+      if (loudVolumeWarningPercent != null)
+        'loud_volume_warning_percent': loudVolumeWarningPercent,
     });
   }
 
@@ -2524,7 +2765,13 @@ class PlaybackSettingsTableCompanion
       Value<int>? crossfadeDurationMs,
       Value<bool>? isAutoDuration,
       Value<int>? speedHundredths,
-      Value<bool>? pitchCorrectionEnabled}) {
+      Value<bool>? pitchCorrectionEnabled,
+      Value<ReplayGainMode>? replayGainMode,
+      Value<double>? replayGainPreAmpDb,
+      Value<bool>? replayGainPreventClipping,
+      Value<double>? volume,
+      Value<bool>? fineVolumeControl,
+      Value<int>? loudVolumeWarningPercent}) {
     return PlaybackSettingsTableCompanion(
       id: id ?? this.id,
       crossfadeMode: crossfadeMode ?? this.crossfadeMode,
@@ -2533,6 +2780,14 @@ class PlaybackSettingsTableCompanion
       speedHundredths: speedHundredths ?? this.speedHundredths,
       pitchCorrectionEnabled:
           pitchCorrectionEnabled ?? this.pitchCorrectionEnabled,
+      replayGainMode: replayGainMode ?? this.replayGainMode,
+      replayGainPreAmpDb: replayGainPreAmpDb ?? this.replayGainPreAmpDb,
+      replayGainPreventClipping:
+          replayGainPreventClipping ?? this.replayGainPreventClipping,
+      volume: volume ?? this.volume,
+      fineVolumeControl: fineVolumeControl ?? this.fineVolumeControl,
+      loudVolumeWarningPercent:
+          loudVolumeWarningPercent ?? this.loudVolumeWarningPercent,
     );
   }
 
@@ -2560,6 +2815,29 @@ class PlaybackSettingsTableCompanion
       map['pitch_correction_enabled'] =
           Variable<bool>(pitchCorrectionEnabled.value);
     }
+    if (replayGainMode.present) {
+      map['replay_gain_mode'] = Variable<String>($PlaybackSettingsTableTable
+          .$converterreplayGainMode
+          .toSql(replayGainMode.value));
+    }
+    if (replayGainPreAmpDb.present) {
+      map['replay_gain_pre_amp_db'] =
+          Variable<double>(replayGainPreAmpDb.value);
+    }
+    if (replayGainPreventClipping.present) {
+      map['replay_gain_prevent_clipping'] =
+          Variable<bool>(replayGainPreventClipping.value);
+    }
+    if (volume.present) {
+      map['volume'] = Variable<double>(volume.value);
+    }
+    if (fineVolumeControl.present) {
+      map['fine_volume_control'] = Variable<bool>(fineVolumeControl.value);
+    }
+    if (loudVolumeWarningPercent.present) {
+      map['loud_volume_warning_percent'] =
+          Variable<int>(loudVolumeWarningPercent.value);
+    }
     return map;
   }
 
@@ -2571,7 +2849,13 @@ class PlaybackSettingsTableCompanion
           ..write('crossfadeDurationMs: $crossfadeDurationMs, ')
           ..write('isAutoDuration: $isAutoDuration, ')
           ..write('speedHundredths: $speedHundredths, ')
-          ..write('pitchCorrectionEnabled: $pitchCorrectionEnabled')
+          ..write('pitchCorrectionEnabled: $pitchCorrectionEnabled, ')
+          ..write('replayGainMode: $replayGainMode, ')
+          ..write('replayGainPreAmpDb: $replayGainPreAmpDb, ')
+          ..write('replayGainPreventClipping: $replayGainPreventClipping, ')
+          ..write('volume: $volume, ')
+          ..write('fineVolumeControl: $fineVolumeControl, ')
+          ..write('loudVolumeWarningPercent: $loudVolumeWarningPercent')
           ..write(')'))
         .toString();
   }
@@ -6876,6 +7160,12 @@ typedef $$PlaybackSettingsTableTableCreateCompanionBuilder
   Value<bool> isAutoDuration,
   required int speedHundredths,
   required bool pitchCorrectionEnabled,
+  Value<ReplayGainMode> replayGainMode,
+  Value<double> replayGainPreAmpDb,
+  Value<bool> replayGainPreventClipping,
+  Value<double> volume,
+  Value<bool> fineVolumeControl,
+  Value<int> loudVolumeWarningPercent,
 });
 typedef $$PlaybackSettingsTableTableUpdateCompanionBuilder
     = PlaybackSettingsTableCompanion Function({
@@ -6885,6 +7175,12 @@ typedef $$PlaybackSettingsTableTableUpdateCompanionBuilder
   Value<bool> isAutoDuration,
   Value<int> speedHundredths,
   Value<bool> pitchCorrectionEnabled,
+  Value<ReplayGainMode> replayGainMode,
+  Value<double> replayGainPreAmpDb,
+  Value<bool> replayGainPreventClipping,
+  Value<double> volume,
+  Value<bool> fineVolumeControl,
+  Value<int> loudVolumeWarningPercent,
 });
 
 class $$PlaybackSettingsTableTableFilterComposer
@@ -6919,6 +7215,30 @@ class $$PlaybackSettingsTableTableFilterComposer
   ColumnFilters<bool> get pitchCorrectionEnabled => $composableBuilder(
       column: $table.pitchCorrectionEnabled,
       builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<ReplayGainMode, ReplayGainMode, String>
+      get replayGainMode => $composableBuilder(
+          column: $table.replayGainMode,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
+
+  ColumnFilters<double> get replayGainPreAmpDb => $composableBuilder(
+      column: $table.replayGainPreAmpDb,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get replayGainPreventClipping => $composableBuilder(
+      column: $table.replayGainPreventClipping,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get volume => $composableBuilder(
+      column: $table.volume, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get fineVolumeControl => $composableBuilder(
+      column: $table.fineVolumeControl,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get loudVolumeWarningPercent => $composableBuilder(
+      column: $table.loudVolumeWarningPercent,
+      builder: (column) => ColumnFilters(column));
 }
 
 class $$PlaybackSettingsTableTableOrderingComposer
@@ -6952,6 +7272,29 @@ class $$PlaybackSettingsTableTableOrderingComposer
   ColumnOrderings<bool> get pitchCorrectionEnabled => $composableBuilder(
       column: $table.pitchCorrectionEnabled,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get replayGainMode => $composableBuilder(
+      column: $table.replayGainMode,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get replayGainPreAmpDb => $composableBuilder(
+      column: $table.replayGainPreAmpDb,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get replayGainPreventClipping => $composableBuilder(
+      column: $table.replayGainPreventClipping,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get volume => $composableBuilder(
+      column: $table.volume, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get fineVolumeControl => $composableBuilder(
+      column: $table.fineVolumeControl,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get loudVolumeWarningPercent => $composableBuilder(
+      column: $table.loudVolumeWarningPercent,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$PlaybackSettingsTableTableAnnotationComposer
@@ -6981,6 +7324,25 @@ class $$PlaybackSettingsTableTableAnnotationComposer
 
   GeneratedColumn<bool> get pitchCorrectionEnabled => $composableBuilder(
       column: $table.pitchCorrectionEnabled, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<ReplayGainMode, String> get replayGainMode =>
+      $composableBuilder(
+          column: $table.replayGainMode, builder: (column) => column);
+
+  GeneratedColumn<double> get replayGainPreAmpDb => $composableBuilder(
+      column: $table.replayGainPreAmpDb, builder: (column) => column);
+
+  GeneratedColumn<bool> get replayGainPreventClipping => $composableBuilder(
+      column: $table.replayGainPreventClipping, builder: (column) => column);
+
+  GeneratedColumn<double> get volume =>
+      $composableBuilder(column: $table.volume, builder: (column) => column);
+
+  GeneratedColumn<bool> get fineVolumeControl => $composableBuilder(
+      column: $table.fineVolumeControl, builder: (column) => column);
+
+  GeneratedColumn<int> get loudVolumeWarningPercent => $composableBuilder(
+      column: $table.loudVolumeWarningPercent, builder: (column) => column);
 }
 
 class $$PlaybackSettingsTableTableTableManager extends RootTableManager<
@@ -7020,6 +7382,12 @@ class $$PlaybackSettingsTableTableTableManager extends RootTableManager<
             Value<bool> isAutoDuration = const Value.absent(),
             Value<int> speedHundredths = const Value.absent(),
             Value<bool> pitchCorrectionEnabled = const Value.absent(),
+            Value<ReplayGainMode> replayGainMode = const Value.absent(),
+            Value<double> replayGainPreAmpDb = const Value.absent(),
+            Value<bool> replayGainPreventClipping = const Value.absent(),
+            Value<double> volume = const Value.absent(),
+            Value<bool> fineVolumeControl = const Value.absent(),
+            Value<int> loudVolumeWarningPercent = const Value.absent(),
           }) =>
               PlaybackSettingsTableCompanion(
             id: id,
@@ -7028,6 +7396,12 @@ class $$PlaybackSettingsTableTableTableManager extends RootTableManager<
             isAutoDuration: isAutoDuration,
             speedHundredths: speedHundredths,
             pitchCorrectionEnabled: pitchCorrectionEnabled,
+            replayGainMode: replayGainMode,
+            replayGainPreAmpDb: replayGainPreAmpDb,
+            replayGainPreventClipping: replayGainPreventClipping,
+            volume: volume,
+            fineVolumeControl: fineVolumeControl,
+            loudVolumeWarningPercent: loudVolumeWarningPercent,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -7036,6 +7410,12 @@ class $$PlaybackSettingsTableTableTableManager extends RootTableManager<
             Value<bool> isAutoDuration = const Value.absent(),
             required int speedHundredths,
             required bool pitchCorrectionEnabled,
+            Value<ReplayGainMode> replayGainMode = const Value.absent(),
+            Value<double> replayGainPreAmpDb = const Value.absent(),
+            Value<bool> replayGainPreventClipping = const Value.absent(),
+            Value<double> volume = const Value.absent(),
+            Value<bool> fineVolumeControl = const Value.absent(),
+            Value<int> loudVolumeWarningPercent = const Value.absent(),
           }) =>
               PlaybackSettingsTableCompanion.insert(
             id: id,
@@ -7044,6 +7424,12 @@ class $$PlaybackSettingsTableTableTableManager extends RootTableManager<
             isAutoDuration: isAutoDuration,
             speedHundredths: speedHundredths,
             pitchCorrectionEnabled: pitchCorrectionEnabled,
+            replayGainMode: replayGainMode,
+            replayGainPreAmpDb: replayGainPreAmpDb,
+            replayGainPreventClipping: replayGainPreventClipping,
+            volume: volume,
+            fineVolumeControl: fineVolumeControl,
+            loudVolumeWarningPercent: loudVolumeWarningPercent,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

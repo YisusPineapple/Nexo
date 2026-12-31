@@ -7,6 +7,7 @@ import 'package:nexo/domain/entities/crossfade_config.dart';
 import 'package:nexo/domain/entities/playback_speed.dart';
 import 'package:nexo/domain/entities/playback_transition.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
+import 'package:nexo/domain/entities/replay_gain_config.dart';
 import 'package:nexo/domain/entities/song.dart';
 import 'package:nexo/domain/repositories/audio_player_repository.dart';
 
@@ -19,6 +20,8 @@ class FakeAudioPlayerRepository implements AudioPlayerRepository {
   Duration? seekedTo;
   PlaybackSpeed? appliedSpeed;
   CrossfadeConfig? appliedCrossfade;
+  ReplayGainConfig? appliedReplayGain;
+  double? appliedVolume;
   PerformanceProfile? appliedProfile;
   List<Song>? syncedQueue;
   int? syncedIndex;
@@ -125,6 +128,24 @@ class FakeAudioPlayerRepository implements AudioPlayerRepository {
       return Err(failWith!);
     }
     appliedCrossfade = config;
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void, Failure>> setReplayGain(ReplayGainConfig config) async {
+    if (failWith != null) {
+      return Err(failWith!);
+    }
+    appliedReplayGain = config;
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void, Failure>> setVolume(double volume) async {
+    if (failWith != null) {
+      return Err(failWith!);
+    }
+    appliedVolume = volume;
     return const Ok(null);
   }
 

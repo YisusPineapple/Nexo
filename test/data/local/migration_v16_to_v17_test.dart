@@ -59,7 +59,7 @@ void main() {
         final db = AppDatabase(openConnection(dbFile));
         try {
           await db.customSelect('SELECT 1').get();
-          expect(await _readSchemaVersion(db), 25);
+          expect(await _readSchemaVersion(db), 26);
 
           await _insertSong(
             db,
@@ -90,7 +90,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 25);
+        expect(await _readSchemaVersion(db), 26);
 
         final rows = await db
             .customSelect(
@@ -139,7 +139,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 25);
+        expect(await _readSchemaVersion(db), 26);
 
         final noCover = await db
             .customSelect(
@@ -184,7 +184,7 @@ void main() {
         final db = AppDatabase(openConnection(dbFile));
         try {
           await db.customSelect('SELECT 1').get();
-          expect(await _readSchemaVersion(db), 25);
+          expect(await _readSchemaVersion(db), 26);
         } finally {
           await db.close();
         }
@@ -203,7 +203,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 25);
+        expect(await _readSchemaVersion(db), 26);
 
         final row = await db
             .customSelect(
