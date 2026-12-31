@@ -29,6 +29,7 @@ import 'presentation/screens/home_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/services/desktop_tray_service.dart';
 import 'presentation/theme/app_theme.dart';
+import 'presentation/widgets/desktop_playback_shortcuts.dart';
 
 void applyImageCacheLimit(PerformanceProfile profile) {
   final cache = PaintingBinding.instance.imageCache;
@@ -427,6 +428,13 @@ class _NexoAppState extends ConsumerState<NexoApp> {
       theme: AppTheme.lightTheme(useSystemFont: prefs.useSystemFont),
       darkTheme: AppTheme.darkTheme(useSystemFont: prefs.useSystemFont),
       themeMode: themeMode,
+      builder: (context, child) {
+        final content = child ?? const SizedBox.shrink();
+        if (!Platform.isLinux && !Platform.isWindows) {
+          return content;
+        }
+        return DesktopPlaybackShortcuts(child: content);
+      },
       home: prefs.isOnboardingCompleted
           ? const HomeShell()
           : const OnboardingScreen(),
