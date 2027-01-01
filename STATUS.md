@@ -9,9 +9,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** `b017576` (last commit with `flutter analyze` + `flutter test` verified; CI #193 on `597d676` green, covering `10fe6d6`, `9f9f6d7` and `b017576`).
+- **Code anchor:** `ba08b54` (last commit with `flutter analyze` + `flutter test` verified; pushed to `main`, CI run pending).
 - **Check the anchor before relying on it:**
-  `git diff --stat b017576..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat ba08b54..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -22,8 +22,8 @@ How to update this file: `AGENTS.md` §12.
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0, `dbus` 0.7.14, `tray_manager` 0.5.3, and
   `window_manager` 0.5.2.
-- **`flutter analyze`:** 0 issues (run on `b017576`, `2026-12-31`).
-- **`flutter test`:** 491 passed, 1 skipped on `b017576` (`2026-12-31`; 9 new keyboard-shortcut tests in `desktop_keyboard_shortcuts_test.dart`). Previous run: 482 passed, 1 skipped (481 passed + 1 skipped on full run before reverting `migration_v19_to_v20_test.dart:69` from `26` back to `25`, followed by `migration_v19_to_v20_test.dart` passing `3/3`, `2026-12-31`). The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #193 (`597d676`) passed in `7m 38s` (`Publish GitHub Release` skipped).
+- **`flutter analyze`:** 0 issues (run on `ba08b54`; `dart format --output=none --set-exit-if-changed lib test` 0 changed across 248 files).
+- **`flutter test`:** 505 passed, 1 skipped on `ba08b54` (+14 new tests across `user_metrics_repository_impl_test.dart`, `listening_stats_usecases_test.dart`, and `listening_stats_providers_test.dart`). Previous run: 491 passed, 1 skipped on `b017576`. The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #193 (`597d676`) passed in `7m 38s` (`Publish GitHub Release` skipped).
 
 ## 2. Minimum reading
 
@@ -41,12 +41,13 @@ Active queue, in order (remaining Phase 1 screencasts and non-blocking Phase 1C
 cleanups tracked in section 5):
 
 1. **Phase 2 — Core Player Features:**
-   - **Next to pick:** offline listening statistics (`playback_history` indexes ready since schema 22), real
-     Multi-Queue overhaul, multi-selection, real Equalizer DSP, or lyrics
-     enhancements.
-   - *(Completed in code & verified/pending checks: fixed desktop keyboard shortcuts
-     in `9f9f6d7` and read-only Settings list in `b017576` (configurable shortcuts
-     remain in §5); Android notification controls
+   - **Next to pick:** real Multi-Queue overhaul, multi-selection, real
+     Equalizer DSP, or lyrics enhancements.
+   - *(Completed in code & verified/pending checks: offline listening
+     statistics & dynamic Rewind in `ba08b54` — Linux UI verified via
+     screenshots, Android/Windows/CI/screencast checks in §5; fixed desktop
+     keyboard shortcuts in `9f9f6d7` and read-only Settings list in `b017576`
+     (configurable shortcuts remain in §5); Android notification controls
      + `onTaskRemoved` closed in `893c48d`; Linux custom D-Bus MPRIS + System
      Tray verified in `78c588f`; crossfade transition UI, deferred Linux `mpv`
      preload & interactive live curve sheet in `06fc5e3`/`9f65ca7` — CI #190
@@ -82,6 +83,16 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
+- **Verification for `ba08b54` (offline listening statistics & dynamic Rewind; Linux UI verified, CI/Android/Windows pending).**
+  Verified via Linux debug screenshots: `For You` Rewind strip (`4W`/`3M`/`6M`),
+  7D stats banner, and play counts on Top Tracks; `Listening Statistics`
+  Overview (`7D` `+4%`, ratios, streak, daily activity bars, top artists) and
+  chronological `History` list; `Playlists` persistence (`Top Tracks · Last 7 days`);
+  and `4 Weeks` / `6 Months` Rewind slides with Play Top Tracks & Save. Still
+  pending: `History` pagination `Load more` (> 50 entries), `Year` calendar
+  arrow switcher, Rewind keyboard (`←`/`→`/`Space`/`Esc`) & `Eco` mode check,
+  Android TECNO KJ5 & Windows runtime checks, 30s screencast (`AGENTS.md` §6),
+  and CI build verification for `ba08b54`.
 - **Keyboard shortcuts check for `9f9f6d7` & `b017576` (Linux E5800 keys verified, CI #193 green, Windows pending).**
   Linux E5800 manual checklist passed: Space with and without focused button, `←`/`→` seek 5 s
   with hold-to-repeat, `Ctrl+←`/`→` previous/next, `Ctrl+↑`/`↓` volume 5 % / 1 % with fine control
@@ -163,7 +174,8 @@ product roadmap:
   `CrashLogger` only.)
 - **Remaining audit cleanups from `docs/AUDIT.md`:** full-catalog artist/album
   counts in `SearchScreen`, and routing the remaining ~12 presentation files
-  through `UseCase`s (`AGENTS.md` §2).
+  through `UseCase`s (`AGENTS.md` §2; `for_you_provider.dart` and new stats
+  providers now route through `UseCase`s in `ba08b54`).
 - **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
   Note `mpris:artUrl` confirms `path_provider_linux` currently stores data
   under `~/.local/share/com.example.nexo/` — verify storage-path migration
@@ -178,7 +190,7 @@ product roadmap:
   upgrade remaining Node 20 GitHub Actions (`checkout`, `cache`,
   `upload-artifact`, `download-artifact`) once verified on Node 24, and
   silence/fix multiple `AppDatabase` warnings in repository tests (still
-  printed on `10fe6d6`).
+  printed on `ba08b54`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Crossfade / AutoMix polish:** true automatic mixing behavior and optional
@@ -191,10 +203,11 @@ product roadmap:
   `657a44f`).
 - **Real Equalizer DSP:** platform-native backend (Android / Linux / Windows),
   persistence, custom presets, pre-amp.
-- **Listening statistics (100% offline):** full history browser,
-  Rewind/Recap/Wrapped, yearly milestones, listening calendar, top
-  artists/songs/albums, music ratio (`playback_history` indexes added in
-  schema 22 / `657a44f`).
+- **Listening statistics follow-ups (100% offline):** optional listening
+  calendar grid, yearly milestone cards, and real `listened_ms` tracking
+  without pauses/seeks if exact duration replaces track-duration estimation.
+  *(Core offline stats, paginated history, ratio/habits, top artists/albums/songs,
+  and dynamic Rewind completed in `ba08b54`.)*
 - **Multi-selection** (desktop `Ctrl`/`Shift`, Android long-press).
 - **Controls & headphones:** configurable keyboard shortcuts (fixed set and read-only Settings list
   done in `9f9f6d7` / `b017576`, see §6), auto-play on
@@ -241,6 +254,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
+| Phase 2: offline listening statistics & dynamic Rewind | `ba08b54` (`2026-12-31`) | Added pure-Dart `listening_stats.dart` (`StatsPeriod`, `ListeningRewindPeriod`, `ListeningDateWindow`, `ListeningSummary`, `PlaybackHistoryPage`, `ListeningRewind`), SQL-aggregated & paginated queries in `UserMetricsRepositoryImpl` (using schema-22 `playback_history` indexes, `is_missing = 0`, `artist_splitter`), `UseCase`s in `listening_stats_usecases.dart` (incl. `GetForYouFeedUseCase` and `SaveTracksAsPlaylistUseCase`), Riverpod providers in `listening_stats_providers.dart`, `ListeningStatisticsScreen` (`Overview` + `History`), `ListeningRewindScreen` (no extra audio players/shaders/blur; segmented bar in `RepaintBoundary`, `Eco`/reduced-motion support, keyboard & touch navigation), and `ForYouScreen` integration. `dart format --output=none --set-exit-if-changed lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 505 passed, 1 skipped (+14 tests). Verified on Linux (`flutter run -d linux`) via 6 screenshots (`For You`, `Listening Statistics` Overview & History, `Playlists` saved list, `4 Weeks` & `6 Months` Rewind). Remaining runtime/device/CI checks tracked in section 5. |
 | Phase 2: fixed desktop keyboard shortcuts & read-only Settings list | `9f9f6d7`, `b017576` (`2026-12-31`) | Space play/pause; `←`/`→` seek 5 s (hold-to-repeat); `Ctrl+←`/`→` previous/next; `Ctrl+↑`/`↓` volume 5 % (1 % with Fine Volume Control), stopping at the Confirm Loud Volume limit. Ignored while a text field has focus and with Alt/Shift/Meta. Bindings are a single `desktopShortcutBindings` list shared by the key handler and Settings → Keyboard Shortcuts (Linux/Windows only). No schema change. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 491 passed, 1 skipped. Verified on Linux E5800 (manual checklist). CI #193 green on `597d676` (Android/Linux/Windows builds). Windows runtime check pending in section 5. |
 | Phase 2: Volume & ReplayGain options (schema 26) | `10fe6d6` (`2026-12-31`) | Added `ReplayGainConfig` (`off`/`track`/`album`, `preAmpDb` `-12..+12 dB`, `preventClipping`, desktop `150%` ceiling when off / Android `100%` OS cap), `ReplayGainModeConverter`, `PlaybackSettings` fields (`volume`, `fineVolumeControl`, `loudVolumeWarningPercent` `0/60/70/80/90%`), Drift schema 26 (`migration_v25_to_v26_test.dart`, `replay_gain_config_test.dart`), live volume/ReplayGain application in `NexoAudioHandler` (incl. crossfade) + startup `ref.listen` in `PlaybackController`, and `Settings → Audio Engine` UI with `-`/`+` steps and high-volume confirmation dialog. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 482 passed, 1 skipped (481 + 1 skipped full run + `migration_v19_to_v20_test.dart` 3/3 after line-69 revert). CI & physical checks pending in section 5. |
 | Phase 2: interactive live crossfade curve sheet on *Now Playing* (CI #190) | `9f65ca7` (`2026-12-31`) | Added `progress` & `remainingDuration` to `PlaybackTransitionState` (throttled `>= 0.02` ticks in `NexoAudioHandler`), switched *Now Playing* and *Mini-Player* to `.select(...)` (0 rebuilds on progress ticks while closed), made *Now Playing* pill open `_LiveCrossfadeSheet` with single `_CrossfadeCurvePainter` (`cos`/`sin` smoothstep curves inside `RepaintBoundary`, `Complete Now` and `Settings` actions). `dart format lib test` 0 changed; `flutter analyze` 0 issues; CI Run #190 (`903cd6a`, `8m 25s`) green across Android (`31.6 MB`), Linux (`13.9 MB`), and Windows (`23.4 MB`). Verified live on Linux E5800. Android check pending in section 5. |
