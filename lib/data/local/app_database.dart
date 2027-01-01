@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import '../../core/utils/crash_logger.dart';
 import '../../domain/entities/audio_format.dart';
 import '../../domain/entities/crossfade_config.dart';
+import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/app_preferences.dart';
@@ -12,6 +13,7 @@ import '../../domain/entities/replay_gain_config.dart';
 import 'converters/audio_format_converter.dart';
 import 'converters/crossfade_mode_converter.dart';
 import 'converters/queue_source_converter.dart';
+import 'converters/queue_transition_rule_converter.dart';
 import 'converters/repeat_mode_converter.dart';
 import 'converters/replay_gain_mode_converter.dart';
 import 'converters/string_list_converter.dart';
@@ -66,7 +68,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -206,8 +208,43 @@ class AppDatabase extends _$AppDatabase {
           if (from < 26) {
             await _addVolumeAndReplayGainColumns(m);
           }
+          if (from < 27) {
+            await _addMultiQueueRuleColumns(m);
+          }
         },
       );
+
+  /// Schema 27 migration: adds per-queue Multi-Queue overhaul columns (`name`,
+  /// `is_locked`, `allow_duplicates`, `album_straight_through`,
+  /// `autoplay_enabled`, `transition_rule`) to `playback_queues`.
+  Future<void> _addMultiQueueRuleColumns(Migrator m) async {
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='playback_queues'",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(playbackQueues);
+      return;
+    }
+
+    final rows = await customSelect('PRAGMA table_info(playback_queues)').get();
+    final existingCols = rows.map((r) => r.data['name'] as String).toSet();
+
+    Future<void> addIfMissing(String colName, GeneratedColumn col) async {
+      if (!existingCols.contains(colName)) {
+        await m.addColumn(playbackQueues, col);
+      }
+    }
+
+    await addIfMissing('name', playbackQueues.name);
+    await addIfMissing('is_locked', playbackQueues.isLocked);
+    await addIfMissing('allow_duplicates', playbackQueues.allowDuplicates);
+    await addIfMissing(
+      'album_straight_through',
+      playbackQueues.albumStraightThrough,
+    );
+    await addIfMissing('autoplay_enabled', playbackQueues.autoplayEnabled);
+    await addIfMissing('transition_rule', playbackQueues.transitionRule);
+  }
 
   /// Schema 26 migration: adds ReplayGain (`replay_gain_mode`,
   /// `replay_gain_pre_amp_db`, `replay_gain_prevent_clipping`) and volume

@@ -8,6 +8,14 @@ import 'song.dart';
 
 const int maxConcurrentQueues = 5;
 
+/// Per-queue transition behavior overriding or inheriting global crossfade
+/// settings.
+enum QueueTransitionRule {
+  inheritGlobal,
+  gapless,
+  crossfade,
+}
+
 final class PlaybackQueue {
   const PlaybackQueue._({
     required this.id,
@@ -19,6 +27,12 @@ final class PlaybackQueue {
     required this.preShuffleOrder,
     required this.preShuffleCurrentIndex,
     required this.position,
+    required this.name,
+    required this.isLocked,
+    required this.allowDuplicates,
+    required this.albumStraightThrough,
+    required this.autoplayEnabled,
+    required this.transitionRule,
   });
 
   final QueueId id;
@@ -31,11 +45,43 @@ final class PlaybackQueue {
   final int? preShuffleCurrentIndex;
   final Duration position;
 
+  /// Optional custom label shown in the queue tab strip.
+  final String? name;
+
+  /// When `true`, prevents closing, replacing, reordering, removing tracks,
+  /// clearing, or shuffling this queue.
+  final bool isLocked;
+
+  /// When `false`, blocks adding tracks that already exist in [songs].
+  final bool allowDuplicates;
+
+  /// When `true`, preserves original album track order and blocks shuffle.
+  final bool albumStraightThrough;
+
+  /// When `true`, reaching the end under [RepeatMode.off] appends local
+  /// recommendations instead of stopping immediately.
+  final bool autoplayEnabled;
+
+  /// Per-queue gapless/crossfade rule override.
+  final QueueTransitionRule transitionRule;
+
   Song? get currentSong => (currentIndex >= 0 && currentIndex < songs.length)
       ? songs[currentIndex]
       : null;
 
   bool get isEmpty => songs.isEmpty;
+
+  /// Number of redundant occurrences of tracks sharing the same [SongId].
+  int get duplicateCount {
+    final seen = <int>{};
+    var duplicates = 0;
+    for (final song in songs) {
+      if (!seen.add(song.id.value)) {
+        duplicates++;
+      }
+    }
+    return duplicates;
+  }
 
   static Result<PlaybackQueue, Failure> create({
     required QueueId id,
@@ -44,6 +90,12 @@ final class PlaybackQueue {
     RepeatMode repeatMode = RepeatMode.off,
     required QueueSource source,
     Duration position = Duration.zero,
+    String? name,
+    bool isLocked = false,
+    bool allowDuplicates = true,
+    bool albumStraightThrough = false,
+    bool autoplayEnabled = false,
+    QueueTransitionRule transitionRule = QueueTransitionRule.inheritGlobal,
   }) {
     if (position.isNegative) {
       return Err(ValidationFailure(
@@ -67,23 +119,107 @@ final class PlaybackQueue {
       preShuffleOrder: null,
       preShuffleCurrentIndex: null,
       position: position,
+      name: _normalizeName(name),
+      isLocked: isLocked,
+      allowDuplicates: allowDuplicates,
+      albumStraightThrough: albumStraightThrough,
+      autoplayEnabled: autoplayEnabled,
+      transitionRule: transitionRule,
     ));
+  }
+
+  static String? _normalizeName(String? raw) {
+    if (raw == null) {
+      return null;
+    }
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  PlaybackQueue _copy({
+    QueueId? id,
+    List<Song>? songs,
+    int? currentIndex,
+    RepeatMode? repeatMode,
+    QueueSource? source,
+    bool? shuffleEnabled,
+    List<Song>? preShuffleOrder,
+    bool clearPreShuffleOrder = false,
+    int? preShuffleCurrentIndex,
+    bool clearPreShuffleCurrentIndex = false,
+    Duration? position,
+    String? name,
+    bool clearName = false,
+    bool? isLocked,
+    bool? allowDuplicates,
+    bool? albumStraightThrough,
+    bool? autoplayEnabled,
+    QueueTransitionRule? transitionRule,
+  }) {
+    return PlaybackQueue._(
+      id: id ?? this.id,
+      songs: songs ?? this.songs,
+      currentIndex: currentIndex ?? this.currentIndex,
+      repeatMode: repeatMode ?? this.repeatMode,
+      source: source ?? this.source,
+      shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
+      preShuffleOrder: clearPreShuffleOrder
+          ? null
+          : (preShuffleOrder ?? this.preShuffleOrder),
+      preShuffleCurrentIndex: clearPreShuffleCurrentIndex
+          ? null
+          : (preShuffleCurrentIndex ?? this.preShuffleCurrentIndex),
+      position: position ?? this.position,
+      name: clearName ? null : (name ?? this.name),
+      isLocked: isLocked ?? this.isLocked,
+      allowDuplicates: allowDuplicates ?? this.allowDuplicates,
+      albumStraightThrough: albumStraightThrough ?? this.albumStraightThrough,
+      autoplayEnabled: autoplayEnabled ?? this.autoplayEnabled,
+      transitionRule: transitionRule ?? this.transitionRule,
+    );
   }
 
   PlaybackQueue withId(QueueId newId) {
     if (newId == id) {
       return this;
     }
-    return PlaybackQueue._(
+    return _copy(id: newId);
+  }
+
+  PlaybackQueue withName(String? newName) {
+    final normalized = _normalizeName(newName);
+    return _copy(
+      name: normalized,
+      clearName: normalized == null,
+    );
+  }
+
+  PlaybackQueue withLocked(bool locked) {
+    return _copy(isLocked: locked);
+  }
+
+  PlaybackQueue withAllowDuplicates(bool allow) {
+    return _copy(allowDuplicates: allow);
+  }
+
+  PlaybackQueue withAlbumStraightThrough(bool straightThrough) {
+    return _copy(albumStraightThrough: straightThrough);
+  }
+
+  PlaybackQueue withAutoplayEnabled(bool enabled) {
+    return _copy(autoplayEnabled: enabled);
+  }
+
+  PlaybackQueue withTransitionRule(QueueTransitionRule rule) {
+    return _copy(transitionRule: rule);
+  }
+
+  PlaybackQueue duplicateAs(QueueId newId, {required String copyName}) {
+    return _copy(
       id: newId,
-      songs: songs,
-      currentIndex: currentIndex,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
+      name: _normalizeName(copyName),
+      clearName: _normalizeName(copyName) == null,
+      isLocked: false,
     );
   }
 
@@ -103,16 +239,9 @@ final class PlaybackQueue {
     if (!songsChanged && !preChanged) {
       return this;
     }
-    return PlaybackQueue._(
-      id: id,
+    return _copy(
       songs: songsChanged ? List.unmodifiable(updatedSongs) : songs,
-      currentIndex: currentIndex,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
       preShuffleOrder: updatedPreShuffle,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
     );
   }
 
@@ -140,23 +269,18 @@ final class PlaybackQueue {
         'position cannot be negative, got $newPosition.',
       ));
     }
-    return Ok(PlaybackQueue._(
-      id: id,
-      songs: songs,
-      currentIndex: currentIndex,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: newPosition,
-    ));
+    return Ok(_copy(position: newPosition));
   }
 
   Result<PlaybackQueue, Failure> withSongMoved({
     required int oldIndex,
     required int newIndex,
   }) {
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to reorder tracks.'),
+      );
+    }
     if (oldIndex < 0 || oldIndex >= songs.length) {
       return Err(ValidationFailure(
         'oldIndex $oldIndex is out of bounds for a queue of '
@@ -174,16 +298,9 @@ final class PlaybackQueue {
     final moved = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, moved);
 
-    return Ok(PlaybackQueue._(
-      id: id,
+    return Ok(_copy(
       songs: List.unmodifiable(reordered),
       currentIndex: _adjustIndexAfterMove(currentIndex, oldIndex, newIndex),
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
     ));
   }
 
@@ -205,6 +322,11 @@ final class PlaybackQueue {
   }
 
   Result<PlaybackQueue, Failure> withSongAddedNext(Song song) {
+    if (!allowDuplicates && songs.any((s) => s.id == song.id)) {
+      return const Err(
+        ValidationFailure('This song is already in the queue.'),
+      );
+    }
     final newSongs = List<Song>.of(songs);
     final insertIndex = (currentIndex >= 0 && currentIndex < songs.length)
         ? currentIndex + 1
@@ -222,21 +344,21 @@ final class PlaybackQueue {
       newPreShuffle.insert(preIndex, song);
     }
 
-    return Ok(PlaybackQueue._(
-      id: id,
+    return Ok(_copy(
       songs: List.unmodifiable(newSongs),
       currentIndex: currentIndex < 0 ? 0 : currentIndex,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
       preShuffleOrder:
           newPreShuffle != null ? List.unmodifiable(newPreShuffle) : null,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
+      clearPreShuffleOrder: newPreShuffle == null,
     ));
   }
 
   Result<PlaybackQueue, Failure> withSongAddedLast(Song song) {
+    if (!allowDuplicates && songs.any((s) => s.id == song.id)) {
+      return const Err(
+        ValidationFailure('This song is already in the queue.'),
+      );
+    }
     final newSongs = List<Song>.of(songs)..add(song);
 
     List<Song>? newPreShuffle;
@@ -244,17 +366,247 @@ final class PlaybackQueue {
       newPreShuffle = List<Song>.of(preShuffleOrder!)..add(song);
     }
 
-    return Ok(PlaybackQueue._(
-      id: id,
+    return Ok(_copy(
       songs: List.unmodifiable(newSongs),
       currentIndex: currentIndex < 0 ? 0 : currentIndex,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
       preShuffleOrder:
           newPreShuffle != null ? List.unmodifiable(newPreShuffle) : null,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
+      clearPreShuffleOrder: newPreShuffle == null,
+    ));
+  }
+
+  Result<PlaybackQueue, Failure> withSongInsertedAt(int index, Song song) {
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to modify tracks.'),
+      );
+    }
+    final clamped = index.clamp(0, songs.length);
+    final newSongs = List<Song>.of(songs)..insert(clamped, song);
+    var nextCurrent = currentIndex;
+    if (currentIndex < 0) {
+      nextCurrent = 0;
+    } else if (clamped <= currentIndex) {
+      nextCurrent = currentIndex + 1;
+    }
+
+    List<Song>? newPreShuffle;
+    if (shuffleEnabled && preShuffleOrder != null) {
+      newPreShuffle = List<Song>.of(preShuffleOrder!)..add(song);
+    }
+
+    return Ok(_copy(
+      songs: List.unmodifiable(newSongs),
+      currentIndex: nextCurrent,
+      preShuffleOrder:
+          newPreShuffle != null ? List.unmodifiable(newPreShuffle) : null,
+      clearPreShuffleOrder: newPreShuffle == null,
+    ));
+  }
+
+  Result<PlaybackQueue, Failure> withSongRemovedAt(int index) {
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to remove tracks.'),
+      );
+    }
+    if (index < 0 || index >= songs.length) {
+      return Err(ValidationFailure(
+        'index $index is out of bounds for a queue of ${songs.length} songs.',
+      ));
+    }
+
+    final newSongs = List<Song>.of(songs);
+    final removed = newSongs.removeAt(index);
+
+    var nextCurrent = currentIndex;
+    var nextPosition = position;
+    if (newSongs.isEmpty) {
+      nextCurrent = -1;
+      nextPosition = Duration.zero;
+    } else if (index < currentIndex) {
+      nextCurrent = currentIndex - 1;
+    } else if (index == currentIndex) {
+      nextCurrent = index >= newSongs.length ? newSongs.length - 1 : index;
+      nextPosition = Duration.zero;
+    }
+
+    List<Song>? newPreShuffle;
+    int? newPreCurrent = preShuffleCurrentIndex;
+    if (shuffleEnabled && preShuffleOrder != null) {
+      newPreShuffle = List<Song>.of(preShuffleOrder!);
+      final removePos = newPreShuffle.indexWhere((s) => s.id == removed.id);
+      if (removePos >= 0) {
+        newPreShuffle.removeAt(removePos);
+        if (newPreCurrent != null) {
+          if (newPreShuffle.isEmpty) {
+            newPreCurrent = -1;
+          } else if (removePos < newPreCurrent) {
+            newPreCurrent = newPreCurrent - 1;
+          } else if (removePos == newPreCurrent &&
+              newPreCurrent >= newPreShuffle.length) {
+            newPreCurrent = newPreShuffle.length - 1;
+          }
+        }
+      }
+    }
+
+    return Ok(_copy(
+      songs: List.unmodifiable(newSongs),
+      currentIndex: nextCurrent,
+      position: nextPosition,
+      shuffleEnabled: newSongs.isEmpty ? false : shuffleEnabled,
+      preShuffleOrder: newSongs.isEmpty
+          ? null
+          : (newPreShuffle != null ? List.unmodifiable(newPreShuffle) : null),
+      clearPreShuffleOrder: newSongs.isEmpty || newPreShuffle == null,
+      preShuffleCurrentIndex: newSongs.isEmpty ? null : newPreCurrent,
+      clearPreShuffleCurrentIndex: newSongs.isEmpty,
+    ));
+  }
+
+  Result<PlaybackQueue, Failure> withCleared() {
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to clear tracks.'),
+      );
+    }
+    return Ok(_copy(
+      songs: const [],
+      currentIndex: -1,
+      shuffleEnabled: false,
+      clearPreShuffleOrder: true,
+      clearPreShuffleCurrentIndex: true,
+      position: Duration.zero,
+    ));
+  }
+
+  Result<PlaybackQueue, Failure> withDuplicatesRemoved() {
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to remove duplicates.'),
+      );
+    }
+    if (duplicateCount == 0) {
+      return Ok(this);
+    }
+
+    // Keep the currently playing occurrence if duplicated, otherwise keep the
+    // earliest occurrence in the queue.
+    final activeSongId = currentSong?.id.value;
+    final seen = <int>{};
+    final deduped = <Song>[];
+    var newCurrentIndex = -1;
+
+    for (var i = 0; i < songs.length; i++) {
+      final song = songs[i];
+      final idVal = song.id.value;
+      if (i == currentIndex) {
+        if (seen.contains(idVal)) {
+          // Drop earlier occurrence in favor of the actively playing one.
+          final existingIdx = deduped.indexWhere((s) => s.id.value == idVal);
+          if (existingIdx >= 0) {
+            deduped.removeAt(existingIdx);
+          }
+        }
+        seen.add(idVal);
+        newCurrentIndex = deduped.length;
+        deduped.add(song);
+        continue;
+      }
+      if (activeSongId != null &&
+          idVal == activeSongId &&
+          !seen.contains(idVal)) {
+        // Skip pre-current duplicate so the active occurrence stays anchored.
+        continue;
+      }
+      if (seen.add(idVal)) {
+        deduped.add(song);
+      }
+    }
+
+    List<Song>? newPreShuffle;
+    int? newPreCurrent = preShuffleCurrentIndex;
+    if (shuffleEnabled && preShuffleOrder != null) {
+      final preSeen = <int>{};
+      final preDeduped = <Song>[];
+      final preActiveId = (preShuffleCurrentIndex != null &&
+              preShuffleCurrentIndex! >= 0 &&
+              preShuffleCurrentIndex! < preShuffleOrder!.length)
+          ? preShuffleOrder![preShuffleCurrentIndex!].id.value
+          : null;
+      newPreCurrent = -1;
+      for (var i = 0; i < preShuffleOrder!.length; i++) {
+        final song = preShuffleOrder![i];
+        final idVal = song.id.value;
+        if (i == preShuffleCurrentIndex) {
+          preSeen.add(idVal);
+          newPreCurrent = preDeduped.length;
+          preDeduped.add(song);
+          continue;
+        }
+        if (preActiveId != null &&
+            idVal == preActiveId &&
+            !preSeen.contains(idVal)) {
+          continue;
+        }
+        if (preSeen.add(idVal)) {
+          preDeduped.add(song);
+        }
+      }
+      newPreShuffle = List.unmodifiable(preDeduped);
+    }
+
+    return Ok(_copy(
+      songs: List.unmodifiable(deduped),
+      currentIndex: currentIndex < 0 ? -1 : newCurrentIndex,
+      preShuffleOrder: newPreShuffle,
+      clearPreShuffleOrder: newPreShuffle == null,
+      preShuffleCurrentIndex: newPreShuffle == null ? null : newPreCurrent,
+      clearPreShuffleCurrentIndex: newPreShuffle == null,
+    ));
+  }
+
+  Result<PlaybackQueue, Failure> withAppendedSongs(
+    List<Song> extraSongs, {
+    int? newCurrentIndex,
+  }) {
+    if (extraSongs.isEmpty) {
+      return Ok(this);
+    }
+    final existingIds = songs.map((s) => s.id.value).toSet();
+    final toAppend = <Song>[];
+    for (final song in extraSongs) {
+      if (!allowDuplicates && !existingIds.add(song.id.value)) {
+        continue;
+      }
+      toAppend.add(song);
+    }
+    if (toAppend.isEmpty) {
+      return Ok(this);
+    }
+
+    final newSongs = List<Song>.of(songs)..addAll(toAppend);
+    List<Song>? newPreShuffle;
+    if (shuffleEnabled && preShuffleOrder != null) {
+      newPreShuffle = List<Song>.of(preShuffleOrder!)..addAll(toAppend);
+    }
+
+    final targetIndex = newCurrentIndex ?? currentIndex;
+    if (targetIndex != -1 &&
+        (targetIndex < 0 || targetIndex >= newSongs.length)) {
+      return Err(ValidationFailure(
+        'newCurrentIndex $targetIndex is out of bounds for ${newSongs.length} songs.',
+      ));
+    }
+
+    return Ok(_copy(
+      songs: List.unmodifiable(newSongs),
+      currentIndex: targetIndex,
+      position: newCurrentIndex != null ? Duration.zero : position,
+      preShuffleOrder:
+          newPreShuffle != null ? List.unmodifiable(newPreShuffle) : null,
+      clearPreShuffleOrder: newPreShuffle == null,
     ));
   }
 
@@ -264,6 +616,18 @@ final class PlaybackQueue {
   }) {
     if (shuffleEnabled) {
       return Ok(this);
+    }
+    if (isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it to shuffle.'),
+      );
+    }
+    if (albumStraightThrough) {
+      return const Err(
+        ValidationFailure(
+          'Disable album straight-through to shuffle this queue.',
+        ),
+      );
     }
     if (shuffled.length != songs.length) {
       return Err(ValidationFailure(
@@ -279,16 +643,12 @@ final class PlaybackQueue {
         'shuffled queue of ${shuffled.length} songs.',
       ));
     }
-    return Ok(PlaybackQueue._(
-      id: id,
+    return Ok(_copy(
       songs: List.unmodifiable(shuffled),
       currentIndex: shuffled.isEmpty ? -1 : newCurrentIndex,
-      repeatMode: repeatMode,
-      source: source,
       shuffleEnabled: true,
       preShuffleOrder: songs,
       preShuffleCurrentIndex: currentIndex,
-      position: position,
     ));
   }
 
@@ -296,31 +656,17 @@ final class PlaybackQueue {
     if (!shuffleEnabled || preShuffleOrder == null) {
       return this;
     }
-    return PlaybackQueue._(
-      id: id,
+    return _copy(
       songs: preShuffleOrder!,
       currentIndex: preShuffleCurrentIndex ?? -1,
-      repeatMode: repeatMode,
-      source: source,
       shuffleEnabled: false,
-      preShuffleOrder: null,
-      preShuffleCurrentIndex: null,
-      position: position,
+      clearPreShuffleOrder: true,
+      clearPreShuffleCurrentIndex: true,
     );
   }
 
   PlaybackQueue withRepeatMode(RepeatMode mode) {
-    return PlaybackQueue._(
-      id: id,
-      songs: songs,
-      currentIndex: currentIndex,
-      repeatMode: mode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
-      position: position,
-    );
+    return _copy(repeatMode: mode);
   }
 
   Result<PlaybackQueue, Failure> withCurrentIndex(int index) {
@@ -335,15 +681,8 @@ final class PlaybackQueue {
         '${songs.length} songs.',
       ));
     }
-    return Ok(PlaybackQueue._(
-      id: id,
-      songs: songs,
+    return Ok(_copy(
       currentIndex: index,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
       position: Duration.zero,
     ));
   }
@@ -365,15 +704,8 @@ final class PlaybackQueue {
     if (repeatMode == RepeatMode.all) {
       return withCurrentIndex(0);
     }
-    return Ok(PlaybackQueue._(
-      id: id,
-      songs: songs,
+    return Ok(_copy(
       currentIndex: -1,
-      repeatMode: repeatMode,
-      source: source,
-      shuffleEnabled: shuffleEnabled,
-      preShuffleOrder: preShuffleOrder,
-      preShuffleCurrentIndex: preShuffleCurrentIndex,
       position: Duration.zero,
     ));
   }

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/error/failures.dart';
 import '../../core/utils/crash_logger.dart';
+import '../../core/utils/result.dart';
+import '../../domain/entities/crossfade_config.dart';
 import '../../domain/entities/item_interaction.dart';
 import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/playback_settings.dart';
@@ -13,6 +15,7 @@ import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/repeat_mode.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/usecases/handle_playback_error_usecase.dart';
+import '../../domain/usecases/listening_stats_usecases.dart';
 import '../../domain/usecases/multi_queue_usecases.dart';
 import '../../domain/usecases/play_queue_usecase.dart';
 import '../../domain/usecases/reorder_queue_usecase.dart';
@@ -83,12 +86,14 @@ final playbackControllerProvider =
 
 class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   static const int maxConsecutiveDecodeErrors = 5;
+  static const int _autoplayBatchSize = 8;
 
   // Serializes onQueueAdvanced, onQueueEnded, and ADR-002 error recovery
   // through one FIFO queue (ADR-001 §10.1, ADR-002 Decision 5).
   final _advanceQueue = SerializedTaskQueue();
   final _interactionQueue = SerializedTaskQueue();
   final _playLogTracker = PlayLogTracker();
+  final Set<int> _autoplayExcludedSongIds = <int>{};
   int _consecutiveDecodeErrors = 0;
 
   @override
@@ -111,6 +116,20 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       saveQueue: (newQueue) =>
           ref.read(playbackRepositoryProvider).saveQueue(newQueue),
       stopEngine: () => ref.read(audioPlayerRepositoryProvider).stop(),
+      loadAutoplaySongs: _loadAutoplaySongsForQueue,
+      resumeAutoplayQueue: (nextQueue) async {
+        final audioRepo = ref.read(audioPlayerRepositoryProvider);
+        handler.setShuffleEnabled(nextQueue.shuffleEnabled);
+        final syncRes = await audioRepo.updateQueue(
+          nextQueue.songs,
+          currentIndex: nextQueue.currentIndex,
+          repeatMode: nextQueue.repeatMode,
+        );
+        if (syncRes.isErr) {
+          return syncRes;
+        }
+        return audioRepo.resume();
+      },
       serializer: _advanceQueue,
     );
     handler.onQueueAdvanced = queueCallbacks.onAdvanced;
@@ -152,9 +171,6 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
         if (error != null) {
           return;
         }
-        // Push updated interaction directly to the audio handler without
-        // waiting for Flutter vsync (backgrounded Android Activities do not
-        // schedule frames).
         await syncInteractionForSong(song);
       });
     }
@@ -253,7 +269,11 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       (prev, next) {
         next.whenData((settings) {
           unawaited(audioRepo.setSpeed(settings.speed));
-          unawaited(audioRepo.setCrossfade(settings.crossfade));
+          unawaited(
+            audioRepo.setCrossfade(
+              _effectiveCrossfadeForQueue(state.valueOrNull, settings),
+            ),
+          );
           unawaited(audioRepo.setReplayGain(settings.replayGain));
           unawaited(audioRepo.setVolume(settings.volume));
         });
@@ -262,10 +282,14 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
 
     listenSelf((prev, next) {
-      final prevSong = prev?.valueOrNull?.currentSong;
+      final prevQueue = prev?.valueOrNull;
+      final prevSong = prevQueue?.currentSong;
       final nextQueue = next.valueOrNull;
       final nextSong = nextQueue?.currentSong;
       handler.setShuffleEnabled(nextQueue?.shuffleEnabled ?? false);
+      if (prevQueue?.transitionRule != nextQueue?.transitionRule) {
+        _applyEffectiveCrossfade(nextQueue);
+      }
       if (prevSong?.id != nextSong?.id) {
         handler.setCurrentSongInteraction(null);
         if (nextSong != null) {
@@ -276,6 +300,7 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
 
     if (queue != null) {
       handler.setShuffleEnabled(queue.shuffleEnabled);
+      _applyEffectiveCrossfade(queue);
       unawaited(syncInteractionForSong(queue.currentSong));
       await audioRepo.updateQueue(
         queue.songs,
@@ -296,6 +321,79 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     });
 
     return queue;
+  }
+
+  CrossfadeConfig _effectiveCrossfadeForQueue(
+    PlaybackQueue? queue,
+    PlaybackSettings settings,
+  ) {
+    final rule = queue?.transitionRule ?? QueueTransitionRule.inheritGlobal;
+    switch (rule) {
+      case QueueTransitionRule.inheritGlobal:
+        return settings.crossfade;
+      case QueueTransitionRule.gapless:
+        return CrossfadeConfig.disabled;
+      case QueueTransitionRule.crossfade:
+        if (settings.crossfade.mode != CrossfadeMode.disabled) {
+          return settings.crossfade;
+        }
+        return CrossfadeConfig.create(
+              mode: CrossfadeMode.fixed,
+              duration: const Duration(seconds: 4),
+            ).valueOrNull ??
+            CrossfadeConfig.disabled;
+    }
+  }
+
+  void _applyEffectiveCrossfade(PlaybackQueue? queue) {
+    final settings = ref.read(playbackSettingsProvider).valueOrNull ??
+        PlaybackSettings.defaults;
+    unawaited(
+      ref.read(audioPlayerRepositoryProvider).setCrossfade(
+            _effectiveCrossfadeForQueue(queue, settings),
+          ),
+    );
+  }
+
+  Future<List<Song>> _loadAutoplaySongsForQueue(
+    PlaybackQueue finishedQueue,
+  ) async {
+    try {
+      final feedUseCase = GetForYouFeedUseCase(
+        ref.read(userMetricsRepositoryProvider),
+      );
+      final feedResult = await feedUseCase.call(null);
+      if (feedResult.isErr) {
+        return const [];
+      }
+      final feed = feedResult.valueOrNull!;
+      final existingIds = finishedQueue.songs.map((s) => s.id.value).toSet();
+      final seen = <int>{...existingIds, ..._autoplayExcludedSongIds};
+      final picks = <Song>[];
+
+      for (final candidate in [
+        ...feed.dailyMix,
+        ...feed.recentlyPlayed,
+        ...feed.topTracks,
+      ]) {
+        if (seen.add(candidate.id.value)) {
+          picks.add(candidate);
+          _autoplayExcludedSongIds.add(candidate.id.value);
+          if (picks.length >= _autoplayBatchSize) {
+            break;
+          }
+        }
+      }
+      return picks;
+    } on UnimplementedError {
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void resetAutoplayRecommendations() {
+    _autoplayExcludedSongIds.clear();
   }
 
   void _recordSongPlay(SongId songId) {
@@ -449,11 +547,58 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
   Future<void> _setQueueState(PlaybackQueue queue) async {
     state = AsyncData(queue);
     ref.read(audioHandlerProvider).setShuffleEnabled(queue.shuffleEnabled);
+    _applyEffectiveCrossfade(queue);
     await ref.read(audioPlayerRepositoryProvider).updateQueue(
           queue.songs,
           currentIndex: queue.currentIndex,
           repeatMode: queue.repeatMode,
         );
+  }
+
+  Future<String?> _mutateQueue(
+    QueueId targetId,
+    Result<PlaybackQueue, Failure> Function(PlaybackQueue queue) transform, {
+    bool syncAudio = false,
+  }) async {
+    final active = state.valueOrNull;
+    PlaybackQueue? targetQueue = active?.id == targetId ? active : null;
+    if (targetQueue == null) {
+      final fetched =
+          await ref.read(playbackRepositoryProvider).getQueue(targetId);
+      if (fetched.isErr) {
+        return fetched.when(ok: (_) => null, err: (e) => e.message);
+      }
+      targetQueue = fetched.valueOrNull;
+    }
+    if (targetQueue == null) {
+      return 'Queue not found.';
+    }
+
+    final mutated = transform(targetQueue);
+    if (mutated.isErr) {
+      return mutated.when(ok: (_) => null, err: (e) => e.message);
+    }
+
+    final updated = mutated.valueOrNull!;
+    final saveResult =
+        await ref.read(playbackRepositoryProvider).saveQueue(updated);
+    if (saveResult.isErr) {
+      return saveResult.when(ok: (_) => null, err: (e) => e.message);
+    }
+
+    if (active?.id == targetId) {
+      if (syncAudio) {
+        await _setQueueState(updated);
+      } else {
+        state = AsyncData(updated);
+        ref
+            .read(audioHandlerProvider)
+            .setShuffleEnabled(updated.shuffleEnabled);
+        _applyEffectiveCrossfade(updated);
+      }
+    }
+    ref.invalidate(queueManagerControllerProvider);
+    return null;
   }
 
   Future<void> playQueue(QueueId queueId) async {
@@ -513,16 +658,16 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
       return result.when(ok: (_) => null, err: (e) => e.message);
     }
 
-    final effectiveQueueId = openAsNewTab
-        ? queueId
-        : (state.valueOrNull?.id ??
-            (await ref.read(playbackRepositoryProvider).getLastSession())
-                .valueOrNull
-                ?.activeQueueId ??
-            queueId);
+    final persistedSessionId =
+        (await ref.read(playbackRepositoryProvider).getLastSession())
+            .valueOrNull
+            ?.activeQueueId;
+    final effectiveQueueId = persistedSessionId ??
+        (openAsNewTab ? queueId : (state.valueOrNull?.id ?? queueId));
 
     final effectiveQueue = initialQueue.withId(effectiveQueueId);
     state = AsyncData(effectiveQueue);
+    _applyEffectiveCrossfade(effectiveQueue);
     ref.invalidate(queueManagerControllerProvider);
 
     final audioRepo = ref.read(audioPlayerRepositoryProvider);
@@ -573,12 +718,14 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     if (result.isOk) {
       _resetErrorTracking();
       _playLogTracker.reset();
-      state = AsyncData(result.valueOrNull!);
+      final nextQueue = result.valueOrNull!;
+      state = AsyncData(nextQueue);
+      _applyEffectiveCrossfade(nextQueue);
       ref.invalidate(queueManagerControllerProvider);
     }
   }
 
-  Future<void> closeQueue(QueueId id) async {
+  Future<String?> closeQueue(QueueId id) async {
     final currentQueue = state.valueOrNull;
     final useCase = CloseQueueUseCase(
       ref.read(playbackRepositoryProvider),
@@ -594,35 +741,153 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
         _resetErrorTracking();
         _playLogTracker.reset();
         state = AsyncData(newActiveQueue);
+        _applyEffectiveCrossfade(newActiveQueue);
       }
       ref.invalidate(queueManagerControllerProvider);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
-  Future<void> addSongNext(Song song) async {
+  Future<String?> addSongNext(Song song) async {
     final currentQueue = state.valueOrNull;
     if (currentQueue == null) {
-      return;
+      return 'No active queue.';
     }
-    final updated = currentQueue.withSongAddedNext(song);
-    if (updated.isOk) {
-      final newQueue = updated.valueOrNull!;
-      await ref.read(playbackRepositoryProvider).saveQueue(newQueue);
-      await _setQueueState(newQueue);
-    }
+    return _mutateQueue(
+      currentQueue.id,
+      (q) => q.withSongAddedNext(song),
+      syncAudio: true,
+    );
   }
 
-  Future<void> addSongLast(Song song) async {
+  Future<String?> addSongLast(Song song) async {
     final currentQueue = state.valueOrNull;
     if (currentQueue == null) {
-      return;
+      return 'No active queue.';
     }
-    final updated = currentQueue.withSongAddedLast(song);
-    if (updated.isOk) {
-      final newQueue = updated.valueOrNull!;
-      await ref.read(playbackRepositoryProvider).saveQueue(newQueue);
-      await _setQueueState(newQueue);
+    return _mutateQueue(
+      currentQueue.id,
+      (q) => q.withSongAddedLast(song),
+      syncAudio: true,
+    );
+  }
+
+  Future<String?> removeSongAt(int index) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return null;
     }
+    final wasPlaying = ref.read(playingStreamProvider).valueOrNull ?? false;
+    final removingCurrent = index == currentQueue.currentIndex;
+
+    final err = await _mutateQueue(
+      currentQueue.id,
+      (q) => q.withSongRemovedAt(index),
+      syncAudio: true,
+    );
+    if (err != null) {
+      return err;
+    }
+
+    final updated = state.valueOrNull;
+    if (updated == null || updated.isEmpty) {
+      await ref.read(audioPlayerRepositoryProvider).stop();
+    } else if (removingCurrent && wasPlaying) {
+      await ref.read(audioPlayerRepositoryProvider).resume();
+    }
+    return null;
+  }
+
+  Future<String?> restoreSongAt(int index, Song song) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return null;
+    }
+    return _mutateQueue(
+      currentQueue.id,
+      (q) => q.withSongInsertedAt(index, song),
+      syncAudio: true,
+    );
+  }
+
+  Future<String?> removeDuplicates() async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return null;
+    }
+    return _mutateQueue(
+      currentQueue.id,
+      (q) => q.withDuplicatesRemoved(),
+      syncAudio: true,
+    );
+  }
+
+  Future<String?> clearQueue() async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return null;
+    }
+    final err = await _mutateQueue(
+      currentQueue.id,
+      (q) => q.withCleared(),
+      syncAudio: false,
+    );
+    if (err != null) {
+      return err;
+    }
+    await ref.read(audioPlayerRepositoryProvider).stop();
+    return null;
+  }
+
+  Future<String?> renameQueue(QueueId id, String? newName) {
+    return _mutateQueue(id, (q) => Ok(q.withName(newName)));
+  }
+
+  Future<String?> setQueueLocked(QueueId id, bool locked) {
+    return _mutateQueue(id, (q) => Ok(q.withLocked(locked)));
+  }
+
+  Future<String?> setQueueAllowDuplicates(QueueId id, bool allow) {
+    return _mutateQueue(id, (q) => Ok(q.withAllowDuplicates(allow)));
+  }
+
+  Future<String?> setQueueAlbumStraightThrough(
+    QueueId id,
+    bool straightThrough,
+  ) {
+    return _mutateQueue(
+      id,
+      (q) {
+        var next = q.withAlbumStraightThrough(straightThrough);
+        if (straightThrough && next.shuffleEnabled) {
+          next = next.withShuffleDisabled();
+        }
+        return Ok(next);
+      },
+      syncAudio: true,
+    );
+  }
+
+  Future<String?> setQueueAutoplayEnabled(QueueId id, bool enabled) {
+    return _mutateQueue(id, (q) => Ok(q.withAutoplayEnabled(enabled)));
+  }
+
+  Future<String?> setQueueTransitionRule(
+    QueueId id,
+    QueueTransitionRule rule,
+  ) {
+    return _mutateQueue(id, (q) => Ok(q.withTransitionRule(rule)));
+  }
+
+  Future<String?> duplicateQueue(QueueId id) async {
+    final useCase = DuplicateQueueUseCase(ref.read(playbackRepositoryProvider));
+    final result = await useCase.call(id);
+    if (result.isOk) {
+      ref.invalidate(queueManagerControllerProvider);
+      return null;
+    }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
   Future<void> togglePlayPause() async {
@@ -687,10 +952,10 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     await ref.read(audioPlayerRepositoryProvider).seekTo(position);
   }
 
-  Future<void> toggleShuffle() async {
+  Future<String?> toggleShuffle() async {
     final currentQueue = state.valueOrNull;
     if (currentQueue == null) {
-      return;
+      return null;
     }
     final useCase = ShuffleQueueUseCase(ref.read(playbackRepositoryProvider));
     final result = await useCase.call((
@@ -699,7 +964,9 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     ));
     if (result.isOk) {
       await _setQueueState(result.valueOrNull!);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
   Future<void> toggleRepeatMode() async {
@@ -725,10 +992,10 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     await _setQueueState(updated);
   }
 
-  Future<void> reorderQueue(int oldIndex, int newIndex) async {
+  Future<String?> reorderQueue(int oldIndex, int newIndex) async {
     final currentQueue = state.valueOrNull;
     if (currentQueue == null) {
-      return;
+      return null;
     }
     if (oldIndex < newIndex) {
       newIndex -= 1;
@@ -741,7 +1008,9 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     ));
     if (result.isOk) {
       await _setQueueState(result.valueOrNull!);
+      return null;
     }
+    return result.when(ok: (_) => null, err: (e) => e.message);
   }
 
   Future<void> setSleepTimer(Duration? duration) async {

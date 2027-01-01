@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nexo/data/local/app_database.dart';
 import 'package:nexo/data/local/mappers/playback_queue_mapper.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
+import 'package:nexo/domain/entities/playback_queue.dart';
 import 'package:nexo/domain/entities/queue_source.dart';
 import 'package:nexo/domain/entities/repeat_mode.dart';
 import 'package:nexo/domain/entities/song.dart';
@@ -34,22 +35,35 @@ void main() {
       shuffleEnabled: false,
       preShuffleCurrentIndex: null,
       positionMs: 15000,
+      name: 'Road Trip',
+      isLocked: true,
+      allowDuplicates: false,
+      albumStraightThrough: true,
+      autoplayEnabled: true,
+      transitionRule: QueueTransitionRule.gapless,
     );
     final songs = [_song(1), _song(2), _song(3)];
 
     final result = mapper.toEntity(row: row, currentSongs: songs);
 
     expect(result.isOk, isTrue);
-    expect(result.valueOrNull?.songs, songs);
-    expect(result.valueOrNull?.currentIndex, 1);
-    expect(result.valueOrNull?.repeatMode, RepeatMode.all);
-    expect(result.valueOrNull?.shuffleEnabled, isFalse);
-    expect(result.valueOrNull?.position, const Duration(milliseconds: 15000));
+    final queue = result.valueOrNull!;
+    expect(queue.songs, songs);
+    expect(queue.currentIndex, 1);
+    expect(queue.repeatMode, RepeatMode.all);
+    expect(queue.shuffleEnabled, isFalse);
+    expect(queue.position, const Duration(milliseconds: 15000));
+    expect(queue.name, 'Road Trip');
+    expect(queue.isLocked, isTrue);
+    expect(queue.allowDuplicates, isFalse);
+    expect(queue.albumStraightThrough, isTrue);
+    expect(queue.autoplayEnabled, isTrue);
+    expect(queue.transitionRule, QueueTransitionRule.gapless);
   });
 
   test(
       'toEntity rebuilds a shuffled queue with its exact pre-shuffle '
-      'snapshot', () {
+      'snapshot and Multi-Queue metadata', () {
     const row = PlaybackQueueRow(
       id: 'q1',
       currentIndex: 2,
@@ -58,6 +72,12 @@ void main() {
       shuffleEnabled: true,
       preShuffleCurrentIndex: 0,
       positionMs: 45000,
+      name: 'Favorites',
+      isLocked: false,
+      allowDuplicates: false,
+      albumStraightThrough: false,
+      autoplayEnabled: true,
+      transitionRule: QueueTransitionRule.crossfade,
     );
     final a = _song(1);
     final b = _song(2);
@@ -75,6 +95,10 @@ void main() {
     expect(queue.currentIndex, 2);
     expect(queue.shuffleEnabled, isTrue);
     expect(queue.position, const Duration(milliseconds: 45000));
+    expect(queue.name, 'Favorites');
+    expect(queue.allowDuplicates, isFalse);
+    expect(queue.autoplayEnabled, isTrue);
+    expect(queue.transitionRule, QueueTransitionRule.crossfade);
 
     final restored = queue.withShuffleDisabled();
     expect(restored.songs.map((s) => s.id.value), [1, 2, 3]);
@@ -94,6 +118,12 @@ void main() {
             shuffleEnabled: false,
             preShuffleCurrentIndex: null,
             positionMs: 0,
+            name: null,
+            isLocked: false,
+            allowDuplicates: true,
+            albumStraightThrough: false,
+            autoplayEnabled: false,
+            transitionRule: QueueTransitionRule.inheritGlobal,
           ),
           currentSongs: [a, b],
         )

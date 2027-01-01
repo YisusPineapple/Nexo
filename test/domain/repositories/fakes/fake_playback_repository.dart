@@ -42,6 +42,12 @@ class FakePlaybackRepository implements PlaybackRepository {
           shuffleEnabled: q.shuffleEnabled,
           position: q.position,
           songCount: q.songs.length,
+          name: q.name,
+          isLocked: q.isLocked,
+          allowDuplicates: q.allowDuplicates,
+          albumStraightThrough: q.albumStraightThrough,
+          autoplayEnabled: q.autoplayEnabled,
+          transitionRule: q.transitionRule,
         ),
     ]));
   }

@@ -83,6 +83,45 @@ void main() {
     });
 
     test(
+        'saveQueue round-trips Multi-Queue overhaul rules and metadata in '
+        'getQueue and getQueueSummaries', () async {
+      final a = await persistedSong(1);
+      final b = await persistedSong(2);
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q_rules'),
+        songs: [a, b],
+        currentIndex: 0,
+        source: const ManualQueueSource(),
+        name: 'Night Drive',
+        isLocked: true,
+        allowDuplicates: false,
+        albumStraightThrough: true,
+        autoplayEnabled: true,
+        transitionRule: QueueTransitionRule.gapless,
+      ).valueOrNull!;
+
+      await repo.saveQueue(queue);
+
+      final hydrated =
+          (await repo.getQueue(const QueueId('q_rules'))).valueOrNull!;
+      expect(hydrated.name, 'Night Drive');
+      expect(hydrated.isLocked, isTrue);
+      expect(hydrated.allowDuplicates, isFalse);
+      expect(hydrated.albumStraightThrough, isTrue);
+      expect(hydrated.autoplayEnabled, isTrue);
+      expect(hydrated.transitionRule, QueueTransitionRule.gapless);
+
+      final summaries = (await repo.getQueueSummaries()).valueOrNull!;
+      final summary = summaries.singleWhere((s) => s.id.value == 'q_rules');
+      expect(summary.name, 'Night Drive');
+      expect(summary.isLocked, isTrue);
+      expect(summary.allowDuplicates, isFalse);
+      expect(summary.albumStraightThrough, isTrue);
+      expect(summary.autoplayEnabled, isTrue);
+      expect(summary.transitionRule, QueueTransitionRule.gapless);
+    });
+
+    test(
         'getQueueSummaries returns lightweight metadata and counts only '
         'current list entries', () async {
       final a = await persistedSong(1);

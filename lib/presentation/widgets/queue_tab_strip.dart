@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../domain/entities/queue_source.dart';
+import '../../domain/entities/queue_summary.dart';
 import '../../domain/value_objects/queue_id.dart';
 import '../providers/playback_providers.dart';
 import '../providers/queue_manager_provider.dart';
@@ -64,8 +65,12 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
     };
   }
 
-  String _getNameForSource(QueueSource source) {
-    return switch (source) {
+  String _getNameForQueue(QueueSummary queue) {
+    final custom = queue.name?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      return custom;
+    }
+    return switch (queue.source) {
       AlbumQueueSource(:final albumName) => albumName,
       ArtistQueueSource(:final artistName) => artistName,
       PlaylistQueueSource(:final playlistName) => playlistName,
@@ -73,6 +78,127 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
       GenreQueueSource(:final genreName) => genreName,
       ManualQueueSource() => 'Queue',
     };
+  }
+
+  Future<void> _closeTab(QueueSummary queue) async {
+    final error = await ref
+        .read(playbackControllerProvider.notifier)
+        .closeQueue(queue.id);
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
+  }
+
+  Future<void> _showRenameDialog(QueueSummary queue) async {
+    final controller = TextEditingController(text: _getNameForQueue(queue));
+    try {
+      final newName = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Rename Queue'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Queue name (leave blank for default)',
+            ),
+            onSubmitted: (val) => Navigator.pop(ctx, val),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      if (newName != null && mounted) {
+        final err = await ref
+            .read(playbackControllerProvider.notifier)
+            .renameQueue(queue.id, newName);
+        if (err != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(err)),
+          );
+        }
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  void _showTabActions(QueueSummary queue) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Rename tab'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  unawaited(_showRenameDialog(queue));
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  queue.isLocked
+                      ? Icons.lock_open_outlined
+                      : Icons.lock_outline,
+                ),
+                title: Text(queue.isLocked ? 'Unlock queue' : 'Lock queue'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final err = await ref
+                      .read(playbackControllerProvider.notifier)
+                      .setQueueLocked(queue.id, !queue.isLocked);
+                  if (err != null && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(err)),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.copy_outlined),
+                title: const Text('Duplicate tab'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final err = await ref
+                      .read(playbackControllerProvider.notifier)
+                      .duplicateQueue(queue.id);
+                  if (err != null && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(err)),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(PhosphorIconsRegular.x),
+                title: const Text('Close tab'),
+                enabled: !queue.isLocked,
+                onTap: queue.isLocked
+                    ? null
+                    : () {
+                        Navigator.pop(ctx);
+                        unawaited(_closeTab(queue));
+                      },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -119,6 +245,9 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
             itemBuilder: (context, index) {
               final queue = queues[index];
               final isActive = activeQueueId == queue.id;
+              final fg = isActive
+                  ? theme.colorScheme.onPrimaryContainer
+                  : theme.colorScheme.onSurfaceVariant;
 
               return Material(
                 key: isActive ? _activeItemKey : null,
@@ -133,6 +262,7 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
                       );
                     }
                   },
+                  onLongPress: () => _showTabActions(queue),
                   borderRadius: BorderRadius.circular(12),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
@@ -148,16 +278,6 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
                             : Colors.transparent,
                         width: 1,
                       ),
-                      boxShadow: isActive
-                          ? [
-                              BoxShadow(
-                                color: theme.colorScheme.primary
-                                    .withValues(alpha: 0.1),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              )
-                            ]
-                          : [],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -165,46 +285,50 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
                         Icon(
                           _getIconForSource(queue.source),
                           size: 16,
-                          color: isActive
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant,
+                          color: fg,
                         ),
+                        if (queue.isLocked) ...[
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.lock_outline,
+                            size: 13,
+                            color: fg,
+                          ),
+                        ],
                         const SizedBox(width: 6),
                         ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 100),
+                          constraints: const BoxConstraints(maxWidth: 110),
                           child: Text(
-                            _getNameForSource(queue.source),
+                            _getNameForQueue(queue),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelMedium?.copyWith(
                               fontWeight: isActive
                                   ? FontWeight.bold
                                   : FontWeight.normal,
-                              color: isActive
-                                  ? theme.colorScheme.onPrimaryContainer
-                                  : theme.colorScheme.onSurfaceVariant,
+                              color: fg,
                             ),
                           ),
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          icon: const Icon(PhosphorIconsRegular.x),
+                          icon: Icon(
+                            queue.isLocked
+                                ? Icons.more_horiz
+                                : PhosphorIconsRegular.x,
+                          ),
                           iconSize: 14,
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints:
                               const BoxConstraints(minWidth: 24, minHeight: 24),
-                          color: isActive
-                              ? theme.colorScheme.onPrimaryContainer
-                                  .withValues(alpha: 0.7)
-                              : theme.colorScheme.onSurfaceVariant
-                                  .withValues(alpha: 0.7),
+                          color: fg.withValues(alpha: 0.7),
                           onPressed: () {
-                            unawaited(
-                              ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .closeQueue(queue.id),
-                            );
+                            if (queue.isLocked) {
+                              _showTabActions(queue);
+                            } else {
+                              unawaited(_closeTab(queue));
+                            }
                           },
                         ),
                       ],

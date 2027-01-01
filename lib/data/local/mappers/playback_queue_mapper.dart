@@ -24,6 +24,12 @@ class PlaybackQueueMapper {
         repeatMode: row.repeatMode,
         source: row.source,
         position: savedPosition,
+        name: row.name,
+        isLocked: row.isLocked,
+        allowDuplicates: row.allowDuplicates,
+        albumStraightThrough: row.albumStraightThrough,
+        autoplayEnabled: row.autoplayEnabled,
+        transitionRule: row.transitionRule,
       );
     }
 
@@ -34,6 +40,12 @@ class PlaybackQueueMapper {
       repeatMode: row.repeatMode,
       source: row.source,
       position: savedPosition,
+      name: row.name,
+      isLocked: row.isLocked,
+      allowDuplicates: row.allowDuplicates,
+      albumStraightThrough: row.albumStraightThrough,
+      autoplayEnabled: row.autoplayEnabled,
+      transitionRule: row.transitionRule,
     );
 
     return switch (preShuffleResult) {
@@ -54,6 +66,12 @@ class PlaybackQueueMapper {
       shuffleEnabled: Value(queue.shuffleEnabled),
       preShuffleCurrentIndex: Value(queue.preShuffleCurrentIndex),
       positionMs: Value(queue.position.inMilliseconds),
+      name: Value(queue.name),
+      isLocked: Value(queue.isLocked),
+      allowDuplicates: Value(queue.allowDuplicates),
+      albumStraightThrough: Value(queue.albumStraightThrough),
+      autoplayEnabled: Value(queue.autoplayEnabled),
+      transitionRule: Value(queue.transitionRule),
     );
   }
 

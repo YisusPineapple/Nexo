@@ -72,6 +72,12 @@ class PlaybackRepositoryImpl implements PlaybackRepository {
             shuffleEnabled: row.shuffleEnabled,
             position: Duration(milliseconds: row.positionMs),
             songCount: counts[row.id] ?? 0,
+            name: row.name,
+            isLocked: row.isLocked,
+            allowDuplicates: row.allowDuplicates,
+            albumStraightThrough: row.albumStraightThrough,
+            autoplayEnabled: row.autoplayEnabled,
+            transitionRule: row.transitionRule,
           ),
       ]);
     } catch (e) {

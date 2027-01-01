@@ -1,4 +1,5 @@
 import '../value_objects/queue_id.dart';
+import 'playback_queue.dart';
 import 'queue_source.dart';
 import 'repeat_mode.dart';
 
@@ -15,6 +16,12 @@ final class QueueSummary {
     required this.shuffleEnabled,
     required this.position,
     required this.songCount,
+    this.name,
+    this.isLocked = false,
+    this.allowDuplicates = true,
+    this.albumStraightThrough = false,
+    this.autoplayEnabled = false,
+    this.transitionRule = QueueTransitionRule.inheritGlobal,
   });
 
   final QueueId id;
@@ -24,6 +31,12 @@ final class QueueSummary {
   final bool shuffleEnabled;
   final Duration position;
   final int songCount;
+  final String? name;
+  final bool isLocked;
+  final bool allowDuplicates;
+  final bool albumStraightThrough;
+  final bool autoplayEnabled;
+  final QueueTransitionRule transitionRule;
 
   @override
   bool operator ==(Object other) =>
@@ -35,7 +48,13 @@ final class QueueSummary {
           other.repeatMode == repeatMode &&
           other.shuffleEnabled == shuffleEnabled &&
           other.position == position &&
-          other.songCount == songCount);
+          other.songCount == songCount &&
+          other.name == name &&
+          other.isLocked == isLocked &&
+          other.allowDuplicates == allowDuplicates &&
+          other.albumStraightThrough == albumStraightThrough &&
+          other.autoplayEnabled == autoplayEnabled &&
+          other.transitionRule == transitionRule);
 
   @override
   int get hashCode => Object.hash(
@@ -46,5 +65,11 @@ final class QueueSummary {
         shuffleEnabled,
         position,
         songCount,
+        name,
+        isLocked,
+        allowDuplicates,
+        albumStraightThrough,
+        autoplayEnabled,
+        transitionRule,
       );
 }

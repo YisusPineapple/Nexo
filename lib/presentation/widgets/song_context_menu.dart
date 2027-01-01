@@ -170,10 +170,11 @@ class SongContextMenu extends ConsumerWidget {
       return;
     }
 
+    final String? error;
     if (playNext) {
-      await notifier.addSongNext(song);
+      error = await notifier.addSongNext(song);
     } else {
-      await notifier.addSongLast(song);
+      error = await notifier.addSongLast(song);
     }
 
     if (context.mounted) {
@@ -182,7 +183,7 @@ class SongContextMenu extends ConsumerWidget {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          playNext ? 'Added to play next' : 'Added to end of queue',
+          error ?? (playNext ? 'Added to play next' : 'Added to end of queue'),
         ),
       ),
     );

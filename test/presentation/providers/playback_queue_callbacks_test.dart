@@ -31,12 +31,14 @@ PlaybackQueue _queue({
   required int songCount,
   required int currentIndex,
   RepeatMode repeatMode = RepeatMode.off,
+  bool autoplayEnabled = false,
 }) {
   return PlaybackQueue.create(
     id: const QueueId('q1'),
     songs: List.generate(songCount, (i) => _song(i + 1)),
     currentIndex: currentIndex,
     repeatMode: repeatMode,
+    autoplayEnabled: autoplayEnabled,
     source: const ManualQueueSource(),
   ).valueOrNull!;
 }
@@ -45,7 +47,10 @@ PlaybackQueue _queue({
 /// exposed so tests can append a no-op barrier task: FIFO guarantees it
 /// completes only after every previously enqueued callback task ran.
 class _Harness {
-  _Harness(PlaybackQueue? initial) : current = initial {
+  _Harness(
+    PlaybackQueue? initial, {
+    Future<List<Song>> Function(PlaybackQueue finishedQueue)? loadAutoplaySongs,
+  }) : current = initial {
     callbacks = PlaybackQueueCallbacks(
       readQueue: () => current,
       writeQueue: (queue) {
@@ -65,6 +70,11 @@ class _Harness {
         stops++;
         return stopResult;
       },
+      loadAutoplaySongs: loadAutoplaySongs,
+      resumeAutoplayQueue: (nextQueue) async {
+        autoplayResumes.add(nextQueue);
+        return const Ok(null);
+      },
       serializer: serializer,
       logEvent: (category, message) {
         logs.add((category: category, message: message));
@@ -77,6 +87,7 @@ class _Harness {
   final SerializedTaskQueue serializer = SerializedTaskQueue();
   final List<PlaybackQueue> writes = [];
   final List<PlaybackQueue> saves = [];
+  final List<PlaybackQueue> autoplayResumes = [];
   final List<({String category, String message})> logs = [];
   int stops = 0;
   bool saveStarted = false;
@@ -260,6 +271,39 @@ void main() {
       h.callbacks.onAdvanced(2);
       await h.settle();
       expect(h.current!.currentIndex, 2);
+    });
+  });
+
+  group('PlaybackQueueCallbacks — local autoplay', () {
+    test('appends autoplay songs and resumes without stopping when enabled',
+        () async {
+      final h = _Harness(
+        _queue(songCount: 2, currentIndex: 1, autoplayEnabled: true),
+        loadAutoplaySongs: (_) async => [_song(10), _song(11)],
+      );
+
+      h.callbacks.onEnded();
+      await h.settle();
+
+      expect(h.stops, 0);
+      expect(h.current!.songs.map((s) => s.id.value).toList(), [1, 2, 10, 11]);
+      expect(h.current!.currentIndex, 2);
+      expect(h.autoplayResumes, hasLength(1));
+    });
+
+    test('falls back to ADR-001 queue end when autoplay returns empty',
+        () async {
+      final h = _Harness(
+        _queue(songCount: 2, currentIndex: 1, autoplayEnabled: true),
+        loadAutoplaySongs: (_) async => const [],
+      );
+
+      h.callbacks.onEnded();
+      await h.settle();
+
+      expect(h.current!.currentIndex, -1);
+      expect(h.stops, 1);
+      expect(h.autoplayResumes, isEmpty);
     });
   });
 

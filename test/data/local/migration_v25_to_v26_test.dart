@@ -40,12 +40,12 @@ void main() {
 
   group('Schema 26 — ReplayGain & volume options in playback_settings_table',
       () {
-    test('fresh install (onCreate) sets schema 26 with all new columns',
+    test('fresh install (onCreate) sets schema >= 26 with all new columns',
         () async {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 26);
+        expect(await _readSchemaVersion(db), greaterThanOrEqualTo(26));
 
         final cols = await db
             .customSelect('PRAGMA table_info(playback_settings_table)')
@@ -90,7 +90,7 @@ void main() {
       final db = AppDatabase(openConnection(dbFile));
       try {
         await db.customSelect('SELECT 1').get();
-        expect(await _readSchemaVersion(db), 26);
+        expect(await _readSchemaVersion(db), greaterThanOrEqualTo(26));
 
         final repo = PlaybackRepositoryImpl(db);
         final settings = (await repo.getPlaybackSettings()).valueOrNull!;

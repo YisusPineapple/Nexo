@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexo/core/error/failures.dart';
 import 'package:nexo/domain/entities/audio_format.dart';
 import 'package:nexo/domain/entities/playback_queue.dart';
 import 'package:nexo/domain/entities/queue_source.dart';
@@ -376,6 +377,124 @@ void main() {
       );
       expect(result.isOk, isTrue);
       expect(result.valueOrNull?.currentIndex, -1);
+    });
+  });
+
+  group('Multi-Queue overhaul rules', () {
+    test('allowDuplicates: false blocks adding duplicate tracks next or last',
+        () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2)],
+        allowDuplicates: false,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      final nextErr = queue.withSongAddedNext(_song(1));
+      expect(nextErr.isErr, isTrue);
+      expect(nextErr.when(ok: (_) => null, err: (e) => e),
+          isA<ValidationFailure>());
+
+      final lastErr = queue.withSongAddedLast(_song(2));
+      expect(lastErr.isErr, isTrue);
+
+      final addedOk = queue.withSongAddedLast(_song(3));
+      expect(addedOk.isOk, isTrue);
+      expect(addedOk.valueOrNull!.songs.map((s) => s.id.value), [1, 2, 3]);
+    });
+
+    test('isLocked blocks reorder, remove, clear, deduplicate, and shuffle',
+        () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2), _song(1)],
+        isLocked: true,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      expect(queue.withSongMoved(oldIndex: 0, newIndex: 1).isErr, isTrue);
+      expect(queue.withSongRemovedAt(0).isErr, isTrue);
+      expect(queue.withSongInsertedAt(0, _song(3)).isErr, isTrue);
+      expect(queue.withCleared().isErr, isTrue);
+      expect(queue.withDuplicatesRemoved().isErr, isTrue);
+      expect(
+        queue.withShuffleEnabled(
+          shuffled: [_song(2), _song(1), _song(1)],
+          newCurrentIndex: 0,
+        ).isErr,
+        isTrue,
+      );
+    });
+
+    test('albumStraightThrough blocks shuffle', () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2)],
+        albumStraightThrough: true,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      final res = queue.withShuffleEnabled(
+        shuffled: [_song(2), _song(1)],
+        newCurrentIndex: 1,
+      );
+      expect(res.isErr, isTrue);
+    });
+
+    test('withDuplicatesRemoved keeps active occurrence and updates index', () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2), _song(1), _song(3), _song(2)],
+        currentIndex: 2, // second occurrence of song 1 is currently playing
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      expect(queue.duplicateCount, 2);
+
+      final deduped = queue.withDuplicatesRemoved().valueOrNull!;
+      expect(deduped.songs.map((s) => s.id.value).toList(), [2, 1, 3]);
+      expect(deduped.currentIndex, 1);
+      expect(deduped.currentSong?.id.value, 1);
+      expect(deduped.duplicateCount, 0);
+    });
+
+    test('withSongRemovedAt shifts currentIndex and clears on last song', () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2), _song(3)],
+        currentIndex: 1,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      final removedBefore = queue.withSongRemovedAt(0).valueOrNull!;
+      expect(removedBefore.songs.map((s) => s.id.value), [2, 3]);
+      expect(removedBefore.currentIndex, 0);
+
+      final removedCurrent = removedBefore.withSongRemovedAt(0).valueOrNull!;
+      expect(removedCurrent.songs.map((s) => s.id.value), [3]);
+      expect(removedCurrent.currentIndex, 0);
+
+      final removedLast = removedCurrent.withSongRemovedAt(0).valueOrNull!;
+      expect(removedLast.isEmpty, isTrue);
+      expect(removedLast.currentIndex, -1);
+    });
+
+    test('withAppendedSongs filters duplicates when allowDuplicates is false',
+        () {
+      final queue = PlaybackQueue.create(
+        id: const QueueId('q1'),
+        songs: [_song(1), _song(2)],
+        allowDuplicates: false,
+        source: const ManualQueueSource(),
+      ).valueOrNull!;
+
+      final appended = queue.withAppendedSongs(
+        [_song(2), _song(3), _song(3)],
+        newCurrentIndex: 2,
+      ).valueOrNull!;
+
+      expect(appended.songs.map((s) => s.id.value), [1, 2, 3]);
+      expect(appended.currentIndex, 2);
     });
   });
 }

@@ -1,6 +1,7 @@
 import '../../core/error/failures.dart';
 import '../../core/utils/result.dart';
 import '../entities/playback_queue.dart';
+import '../entities/queue_source.dart';
 import '../entities/queue_summary.dart';
 import '../repositories/audio_player_repository.dart';
 import '../repositories/playback_repository.dart';
@@ -24,26 +25,55 @@ final class OpenQueueUseCase {
 
   Future<Result<void, Failure>> call(OpenQueueParams params) async {
     var queueToOpen = params.queue;
+    var openAsNew = params.asNewTab;
 
-    if (params.asNewTab) {
-      final queuesResult = await _playbackRepo.getQueueSummaries();
-      if (queuesResult.isErr) {
-        return Err(
-            queuesResult.when(ok: (_) => throw Exception(), err: (e) => e));
-      }
+    final summariesResult = await _playbackRepo.getQueueSummaries();
+    if (summariesResult.isErr) {
+      return Err(
+        summariesResult.when(ok: (_) => throw StateError(''), err: (e) => e),
+      );
+    }
+    final existingQueues = summariesResult.valueOrNull!;
 
-      final existingQueues = queuesResult.valueOrNull!;
-      final isExisting = existingQueues.any((q) => q.id == queueToOpen.id);
-
-      if (!isExisting && existingQueues.length >= maxConcurrentQueues) {
-        return const Err(ValidationFailure(
-            'Maximum concurrent queues limit reached (5). Please close one first.'));
-      }
-    } else {
+    if (!openAsNew) {
       final lastSessionResult = await _playbackRepo.getLastSession();
       final activeQueueId = lastSessionResult.valueOrNull?.activeQueueId;
       if (activeQueueId != null) {
-        queueToOpen = queueToOpen.withId(activeQueueId);
+        final activeSummary =
+            existingQueues.where((q) => q.id == activeQueueId).firstOrNull;
+        if (activeSummary != null && activeSummary.isLocked) {
+          // Protect locked queues from accidental replacement by opening in a
+          // new tab when capacity allows.
+          if (existingQueues.length >= maxConcurrentQueues) {
+            return const Err(
+              ValidationFailure(
+                'Active queue is locked and maximum tabs (5) reached. '
+                'Unlock or close a tab first.',
+              ),
+            );
+          }
+          openAsNew = true;
+          if (existingQueues.any((q) => q.id == queueToOpen.id)) {
+            queueToOpen = queueToOpen.withId(
+              QueueId(
+                '${queueToOpen.id.value}_${DateTime.now().millisecondsSinceEpoch}',
+              ),
+            );
+          }
+        } else {
+          queueToOpen = queueToOpen.withId(activeQueueId);
+        }
+      }
+    }
+
+    if (openAsNew) {
+      final isExisting = existingQueues.any((q) => q.id == queueToOpen.id);
+      if (!isExisting && existingQueues.length >= maxConcurrentQueues) {
+        return const Err(
+          ValidationFailure(
+            'Maximum concurrent queues limit reached (5). Please close one first.',
+          ),
+        );
       }
     }
 
@@ -109,17 +139,26 @@ final class CloseQueueUseCase {
   final AudioPlayerRepository _audioRepo;
 
   Future<Result<PlaybackQueue?, Failure>> call(CloseQueueParams params) async {
+    final targetResult = await _playbackRepo.getQueue(params.queueIdToClose);
+    if (targetResult.isOk && targetResult.valueOrNull!.isLocked) {
+      return const Err(
+        ValidationFailure('Queue is locked. Unlock it before closing.'),
+      );
+    }
+
     final deleteResult = await _playbackRepo.deleteQueue(params.queueIdToClose);
     if (deleteResult.isErr) {
       return Err(
-          deleteResult.when(ok: (_) => throw Exception(), err: (e) => e));
+        deleteResult.when(ok: (_) => throw StateError(''), err: (e) => e),
+      );
     }
 
     if (params.queueIdToClose == params.activeQueueId) {
       final queuesResult = await _playbackRepo.getQueueSummaries();
       if (queuesResult.isErr) {
         return Err(
-            queuesResult.when(ok: (_) => throw Exception(), err: (e) => e));
+          queuesResult.when(ok: (_) => throw StateError(''), err: (e) => e),
+        );
       }
 
       final remainingQueues = queuesResult.valueOrNull!;
@@ -135,5 +174,53 @@ final class CloseQueueUseCase {
       }
     }
     return const Ok(null);
+  }
+}
+
+final class DuplicateQueueUseCase {
+  DuplicateQueueUseCase(this._playbackRepo);
+  final PlaybackRepository _playbackRepo;
+
+  Future<Result<PlaybackQueue, Failure>> call(QueueId sourceQueueId) async {
+    final summariesResult = await _playbackRepo.getQueueSummaries();
+    if (summariesResult.isErr) {
+      return Err(
+        summariesResult.when(ok: (_) => throw StateError(''), err: (e) => e),
+      );
+    }
+    final existing = summariesResult.valueOrNull!;
+    if (existing.length >= maxConcurrentQueues) {
+      return const Err(
+        ValidationFailure(
+          'Maximum concurrent queues limit reached (5). Please close one first.',
+        ),
+      );
+    }
+
+    final sourceResult = await _playbackRepo.getQueue(sourceQueueId);
+    return sourceResult.asyncAndThen((sourceQueue) async {
+      final baseName =
+          sourceQueue.name ?? _defaultNameForSource(sourceQueue.source);
+      final newId = QueueId(
+        '${sourceQueue.id.value}_copy_${DateTime.now().millisecondsSinceEpoch}',
+      );
+      final duplicated = sourceQueue.duplicateAs(
+        newId,
+        copyName: '$baseName (Copy)',
+      );
+      final saveResult = await _playbackRepo.saveQueue(duplicated);
+      return saveResult.asyncAndThen((_) async => Ok(duplicated));
+    });
+  }
+
+  static String _defaultNameForSource(QueueSource source) {
+    return switch (source) {
+      AlbumQueueSource(:final albumName) => albumName,
+      ArtistQueueSource(:final artistName) => artistName,
+      PlaylistQueueSource(:final playlistName) => playlistName,
+      FolderQueueSource(:final folderName) => folderName,
+      GenreQueueSource(:final genreName) => genreName,
+      ManualQueueSource() => 'Queue',
+    };
   }
 }

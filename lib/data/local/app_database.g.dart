@@ -1547,6 +1547,60 @@ class $PlaybackQueuesTable extends PlaybackQueues
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(0));
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+      'name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isLockedMeta =
+      const VerificationMeta('isLocked');
+  @override
+  late final GeneratedColumn<bool> isLocked = GeneratedColumn<bool>(
+      'is_locked', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_locked" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _allowDuplicatesMeta =
+      const VerificationMeta('allowDuplicates');
+  @override
+  late final GeneratedColumn<bool> allowDuplicates = GeneratedColumn<bool>(
+      'allow_duplicates', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("allow_duplicates" IN (0, 1))'),
+      defaultValue: const Constant(true));
+  static const VerificationMeta _albumStraightThroughMeta =
+      const VerificationMeta('albumStraightThrough');
+  @override
+  late final GeneratedColumn<bool> albumStraightThrough = GeneratedColumn<bool>(
+      'album_straight_through', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("album_straight_through" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _autoplayEnabledMeta =
+      const VerificationMeta('autoplayEnabled');
+  @override
+  late final GeneratedColumn<bool> autoplayEnabled = GeneratedColumn<bool>(
+      'autoplay_enabled', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("autoplay_enabled" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  @override
+  late final GeneratedColumnWithTypeConverter<QueueTransitionRule, String>
+      transitionRule = GeneratedColumn<String>(
+              'transition_rule', aliasedName, false,
+              type: DriftSqlType.string,
+              requiredDuringInsert: false,
+              defaultValue: const Constant('inheritGlobal'))
+          .withConverter<QueueTransitionRule>(
+              $PlaybackQueuesTable.$convertertransitionRule);
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -1555,7 +1609,13 @@ class $PlaybackQueuesTable extends PlaybackQueues
         source,
         shuffleEnabled,
         preShuffleCurrentIndex,
-        positionMs
+        positionMs,
+        name,
+        isLocked,
+        allowDuplicates,
+        albumStraightThrough,
+        autoplayEnabled,
+        transitionRule
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1598,6 +1658,32 @@ class $PlaybackQueuesTable extends PlaybackQueues
           positionMs.isAcceptableOrUnknown(
               data['position_ms']!, _positionMsMeta));
     }
+    if (data.containsKey('name')) {
+      context.handle(
+          _nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+    }
+    if (data.containsKey('is_locked')) {
+      context.handle(_isLockedMeta,
+          isLocked.isAcceptableOrUnknown(data['is_locked']!, _isLockedMeta));
+    }
+    if (data.containsKey('allow_duplicates')) {
+      context.handle(
+          _allowDuplicatesMeta,
+          allowDuplicates.isAcceptableOrUnknown(
+              data['allow_duplicates']!, _allowDuplicatesMeta));
+    }
+    if (data.containsKey('album_straight_through')) {
+      context.handle(
+          _albumStraightThroughMeta,
+          albumStraightThrough.isAcceptableOrUnknown(
+              data['album_straight_through']!, _albumStraightThroughMeta));
+    }
+    if (data.containsKey('autoplay_enabled')) {
+      context.handle(
+          _autoplayEnabledMeta,
+          autoplayEnabled.isAcceptableOrUnknown(
+              data['autoplay_enabled']!, _autoplayEnabledMeta));
+    }
     return context;
   }
 
@@ -1624,6 +1710,19 @@ class $PlaybackQueuesTable extends PlaybackQueues
           data['${effectivePrefix}pre_shuffle_current_index']),
       positionMs: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}position_ms'])!,
+      name: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}name']),
+      isLocked: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_locked'])!,
+      allowDuplicates: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}allow_duplicates'])!,
+      albumStraightThrough: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}album_straight_through'])!,
+      autoplayEnabled: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}autoplay_enabled'])!,
+      transitionRule: $PlaybackQueuesTable.$convertertransitionRule.fromSql(
+          attachedDatabase.typeMapping.read(
+              DriftSqlType.string, data['${effectivePrefix}transition_rule'])!),
     );
   }
 
@@ -1636,6 +1735,8 @@ class $PlaybackQueuesTable extends PlaybackQueues
       const RepeatModeConverter();
   static TypeConverter<QueueSource, String> $convertersource =
       const QueueSourceConverter();
+  static TypeConverter<QueueTransitionRule, String> $convertertransitionRule =
+      const QueueTransitionRuleConverter();
 }
 
 class PlaybackQueueRow extends DataClass
@@ -1647,6 +1748,12 @@ class PlaybackQueueRow extends DataClass
   final bool shuffleEnabled;
   final int? preShuffleCurrentIndex;
   final int positionMs;
+  final String? name;
+  final bool isLocked;
+  final bool allowDuplicates;
+  final bool albumStraightThrough;
+  final bool autoplayEnabled;
+  final QueueTransitionRule transitionRule;
   const PlaybackQueueRow(
       {required this.id,
       required this.currentIndex,
@@ -1654,7 +1761,13 @@ class PlaybackQueueRow extends DataClass
       required this.source,
       required this.shuffleEnabled,
       this.preShuffleCurrentIndex,
-      required this.positionMs});
+      required this.positionMs,
+      this.name,
+      required this.isLocked,
+      required this.allowDuplicates,
+      required this.albumStraightThrough,
+      required this.autoplayEnabled,
+      required this.transitionRule});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1673,6 +1786,17 @@ class PlaybackQueueRow extends DataClass
       map['pre_shuffle_current_index'] = Variable<int>(preShuffleCurrentIndex);
     }
     map['position_ms'] = Variable<int>(positionMs);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    map['is_locked'] = Variable<bool>(isLocked);
+    map['allow_duplicates'] = Variable<bool>(allowDuplicates);
+    map['album_straight_through'] = Variable<bool>(albumStraightThrough);
+    map['autoplay_enabled'] = Variable<bool>(autoplayEnabled);
+    {
+      map['transition_rule'] = Variable<String>(
+          $PlaybackQueuesTable.$convertertransitionRule.toSql(transitionRule));
+    }
     return map;
   }
 
@@ -1687,6 +1811,12 @@ class PlaybackQueueRow extends DataClass
           ? const Value.absent()
           : Value(preShuffleCurrentIndex),
       positionMs: Value(positionMs),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      isLocked: Value(isLocked),
+      allowDuplicates: Value(allowDuplicates),
+      albumStraightThrough: Value(albumStraightThrough),
+      autoplayEnabled: Value(autoplayEnabled),
+      transitionRule: Value(transitionRule),
     );
   }
 
@@ -1702,6 +1832,14 @@ class PlaybackQueueRow extends DataClass
       preShuffleCurrentIndex:
           serializer.fromJson<int?>(json['preShuffleCurrentIndex']),
       positionMs: serializer.fromJson<int>(json['positionMs']),
+      name: serializer.fromJson<String?>(json['name']),
+      isLocked: serializer.fromJson<bool>(json['isLocked']),
+      allowDuplicates: serializer.fromJson<bool>(json['allowDuplicates']),
+      albumStraightThrough:
+          serializer.fromJson<bool>(json['albumStraightThrough']),
+      autoplayEnabled: serializer.fromJson<bool>(json['autoplayEnabled']),
+      transitionRule:
+          serializer.fromJson<QueueTransitionRule>(json['transitionRule']),
     );
   }
   @override
@@ -1715,6 +1853,12 @@ class PlaybackQueueRow extends DataClass
       'shuffleEnabled': serializer.toJson<bool>(shuffleEnabled),
       'preShuffleCurrentIndex': serializer.toJson<int?>(preShuffleCurrentIndex),
       'positionMs': serializer.toJson<int>(positionMs),
+      'name': serializer.toJson<String?>(name),
+      'isLocked': serializer.toJson<bool>(isLocked),
+      'allowDuplicates': serializer.toJson<bool>(allowDuplicates),
+      'albumStraightThrough': serializer.toJson<bool>(albumStraightThrough),
+      'autoplayEnabled': serializer.toJson<bool>(autoplayEnabled),
+      'transitionRule': serializer.toJson<QueueTransitionRule>(transitionRule),
     };
   }
 
@@ -1725,7 +1869,13 @@ class PlaybackQueueRow extends DataClass
           QueueSource? source,
           bool? shuffleEnabled,
           Value<int?> preShuffleCurrentIndex = const Value.absent(),
-          int? positionMs}) =>
+          int? positionMs,
+          Value<String?> name = const Value.absent(),
+          bool? isLocked,
+          bool? allowDuplicates,
+          bool? albumStraightThrough,
+          bool? autoplayEnabled,
+          QueueTransitionRule? transitionRule}) =>
       PlaybackQueueRow(
         id: id ?? this.id,
         currentIndex: currentIndex ?? this.currentIndex,
@@ -1736,6 +1886,12 @@ class PlaybackQueueRow extends DataClass
             ? preShuffleCurrentIndex.value
             : this.preShuffleCurrentIndex,
         positionMs: positionMs ?? this.positionMs,
+        name: name.present ? name.value : this.name,
+        isLocked: isLocked ?? this.isLocked,
+        allowDuplicates: allowDuplicates ?? this.allowDuplicates,
+        albumStraightThrough: albumStraightThrough ?? this.albumStraightThrough,
+        autoplayEnabled: autoplayEnabled ?? this.autoplayEnabled,
+        transitionRule: transitionRule ?? this.transitionRule,
       );
   PlaybackQueueRow copyWithCompanion(PlaybackQueuesCompanion data) {
     return PlaybackQueueRow(
@@ -1754,6 +1910,20 @@ class PlaybackQueueRow extends DataClass
           : this.preShuffleCurrentIndex,
       positionMs:
           data.positionMs.present ? data.positionMs.value : this.positionMs,
+      name: data.name.present ? data.name.value : this.name,
+      isLocked: data.isLocked.present ? data.isLocked.value : this.isLocked,
+      allowDuplicates: data.allowDuplicates.present
+          ? data.allowDuplicates.value
+          : this.allowDuplicates,
+      albumStraightThrough: data.albumStraightThrough.present
+          ? data.albumStraightThrough.value
+          : this.albumStraightThrough,
+      autoplayEnabled: data.autoplayEnabled.present
+          ? data.autoplayEnabled.value
+          : this.autoplayEnabled,
+      transitionRule: data.transitionRule.present
+          ? data.transitionRule.value
+          : this.transitionRule,
     );
   }
 
@@ -1766,14 +1936,32 @@ class PlaybackQueueRow extends DataClass
           ..write('source: $source, ')
           ..write('shuffleEnabled: $shuffleEnabled, ')
           ..write('preShuffleCurrentIndex: $preShuffleCurrentIndex, ')
-          ..write('positionMs: $positionMs')
+          ..write('positionMs: $positionMs, ')
+          ..write('name: $name, ')
+          ..write('isLocked: $isLocked, ')
+          ..write('allowDuplicates: $allowDuplicates, ')
+          ..write('albumStraightThrough: $albumStraightThrough, ')
+          ..write('autoplayEnabled: $autoplayEnabled, ')
+          ..write('transitionRule: $transitionRule')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, currentIndex, repeatMode, source,
-      shuffleEnabled, preShuffleCurrentIndex, positionMs);
+  int get hashCode => Object.hash(
+      id,
+      currentIndex,
+      repeatMode,
+      source,
+      shuffleEnabled,
+      preShuffleCurrentIndex,
+      positionMs,
+      name,
+      isLocked,
+      allowDuplicates,
+      albumStraightThrough,
+      autoplayEnabled,
+      transitionRule);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1784,7 +1972,13 @@ class PlaybackQueueRow extends DataClass
           other.source == this.source &&
           other.shuffleEnabled == this.shuffleEnabled &&
           other.preShuffleCurrentIndex == this.preShuffleCurrentIndex &&
-          other.positionMs == this.positionMs);
+          other.positionMs == this.positionMs &&
+          other.name == this.name &&
+          other.isLocked == this.isLocked &&
+          other.allowDuplicates == this.allowDuplicates &&
+          other.albumStraightThrough == this.albumStraightThrough &&
+          other.autoplayEnabled == this.autoplayEnabled &&
+          other.transitionRule == this.transitionRule);
 }
 
 class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
@@ -1795,6 +1989,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
   final Value<bool> shuffleEnabled;
   final Value<int?> preShuffleCurrentIndex;
   final Value<int> positionMs;
+  final Value<String?> name;
+  final Value<bool> isLocked;
+  final Value<bool> allowDuplicates;
+  final Value<bool> albumStraightThrough;
+  final Value<bool> autoplayEnabled;
+  final Value<QueueTransitionRule> transitionRule;
   final Value<int> rowid;
   const PlaybackQueuesCompanion({
     this.id = const Value.absent(),
@@ -1804,6 +2004,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
     this.shuffleEnabled = const Value.absent(),
     this.preShuffleCurrentIndex = const Value.absent(),
     this.positionMs = const Value.absent(),
+    this.name = const Value.absent(),
+    this.isLocked = const Value.absent(),
+    this.allowDuplicates = const Value.absent(),
+    this.albumStraightThrough = const Value.absent(),
+    this.autoplayEnabled = const Value.absent(),
+    this.transitionRule = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PlaybackQueuesCompanion.insert({
@@ -1814,6 +2020,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
     this.shuffleEnabled = const Value.absent(),
     this.preShuffleCurrentIndex = const Value.absent(),
     this.positionMs = const Value.absent(),
+    this.name = const Value.absent(),
+    this.isLocked = const Value.absent(),
+    this.allowDuplicates = const Value.absent(),
+    this.albumStraightThrough = const Value.absent(),
+    this.autoplayEnabled = const Value.absent(),
+    this.transitionRule = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         currentIndex = Value(currentIndex),
@@ -1827,6 +2039,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
     Expression<bool>? shuffleEnabled,
     Expression<int>? preShuffleCurrentIndex,
     Expression<int>? positionMs,
+    Expression<String>? name,
+    Expression<bool>? isLocked,
+    Expression<bool>? allowDuplicates,
+    Expression<bool>? albumStraightThrough,
+    Expression<bool>? autoplayEnabled,
+    Expression<String>? transitionRule,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1838,6 +2056,13 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
       if (preShuffleCurrentIndex != null)
         'pre_shuffle_current_index': preShuffleCurrentIndex,
       if (positionMs != null) 'position_ms': positionMs,
+      if (name != null) 'name': name,
+      if (isLocked != null) 'is_locked': isLocked,
+      if (allowDuplicates != null) 'allow_duplicates': allowDuplicates,
+      if (albumStraightThrough != null)
+        'album_straight_through': albumStraightThrough,
+      if (autoplayEnabled != null) 'autoplay_enabled': autoplayEnabled,
+      if (transitionRule != null) 'transition_rule': transitionRule,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1850,6 +2075,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
       Value<bool>? shuffleEnabled,
       Value<int?>? preShuffleCurrentIndex,
       Value<int>? positionMs,
+      Value<String?>? name,
+      Value<bool>? isLocked,
+      Value<bool>? allowDuplicates,
+      Value<bool>? albumStraightThrough,
+      Value<bool>? autoplayEnabled,
+      Value<QueueTransitionRule>? transitionRule,
       Value<int>? rowid}) {
     return PlaybackQueuesCompanion(
       id: id ?? this.id,
@@ -1860,6 +2091,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
       preShuffleCurrentIndex:
           preShuffleCurrentIndex ?? this.preShuffleCurrentIndex,
       positionMs: positionMs ?? this.positionMs,
+      name: name ?? this.name,
+      isLocked: isLocked ?? this.isLocked,
+      allowDuplicates: allowDuplicates ?? this.allowDuplicates,
+      albumStraightThrough: albumStraightThrough ?? this.albumStraightThrough,
+      autoplayEnabled: autoplayEnabled ?? this.autoplayEnabled,
+      transitionRule: transitionRule ?? this.transitionRule,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1891,6 +2128,27 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
     if (positionMs.present) {
       map['position_ms'] = Variable<int>(positionMs.value);
     }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (isLocked.present) {
+      map['is_locked'] = Variable<bool>(isLocked.value);
+    }
+    if (allowDuplicates.present) {
+      map['allow_duplicates'] = Variable<bool>(allowDuplicates.value);
+    }
+    if (albumStraightThrough.present) {
+      map['album_straight_through'] =
+          Variable<bool>(albumStraightThrough.value);
+    }
+    if (autoplayEnabled.present) {
+      map['autoplay_enabled'] = Variable<bool>(autoplayEnabled.value);
+    }
+    if (transitionRule.present) {
+      map['transition_rule'] = Variable<String>($PlaybackQueuesTable
+          .$convertertransitionRule
+          .toSql(transitionRule.value));
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1907,6 +2165,12 @@ class PlaybackQueuesCompanion extends UpdateCompanion<PlaybackQueueRow> {
           ..write('shuffleEnabled: $shuffleEnabled, ')
           ..write('preShuffleCurrentIndex: $preShuffleCurrentIndex, ')
           ..write('positionMs: $positionMs, ')
+          ..write('name: $name, ')
+          ..write('isLocked: $isLocked, ')
+          ..write('allowDuplicates: $allowDuplicates, ')
+          ..write('albumStraightThrough: $albumStraightThrough, ')
+          ..write('autoplayEnabled: $autoplayEnabled, ')
+          ..write('transitionRule: $transitionRule, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6532,6 +6796,12 @@ typedef $$PlaybackQueuesTableCreateCompanionBuilder = PlaybackQueuesCompanion
   Value<bool> shuffleEnabled,
   Value<int?> preShuffleCurrentIndex,
   Value<int> positionMs,
+  Value<String?> name,
+  Value<bool> isLocked,
+  Value<bool> allowDuplicates,
+  Value<bool> albumStraightThrough,
+  Value<bool> autoplayEnabled,
+  Value<QueueTransitionRule> transitionRule,
   Value<int> rowid,
 });
 typedef $$PlaybackQueuesTableUpdateCompanionBuilder = PlaybackQueuesCompanion
@@ -6543,6 +6813,12 @@ typedef $$PlaybackQueuesTableUpdateCompanionBuilder = PlaybackQueuesCompanion
   Value<bool> shuffleEnabled,
   Value<int?> preShuffleCurrentIndex,
   Value<int> positionMs,
+  Value<String?> name,
+  Value<bool> isLocked,
+  Value<bool> allowDuplicates,
+  Value<bool> albumStraightThrough,
+  Value<bool> autoplayEnabled,
+  Value<QueueTransitionRule> transitionRule,
   Value<int> rowid,
 });
 
@@ -6602,6 +6878,30 @@ class $$PlaybackQueuesTableFilterComposer
   ColumnFilters<int> get positionMs => $composableBuilder(
       column: $table.positionMs, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<String> get name => $composableBuilder(
+      column: $table.name, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isLocked => $composableBuilder(
+      column: $table.isLocked, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get allowDuplicates => $composableBuilder(
+      column: $table.allowDuplicates,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get albumStraightThrough => $composableBuilder(
+      column: $table.albumStraightThrough,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get autoplayEnabled => $composableBuilder(
+      column: $table.autoplayEnabled,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<QueueTransitionRule, QueueTransitionRule,
+          String>
+      get transitionRule => $composableBuilder(
+          column: $table.transitionRule,
+          builder: (column) => ColumnWithTypeConverterFilters(column));
+
   Expression<bool> queueSongsRefs(
       Expression<bool> Function($$QueueSongsTableFilterComposer f) f) {
     final $$QueueSongsTableFilterComposer composer = $composerBuilder(
@@ -6656,6 +6956,28 @@ class $$PlaybackQueuesTableOrderingComposer
 
   ColumnOrderings<int> get positionMs => $composableBuilder(
       column: $table.positionMs, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get name => $composableBuilder(
+      column: $table.name, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isLocked => $composableBuilder(
+      column: $table.isLocked, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get allowDuplicates => $composableBuilder(
+      column: $table.allowDuplicates,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get albumStraightThrough => $composableBuilder(
+      column: $table.albumStraightThrough,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get autoplayEnabled => $composableBuilder(
+      column: $table.autoplayEnabled,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get transitionRule => $composableBuilder(
+      column: $table.transitionRule,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$PlaybackQueuesTableAnnotationComposer
@@ -6688,6 +7010,25 @@ class $$PlaybackQueuesTableAnnotationComposer
 
   GeneratedColumn<int> get positionMs => $composableBuilder(
       column: $table.positionMs, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<bool> get isLocked =>
+      $composableBuilder(column: $table.isLocked, builder: (column) => column);
+
+  GeneratedColumn<bool> get allowDuplicates => $composableBuilder(
+      column: $table.allowDuplicates, builder: (column) => column);
+
+  GeneratedColumn<bool> get albumStraightThrough => $composableBuilder(
+      column: $table.albumStraightThrough, builder: (column) => column);
+
+  GeneratedColumn<bool> get autoplayEnabled => $composableBuilder(
+      column: $table.autoplayEnabled, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<QueueTransitionRule, String>
+      get transitionRule => $composableBuilder(
+          column: $table.transitionRule, builder: (column) => column);
 
   Expression<T> queueSongsRefs<T extends Object>(
       Expression<T> Function($$QueueSongsTableAnnotationComposer a) f) {
@@ -6742,6 +7083,12 @@ class $$PlaybackQueuesTableTableManager extends RootTableManager<
             Value<bool> shuffleEnabled = const Value.absent(),
             Value<int?> preShuffleCurrentIndex = const Value.absent(),
             Value<int> positionMs = const Value.absent(),
+            Value<String?> name = const Value.absent(),
+            Value<bool> isLocked = const Value.absent(),
+            Value<bool> allowDuplicates = const Value.absent(),
+            Value<bool> albumStraightThrough = const Value.absent(),
+            Value<bool> autoplayEnabled = const Value.absent(),
+            Value<QueueTransitionRule> transitionRule = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               PlaybackQueuesCompanion(
@@ -6752,6 +7099,12 @@ class $$PlaybackQueuesTableTableManager extends RootTableManager<
             shuffleEnabled: shuffleEnabled,
             preShuffleCurrentIndex: preShuffleCurrentIndex,
             positionMs: positionMs,
+            name: name,
+            isLocked: isLocked,
+            allowDuplicates: allowDuplicates,
+            albumStraightThrough: albumStraightThrough,
+            autoplayEnabled: autoplayEnabled,
+            transitionRule: transitionRule,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -6762,6 +7115,12 @@ class $$PlaybackQueuesTableTableManager extends RootTableManager<
             Value<bool> shuffleEnabled = const Value.absent(),
             Value<int?> preShuffleCurrentIndex = const Value.absent(),
             Value<int> positionMs = const Value.absent(),
+            Value<String?> name = const Value.absent(),
+            Value<bool> isLocked = const Value.absent(),
+            Value<bool> allowDuplicates = const Value.absent(),
+            Value<bool> albumStraightThrough = const Value.absent(),
+            Value<bool> autoplayEnabled = const Value.absent(),
+            Value<QueueTransitionRule> transitionRule = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               PlaybackQueuesCompanion.insert(
@@ -6772,6 +7131,12 @@ class $$PlaybackQueuesTableTableManager extends RootTableManager<
             shuffleEnabled: shuffleEnabled,
             preShuffleCurrentIndex: preShuffleCurrentIndex,
             positionMs: positionMs,
+            name: name,
+            isLocked: isLocked,
+            allowDuplicates: allowDuplicates,
+            albumStraightThrough: albumStraightThrough,
+            autoplayEnabled: autoplayEnabled,
+            transitionRule: transitionRule,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
