@@ -9,6 +9,7 @@ import '../../domain/entities/playback_queue.dart';
 import '../../domain/entities/queue_source.dart';
 import '../providers/playback_providers.dart';
 import '../widgets/queue_tab_strip.dart';
+import '../widgets/rename_queue_dialog.dart';
 
 class QueueScreen extends ConsumerWidget {
   const QueueScreen({super.key});
@@ -249,45 +250,24 @@ class _QueueOptionsSheet extends ConsumerWidget {
   const _QueueOptionsSheet();
 
   Future<void> _rename(
-      BuildContext context, WidgetRef ref, PlaybackQueue queue) async {
-    final controller = TextEditingController(text: queue.name ?? '');
-    try {
-      final newName = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Rename Queue'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'Custom name (blank for default)',
-            ),
-            onSubmitted: (v) => Navigator.pop(ctx, v),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      );
-      if (newName != null && context.mounted) {
-        final err = await ref
-            .read(playbackControllerProvider.notifier)
-            .renameQueue(queue.id, newName);
-        if (err != null && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(err)),
-          );
-        }
+    BuildContext context,
+    WidgetRef ref,
+    PlaybackQueue queue,
+  ) async {
+    final newName = await showRenameQueueDialog(
+      context,
+      initialText: queue.name ?? '',
+      hintText: 'Custom name (blank for default)',
+    );
+    if (newName != null && context.mounted) {
+      final err = await ref
+          .read(playbackControllerProvider.notifier)
+          .renameQueue(queue.id, newName);
+      if (err != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
+        );
       }
-    } finally {
-      controller.dispose();
     }
   }
 
@@ -398,7 +378,7 @@ class _QueueOptionsSheet extends ConsumerWidget {
               secondary: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Local autoplay'),
               subtitle: const Text(
-                'Append offline library picks when queue ends (Repeat Off)',
+                'Append unqueued library picks when queue ends (Repeat Off)',
               ),
               value: queue.autoplayEnabled,
               onChanged: (val) async {

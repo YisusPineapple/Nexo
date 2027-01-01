@@ -9,6 +9,7 @@ import '../../domain/entities/queue_summary.dart';
 import '../../domain/value_objects/queue_id.dart';
 import '../providers/playback_providers.dart';
 import '../providers/queue_manager_provider.dart';
+import 'rename_queue_dialog.dart';
 
 class QueueTabStrip extends ConsumerStatefulWidget {
   const QueueTabStrip({super.key});
@@ -92,44 +93,20 @@ class _QueueTabStripState extends ConsumerState<QueueTabStrip> {
   }
 
   Future<void> _showRenameDialog(QueueSummary queue) async {
-    final controller = TextEditingController(text: _getNameForQueue(queue));
-    try {
-      final newName = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Rename Queue'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'Queue name (leave blank for default)',
-            ),
-            onSubmitted: (val) => Navigator.pop(ctx, val),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      );
-      if (newName != null && mounted) {
-        final err = await ref
-            .read(playbackControllerProvider.notifier)
-            .renameQueue(queue.id, newName);
-        if (err != null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(err)),
-          );
-        }
+    final newName = await showRenameQueueDialog(
+      context,
+      initialText: _getNameForQueue(queue),
+      hintText: 'Queue name (leave blank for default)',
+    );
+    if (newName != null && mounted) {
+      final err = await ref
+          .read(playbackControllerProvider.notifier)
+          .renameQueue(queue.id, newName);
+      if (err != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
+        );
       }
-    } finally {
-      controller.dispose();
     }
   }
 
