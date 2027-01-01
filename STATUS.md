@@ -9,9 +9,9 @@ How to update this file: `AGENTS.md` §12.
 
 ## 1. Verification
 
-- **Code anchor:** 3d04856 (last commit with `flutter analyze` + `flutter test` verified; Multi-Queue overhaul schema 27; CI run pending).
+- **Code anchor:** `320639b` (last commit with `flutter analyze` + `flutter test` verified; Multi-Queue overhaul `3d04856` + rename dialog fix `320639b`; CI run pending).
 - **Check the anchor before relying on it:**
-  `git diff --stat 3d04856..HEAD -- lib test android pubspec.yaml`
+  `git diff --stat 320639b..HEAD -- lib test android pubspec.yaml`
   must print nothing for the anchor to remain valid. Run
   `flutter analyze` and `flutter test` on HEAD after changes and move the
   anchor on the next verification pass.
@@ -22,8 +22,8 @@ How to update this file: `AGENTS.md` §12.
   `sqlite3` 3.5.0. `pubspec.lock` is tracked and resolves
   `audio_metadata_reader` 1.8.0, `dbus` 0.7.14, `tray_manager` 0.5.3, and
   `window_manager` 0.5.2.
-- **`flutter analyze`:** 0 issues (run on `3d04856`, `2027-01-01`; `dart format --output=none --set-exit-if-changed lib test` 0 changed across 250 files).
-- **`flutter test`:** 516 passed, 1 skipped on `3d04856` (+11 new tests across `migration_v26_to_v27_test.dart`, `playback_queue_test.dart`, `multi_queue_usecases_test.dart`, `playback_repository_impl_test.dart`, and `playback_queue_callbacks_test.dart`). Previous run: 505 passed, 1 skipped on `ba08b54`. The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #193 (`597d676`) passed in `7m 38s` (`Publish GitHub Release` skipped).
+- **`flutter analyze`:** 0 issues (run on `320639b`, `2027-01-01`; `dart format --output=none --set-exit-if-changed lib test` 0 changed across 252 files).
+- **`flutter test`:** 517 passed, 1 skipped on `320639b` (+1 new widget regression test in `rename_queue_dialog_test.dart`). Previous run: 516 passed, 1 skipped on `3d04856`. The skipped entry is the opt-in benchmark file (`@Tags(['benchmark'])`, see `dart_test.yaml`). Neither command compiles `linux/runner`; Linux/Windows/Android CI Run #193 (`597d676`) passed in `7m 38s` (`Publish GitHub Release` skipped).
 
 ## 2. Minimum reading
 
@@ -44,14 +44,15 @@ cleanups tracked in section 5):
    - **Next to pick:** multi-selection (desktop `Ctrl`/`Shift`, Android long-press),
      lyrics enhancements, or real Equalizer DSP.
    - *(Completed in code & verified/pending checks: Multi-Queue overhaul schema 27
-     in `3d04856` — checks pending in §5; offline listening statistics & dynamic
-     Rewind in `ba08b54` — Linux UI verified via screenshots, Android/Windows/CI/screencast
-     checks in §5; fixed desktop keyboard shortcuts in `9f9f6d7` and read-only Settings
-     list in `b017576`; Android notification controls + `onTaskRemoved` closed in
-     `893c48d`; Linux custom D-Bus MPRIS + System Tray verified in `78c588f`;
-     crossfade transition UI, deferred Linux `mpv` preload & interactive live
-     curve sheet in `06fc5e3`/`9f65ca7`; Volume & ReplayGain options schema 26
-     in `10fe6d6`.)*
+     in `3d04856` + `RenameQueueDialog` fix in `320639b` — Linux core flows verified,
+     remaining checks in §5; offline listening statistics & dynamic Rewind in
+     `ba08b54` — Linux UI verified via screenshots and Android TECNO KJ5 verified,
+     remaining checks in §5; fixed desktop keyboard shortcuts in `9f9f6d7` and
+     read-only Settings list in `b017576`; Android notification controls +
+     `onTaskRemoved` closed in `893c48d`; Linux custom D-Bus MPRIS + System Tray
+     verified in `78c588f`; crossfade transition UI, deferred Linux `mpv` preload
+     & interactive live curve sheet in `06fc5e3`/`9f65ca7`; Volume & ReplayGain
+     options schema 26 in `10fe6d6`.)*
 
 ## 4. Gates and blockers
 
@@ -82,18 +83,21 @@ Organized from `docs/AUDIT.md`, the `2026-12-27` static perf review, and owner
 product roadmap:
 
 ### Pending Verification & Evidence
-- **Multi-Queue overhaul verification for `3d04856` (schema 27).**
-  Drift schema 27 upgrade verified clean in tests (`migration_v26_to_v27_test.dart`).
-  Verify on Linux E5800 and Android TECNO KJ5: upgrade without data loss
-  (schema 26 → 27), lock queue toggle & protections (blocks reorder, delete,
-  shuffle, close), no duplicates toggle + "Remove duplicates" button,
-  album straight-through, local autoplay recommendations on queue completion,
-  custom tab renaming and queue duplication (up to 5 tabs limit), and swipe-to-remove
-  with Undo SnackBar.
+- **Multi-Queue overhaul verification for `3d04856` & `320639b` (schema 27).**
+  Verified on Linux (`flutter run -d linux`): `Lock queue` protections (blocks
+  reorder, swipe-delete, shuffle, close, and opens new tab instead of overwriting),
+  `No duplicates` warning (`"This song is already in the queue."`), `Remove duplicates`,
+  `Album straight-through`, `Duplicate queue` (`(Copy)` under 5-tab cap),
+  swipe-to-remove + `Undo`, tab long-press actions + lock/name badges, and `RenameQueueDialog`
+  Cancel/ESC without controller-disposal crash (`320639b`). Still pending: `Transition rule`
+  per-queue override (`Global`/`Gapless`/`Crossfade`), `Local autoplay` live check with
+  unqueued library songs available (5-song library had all songs queued so queue closed per
+  ADR-001 as expected), Android TECNO KJ5 upgrade (schema 26 → 27) & runtime check,
+  Windows runtime check, 30s screencast (`AGENTS.md` §6), and CI build verification.
 - **Investigation of 2 isolated reproduction reports (TECNO KJ5):**
   1. Shuffle toggle on giant queue (+3000 tracks) restarting song at 0:00 and pausing.
   2. Skip track mid-crossfade causing playback to hang until another song is selected.
-- **Verification for `ba08b54` (offline listening statistics & dynamic Rewind; Linux UI verified, CI/Android/Windows pending).**
+- **Verification for `ba08b54` (offline listening statistics & dynamic Rewind; Linux & Android UI verified, remaining checks pending).**
   Verified on Android TECNO KJ5: `For You` Rewind strip, 7D stats banner,
   Top Tracks play counts, `Listening Statistics` Overview/History + playlist save,
   and `Rewind` touch/Eco navigation verified working. Still pending: `History`
@@ -149,7 +153,7 @@ product roadmap:
 - **Linux Alt-Tab `Com exam...` label (`APPLICATION_ID`), Wayland/`.desktop`, & 30s screencast.**
 - **Linux exit freeze / `SIGSEGV` in NVIDIA 390.157 EGL teardown.**
 - **Process / CLI hygiene & Drift test warnings:** silence/fix multiple `AppDatabase`
-  warnings in repository tests (still printed on schema 27).
+  warnings in repository tests (still printed on `320639b`).
 
 ### Phase 2 — Core Player Features (feasible on target hardware)
 - **Multi-selection** (desktop `Ctrl`/`Shift`, Android long-press) for batch queue and playlist actions.
@@ -182,7 +186,7 @@ product roadmap:
 
 | Milestone | Commit or PR | Evidence |
 |---|---|---|
-| Phase 2: Multi-Queue overhaul (rules, locking, duplicates, local autoplay; schema 27) | `3d04856` (`2027-01-01`) | Added Drift schema 27 (`migration_v26_to_v27_test.dart`) adding per-queue `name`, `is_locked`, `allow_duplicates`, `album_straight_through`, `autoplay_enabled`, and `transition_rule` to `playback_queues`; added `QueueTransitionRuleConverter`, `DuplicateQueueUseCase`, per-queue lock/duplicate guards across domain entities, mappers, and repository; wired local library autoplay on queue finish via `PlaybackQueueCallbacks`; updated `QueueScreen` (rules bottom sheet, lock toggle, duplicate remover, swipe-to-remove with Undo SnackBar) and `QueueTabStrip` (lock indicator, custom name, rename/duplicate actions). `dart format --output=none --set-exit-if-changed lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 516 passed, 1 skipped (+11 tests). Physical device & CI checks pending in section 5. |
+| Phase 2: Multi-Queue overhaul (rules, locking, duplicates, local autoplay; schema 27) & rename dialog fix | `3d04856`, `320639b` (`2027-01-01`) | Added Drift schema 27 (`migration_v26_to_v27_test.dart`) adding per-queue `name`, `is_locked`, `allow_duplicates`, `album_straight_through`, `autoplay_enabled`, and `transition_rule` to `playback_queues`; added `QueueTransitionRuleConverter`, `DuplicateQueueUseCase`, per-queue lock/duplicate guards across domain entities, mappers, and repository; wired local library autoplay on queue finish via `PlaybackQueueCallbacks`; updated `QueueScreen` (rules bottom sheet, lock toggle, duplicate remover, swipe-to-remove with Undo SnackBar) and `QueueTabStrip` (lock indicator, custom name, rename/duplicate actions); fixed `TextEditingController` disposal race on Cancel/ESC in `RenameQueueDialog` (`320639b`, `rename_queue_dialog_test.dart`). `dart format --output=none --set-exit-if-changed lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 517 passed, 1 skipped. Verified live on Linux (`flutter run -d linux`). Remaining checks tracked in section 5. |
 | Phase 2: offline listening statistics & dynamic Rewind | `ba08b54` (`2026-12-31`) | Added pure-Dart `listening_stats.dart` (`StatsPeriod`, `ListeningRewindPeriod`, `ListeningDateWindow`, `ListeningSummary`, `PlaybackHistoryPage`, `ListeningRewind`), SQL-aggregated & paginated queries in `UserMetricsRepositoryImpl` (using schema-22 `playback_history` indexes, `is_missing = 0`, `artist_splitter`), `UseCase`s in `listening_stats_usecases.dart` (incl. `GetForYouFeedUseCase` and `SaveTracksAsPlaylistUseCase`), Riverpod providers in `listening_stats_providers.dart`, `ListeningStatisticsScreen` (`Overview` + `History`), `ListeningRewindScreen` (no extra audio players/shaders/blur; segmented bar in `RepaintBoundary`, `Eco`/reduced-motion support, keyboard & touch navigation), and `ForYouScreen` integration. `dart format --output=none --set-exit-if-changed lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 505 passed, 1 skipped (+14 tests). Verified on Linux (`flutter run -d linux`) via 6 screenshots and verified on Android TECNO KJ5 (`2027-01-01`). Remaining runtime/device/CI checks tracked in section 5. |
 | Phase 2: fixed desktop keyboard shortcuts & read-only Settings list | `9f9f6d7`, `b017576` (`2026-12-31`) | Space play/pause; `←`/`→` seek 5 s (hold-to-repeat); `Ctrl+←`/`→` previous/next; `Ctrl+↑`/`↓` volume 5 % (1 % with Fine Volume Control), stopping at the Confirm Loud Volume limit. Ignored while a text field has focus and with Alt/Shift/Meta. Bindings are a single `desktopShortcutBindings` list shared by the key handler and Settings → Keyboard Shortcuts (Linux/Windows only). No schema change. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 491 passed, 1 skipped. Verified on Linux E5800 (manual checklist). CI #193 green on `597d676` (Android/Linux/Windows builds). Windows runtime check pending in section 5. |
 | Phase 2: Volume & ReplayGain options (schema 26) | `10fe6d6` (`2026-12-31`) | Added `ReplayGainConfig` (`off`/`track`/`album`, `preAmpDb` `-12..+12 dB`, `preventClipping`, desktop `150%` ceiling when off / Android `100%` OS cap), `ReplayGainModeConverter`, `PlaybackSettings` fields (`volume`, `fineVolumeControl`, `loudVolumeWarningPercent` `0/60/70/80/90%`), Drift schema 26 (`migration_v25_to_v26_test.dart`, `replay_gain_config_test.dart`), live volume/ReplayGain application in `NexoAudioHandler` (incl. crossfade) + startup `ref.listen` in `PlaybackController`, and `Settings → Audio Engine` UI with `-`/`+` steps and high-volume confirmation dialog. `dart format lib test` 0 changed; `flutter analyze` 0 issues; `flutter test` 482 passed, 1 skipped. Verified on TECNO KJ5 (`2027-01-01`). CI #193 green. Windows check pending in section 5. |
