@@ -1,7 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/entities/listening_stats.dart';
 import '../../domain/entities/song.dart';
-import 'repository_providers.dart';
+import 'listening_stats_providers.dart';
 
 /// Data model for the For You screen.
 class ForYouData {
@@ -9,11 +10,13 @@ class ForYouData {
     required this.recentlyPlayed,
     required this.topTracks,
     required this.dailyMix,
+    this.topTrackStats = const [],
   });
 
   final List<Song> recentlyPlayed;
   final List<Song> topTracks;
   final List<Song> dailyMix;
+  final List<SongListeningStat> topTrackStats;
 
   bool get isEmpty =>
       recentlyPlayed.isEmpty && topTracks.isEmpty && dailyMix.isEmpty;
@@ -23,31 +26,15 @@ class ForYouData {
 class ForYouController extends AsyncNotifier<ForYouData> {
   @override
   Future<ForYouData> build() async {
-    final metricsRepo = ref.watch(userMetricsRepositoryProvider);
-
-    final results = await Future.wait([
-      metricsRepo.getRecentlyPlayed(),
-      metricsRepo.getTopTracks(),
-      metricsRepo.getDailyMix(),
-    ]);
-
-    final recentlyPlayed = results[0].when(
-      ok: (v) => v,
-      err: (e) => throw e,
-    );
-    final topTracks = results[1].when(
-      ok: (v) => v,
-      err: (e) => throw e,
-    );
-    final dailyMix = results[2].when(
-      ok: (v) => v,
-      err: (e) => throw e,
-    );
+    final useCase = ref.watch(getForYouFeedUseCaseProvider);
+    final result = await useCase.call(null);
+    final feed = result.when(ok: (v) => v, err: (e) => throw e);
 
     return ForYouData(
-      recentlyPlayed: recentlyPlayed,
-      topTracks: topTracks,
-      dailyMix: dailyMix,
+      recentlyPlayed: feed.recentlyPlayed,
+      topTracks: feed.topTracks,
+      dailyMix: feed.dailyMix,
+      topTrackStats: feed.topTrackStats,
     );
   }
 

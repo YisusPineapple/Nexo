@@ -5,14 +5,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
+import '../../domain/entities/listening_stats.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/song.dart';
 import '../providers/for_you_provider.dart';
+import '../providers/listening_stats_providers.dart';
 import '../providers/playback_providers.dart';
+import '../theme/nexo_tokens.dart';
+import '../widgets/soft_card.dart';
+import '../widgets/song_context_menu.dart';
+import 'listening_rewind_screen.dart';
+import 'listening_statistics_screen.dart';
 import 'settings_screen.dart';
 
 class ForYouScreen extends ConsumerWidget {
   const ForYouScreen({super.key});
+
+  Future<void> _refreshAll(WidgetRef ref) async {
+    ref.invalidate(availableRewindPeriodsProvider);
+    ref.invalidate(listeningSummaryProvider(const StatsPeriod.sevenDays()));
+    await ref.read(forYouControllerProvider.notifier).refresh();
+  }
+
+  void _openStatistics(BuildContext context) {
+    unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => const ListeningStatisticsScreen(),
+        ),
+      ),
+    );
+  }
+
+  void _openSettings(BuildContext context) {
+    unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => const SettingsScreen(),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,19 +58,25 @@ class ForYouScreen extends ConsumerWidget {
         data: (data) {
           if (data.isEmpty) {
             return _EmptyState(
-              onRefresh: () => unawaited(
-                ref.read(forYouControllerProvider.notifier).refresh(),
-              ),
+              onRefresh: () => unawaited(_refreshAll(ref)),
+              onOpenStatistics: () => _openStatistics(context),
+              onOpenSettings: () => _openSettings(context),
             );
           }
-          return _ForYouContent(data: data, ref: ref);
+          return RefreshIndicator(
+            onRefresh: () => _refreshAll(ref),
+            child: _ForYouContent(
+              data: data,
+              ref: ref,
+              onOpenStatistics: () => _openStatistics(context),
+              onOpenSettings: () => _openSettings(context),
+            ),
+          );
         },
         loading: () => const _ForYouSkeleton(),
         error: (error, stack) => _ErrorState(
           error: error,
-          onRetry: () => unawaited(
-            ref.read(forYouControllerProvider.notifier).refresh(),
-          ),
+          onRetry: () => unawaited(_refreshAll(ref)),
         ),
       ),
     );
@@ -43,10 +84,17 @@ class ForYouScreen extends ConsumerWidget {
 }
 
 class _ForYouContent extends StatelessWidget {
-  const _ForYouContent({required this.data, required this.ref});
+  const _ForYouContent({
+    required this.data,
+    required this.ref,
+    required this.onOpenStatistics,
+    required this.onOpenSettings,
+  });
 
   final ForYouData data;
   final WidgetRef ref;
+  final VoidCallback onOpenStatistics;
+  final VoidCallback onOpenSettings;
 
   Future<void> _playList(
     BuildContext context,
@@ -67,9 +115,40 @@ class _ForYouContent extends StatelessWidget {
     }
   }
 
+  void _openContextMenu(BuildContext context, Song song) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => SongContextMenu(song: song),
+      ),
+    );
+  }
+
+  void _openRewind(BuildContext context, ListeningRewindPeriod period) {
+    unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ListeningRewindScreen(period: period),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final playCountById = <int, int>{
+      for (final stat in data.topTrackStats) stat.song.id.value: stat.playCount,
+    };
+    final rewindPeriods =
+        ref.watch(availableRewindPeriodsProvider).valueOrNull ??
+            const <ListeningRewindPeriod>[];
+    final sevenDaySummary = ref
+        .watch(listeningSummaryProvider(const StatsPeriod.sevenDays()))
+        .valueOrNull;
 
     return CustomScrollView(
       slivers: [
@@ -78,21 +157,20 @@ class _ForYouContent extends StatelessWidget {
           backgroundColor: Colors.transparent,
           actions: [
             IconButton(
+              tooltip: 'Listening Statistics',
+              icon: const Icon(Icons.bar_chart_rounded),
+              onPressed: onOpenStatistics,
+            ),
+            IconButton(
+              tooltip: 'Settings',
               icon: const Icon(PhosphorIconsRegular.gear),
-              onPressed: () => unawaited(
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsScreen(),
-                  ),
-                ),
-              ),
+              onPressed: onOpenSettings,
             ),
           ],
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -114,6 +192,25 @@ class _ForYouContent extends StatelessWidget {
             ),
           ),
         ),
+        if (rewindPeriods.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _ForYouRewindStrip(
+              periods: rewindPeriods,
+              onTap: (period) => _openRewind(context, period),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+        ],
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: _StatsOverviewBanner(
+              summary: sevenDaySummary,
+              onTap: onOpenStatistics,
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
         if (data.recentlyPlayed.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: _SectionHeader(
@@ -197,6 +294,7 @@ class _ForYouContent extends StatelessWidget {
                 return _VerticalSongTile(
                   song: song,
                   rank: index + 1,
+                  playCount: playCountById[song.id.value],
                   onTap: () => unawaited(
                     _playList(
                       context,
@@ -205,6 +303,7 @@ class _ForYouContent extends StatelessWidget {
                       const ManualQueueSource(),
                     ),
                   ),
+                  onMore: () => _openContextMenu(context, song),
                 );
               },
               childCount: data.topTracks.length,
@@ -225,6 +324,198 @@ class _ForYouContent extends StatelessWidget {
       return 'Good Afternoon';
     }
     return 'Good Evening';
+  }
+}
+
+class _ForYouRewindStrip extends StatelessWidget {
+  const _ForYouRewindStrip({
+    required this.periods,
+    required this.onTap,
+  });
+
+  final List<ListeningRewindPeriod> periods;
+  final ValueChanged<ListeningRewindPeriod> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 76,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: periods.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final period = periods[index];
+          final palette = _palette(period);
+          return SizedBox(
+            width: 138,
+            child: SoftCard(
+              color: palette.bg,
+              borderRadius: NexoTokens.radiusMedium,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              onTap: () => onTap(period),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _badge(period),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: palette.fg,
+                          height: 1.0,
+                        ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _label(period),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: palette.fg,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                      ),
+                      Icon(
+                        PhosphorIconsRegular.play,
+                        size: 13,
+                        color: palette.fg,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  ({Color bg, Color fg}) _palette(ListeningRewindPeriod period) {
+    switch (period) {
+      case ListeningRewindPeriod.weeks:
+        return (bg: const Color(0xFF8EA6FF), fg: const Color(0xFF13214A));
+      case ListeningRewindPeriod.quarter:
+        return (bg: const Color(0xFFFFCB2F), fg: const Color(0xFF2B2205));
+      case ListeningRewindPeriod.halfYear:
+        return (bg: const Color(0xFFFFB4CB), fg: const Color(0xFF4A0F2B));
+      case ListeningRewindPeriod.year:
+        return (bg: const Color(0xFFFF6A3D), fg: const Color(0xFF2A0C04));
+    }
+  }
+
+  String _badge(ListeningRewindPeriod period) {
+    switch (period) {
+      case ListeningRewindPeriod.weeks:
+        return '4W';
+      case ListeningRewindPeriod.quarter:
+        return '3M';
+      case ListeningRewindPeriod.halfYear:
+        return '6M';
+      case ListeningRewindPeriod.year:
+        return '${DateTime.now().year}';
+    }
+  }
+
+  String _label(ListeningRewindPeriod period) {
+    switch (period) {
+      case ListeningRewindPeriod.weeks:
+        return '4W Rewind';
+      case ListeningRewindPeriod.quarter:
+        return '3M Rewind';
+      case ListeningRewindPeriod.halfYear:
+        return '6M Rewind';
+      case ListeningRewindPeriod.year:
+        return 'Year Rewind';
+    }
+  }
+}
+
+class _StatsOverviewBanner extends StatelessWidget {
+  const _StatsOverviewBanner({
+    required this.summary,
+    required this.onTap,
+  });
+
+  final ListeningSummary? summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasRecent = summary != null && !summary!.isEmpty;
+    final topArtist = summary?.topArtists.firstOrNull;
+
+    return SoftCard(
+      color: colors.surfaceContainerLow,
+      borderRadius: NexoTokens.radiusMedium,
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.bar_chart_rounded,
+              color: colors.onPrimaryContainer,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Listening Statistics',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hasRecent
+                      ? '${_formatBannerDuration(summary!.totalDuration)} · '
+                          '${summary!.totalPlays} ${summary!.totalPlays == 1 ? 'play' : 'plays'}'
+                          '${topArtist != null ? ' · #1 ${topArtist.name}' : ''} (7D)'
+                      : 'Explore your listening history, ratios & top charts',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: colors.onSurfaceVariant,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatBannerDuration(Duration duration) {
+    final minutes = (duration.inMilliseconds / 60000).round();
+    if (minutes < 60) {
+      return '${minutes}m';
+    }
+    final hours = minutes ~/ 60;
+    final rem = minutes % 60;
+    return rem == 0 ? '${hours}h' : '${hours}h ${rem}m';
   }
 }
 
@@ -379,12 +670,16 @@ class _VerticalSongTile extends StatelessWidget {
   const _VerticalSongTile({
     required this.song,
     required this.rank,
+    this.playCount,
     required this.onTap,
+    required this.onMore,
   });
 
   final Song song;
   final int rank;
+  final int? playCount;
   final VoidCallback onTap;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -400,8 +695,12 @@ class _VerticalSongTile extends StatelessWidget {
       );
     }
 
+    final subtitleText = playCount != null && playCount! > 0
+        ? '${song.trackArtistId.value} · $playCount ${playCount == 1 ? 'play' : 'plays'}'
+        : song.trackArtistId.value;
+
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      contentPadding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: song.coverArtPath != null
@@ -423,16 +722,25 @@ class _VerticalSongTile extends StatelessWidget {
             theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
       ),
       subtitle: Text(
-        song.trackArtistId.value,
+        subtitleText,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Text(
-        '#$rank',
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.bold,
-        ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '#$rank',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.more_vert, size: 20),
+            onPressed: onMore,
+          ),
+        ],
       ),
       onTap: onTap,
     );
@@ -440,46 +748,77 @@ class _VerticalSongTile extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onRefresh});
+  const _EmptyState({
+    required this.onRefresh,
+    required this.onOpenStatistics,
+    required this.onOpenSettings,
+  });
 
   final VoidCallback onRefresh;
+  final VoidCallback onOpenStatistics;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              PhosphorIconsRegular.heartStraight,
-              size: 64,
-              color:
-                  Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar(
+          floating: true,
+          backgroundColor: Colors.transparent,
+          actions: [
+            IconButton(
+              tooltip: 'Listening Statistics',
+              icon: const Icon(Icons.bar_chart_rounded),
+              onPressed: onOpenStatistics,
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'Start building your musical footprint!',
-              style: TextStyle(fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Listen to songs and like your favorites to see your personal mixes here.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: onRefresh,
-              icon: const Icon(PhosphorIconsRegular.arrowsClockwise),
-              label: const Text('Refresh'),
+            IconButton(
+              tooltip: 'Settings',
+              icon: const Icon(PhosphorIconsRegular.gear),
+              onPressed: onOpenSettings,
             ),
           ],
         ),
-      ),
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.heartStraight,
+                    size: 64,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.5),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Start building your musical footprint!',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Listen to songs and like your favorites to see your personal mixes here.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: onRefresh,
+                    icon: const Icon(PhosphorIconsRegular.arrowsClockwise),
+                    label: const Text('Refresh'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
