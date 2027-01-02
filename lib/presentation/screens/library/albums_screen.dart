@@ -9,9 +9,11 @@ import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
 import '../../../domain/entities/song.dart';
 import '../../../domain/value_objects/album_id.dart';
+import '../../controllers/song_selection_controller.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
+import '../../widgets/multi_selection_bar.dart';
 import '../../widgets/soft_card.dart';
 
 class AlbumsScreen extends ConsumerStatefulWidget {
@@ -217,10 +219,12 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   final ScrollController _scrollController = ScrollController();
+  final SongSelectionController _selection = SongSelectionController();
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _selection.dispose();
     super.dispose();
   }
 
@@ -255,160 +259,241 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     final songCountLabel = widget.album.songCount == 1
         ? '1 song'
         : '${widget.album.songCount} songs';
+    final albumSource = AlbumQueueSource(
+      albumId: AlbumId(widget.album.id),
+      albumName: widget.album.name,
+    );
 
-    return Scaffold(
-      body: songsAsync.when(
-        data: (songs) {
-          return Scrollbar(
-            controller: _scrollController,
-            interactive: true,
-            thickness: 8,
-            radius: const Radius.circular(4),
-            child: CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-                SliverAppBar(
-                  expandedHeight: 300.0,
-                  pinned: true,
-                  stretch: true,
-                  backgroundColor: theme.colorScheme.surface,
-                  leading: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: CircleAvatar(
-                      backgroundColor:
-                          theme.colorScheme.surface.withValues(alpha: 0.6),
-                      child: const BackButton(),
-                    ),
-                  ),
-                  flexibleSpace: FlexibleSpaceBar(
-                    titlePadding: const EdgeInsets.only(
-                      left: 64,
-                      right: 16,
-                      bottom: 16,
-                    ),
-                    title: Text(
-                      widget.album.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                        shadows: [
-                          Shadow(
-                            color: theme.colorScheme.surface,
-                            blurRadius: 12,
-                          ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    background: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (widget.album.coverArtPath != null)
-                          Image.file(
-                            File(widget.album.coverArtPath!),
-                            fit: BoxFit.cover,
-                            cacheWidth: cacheHeaderSize,
-                            errorBuilder: (_, __, ___) =>
-                                _AlbumHeaderFallback(theme: theme),
-                          )
-                        else
-                          _AlbumHeaderFallback(theme: theme),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                theme.colorScheme.surface
-                                    .withValues(alpha: 0.2),
-                                theme.colorScheme.surface,
-                              ],
-                              stops: const [0.5, 0.8, 1.0],
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        body: songsAsync.when(
+          data: (songs) {
+            return Column(
+              children: [
+                Expanded(
+                  child: Scrollbar(
+                    controller: _scrollController,
+                    interactive: true,
+                    thickness: 8,
+                    radius: const Radius.circular(4),
+                    child: CustomScrollView(
+                      controller: _scrollController,
+                      slivers: [
+                        SliverAppBar(
+                          expandedHeight: 300.0,
+                          pinned: true,
+                          stretch: true,
+                          backgroundColor: theme.colorScheme.surface,
+                          leading: Padding(
+                            padding: const EdgeInsets.all(8.0),
+                            child: CircleAvatar(
+                              backgroundColor: theme.colorScheme.surface
+                                  .withValues(alpha: 0.6),
+                              child: const BackButton(),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.album.artist,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                songCountLabel,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FloatingActionButton(
-                          onPressed: () => unawaited(_playAlbumSongs(songs, 0)),
-                          elevation: 0,
-                          child: const Icon(PhosphorIconsFill.play),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                SliverFixedExtentList(
-                  itemExtent: 72.0,
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final song = songs[index];
-                      return ListTile(
-                        leading: SizedBox(
-                          width: 32,
-                          child: Center(
-                            child: Text(
-                              song.trackNumber?.toString() ?? '-',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                          flexibleSpace: FlexibleSpaceBar(
+                            titlePadding: const EdgeInsets.only(
+                              left: 64,
+                              right: 16,
+                              bottom: 16,
+                            ),
+                            title: Text(
+                              widget.album.name,
+                              style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.onSurface,
+                                shadows: [
+                                  Shadow(
+                                    color: theme.colorScheme.surface,
+                                    blurRadius: 12,
+                                  ),
+                                ],
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            background: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (widget.album.coverArtPath != null)
+                                  Image.file(
+                                    File(widget.album.coverArtPath!),
+                                    fit: BoxFit.cover,
+                                    cacheWidth: cacheHeaderSize,
+                                    errorBuilder: (_, __, ___) =>
+                                        _AlbumHeaderFallback(theme: theme),
+                                  )
+                                else
+                                  _AlbumHeaderFallback(theme: theme),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.transparent,
+                                        theme.colorScheme.surface
+                                            .withValues(alpha: 0.2),
+                                        theme.colorScheme.surface,
+                                      ],
+                                      stops: const [0.5, 0.8, 1.0],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        title: Text(
-                          song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.album.artist,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                          color: theme.colorScheme.primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        songCountLabel,
+                                        style:
+                                            theme.textTheme.bodySmall?.copyWith(
+                                          color: theme
+                                              .colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                FloatingActionButton(
+                                  onPressed: () =>
+                                      unawaited(_playAlbumSongs(songs, 0)),
+                                  elevation: 0,
+                                  child: const Icon(PhosphorIconsFill.play),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        subtitle: Text(
-                          song.trackArtistId.value,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        SliverFixedExtentList(
+                          itemExtent: 72.0,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              final song = songs[index];
+                              return ListenableBuilder(
+                                listenable: _selection,
+                                builder: (context, _) {
+                                  final isSelected =
+                                      _selection.isSelected(song.id.value);
+                                  final selectionActive = _selection.isActive;
+                                  final colors = theme.colorScheme;
+                                  return ListTile(
+                                    selected: isSelected,
+                                    selectedTileColor: colors.primaryContainer
+                                        .withValues(alpha: 0.28),
+                                    leading: SizedBox(
+                                      width: 32,
+                                      child: Center(
+                                        child: selectionActive
+                                            ? Container(
+                                                width: 24,
+                                                height: 24,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: isSelected
+                                                      ? colors.primary
+                                                      : Colors.transparent,
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? colors.primary
+                                                        : colors.outline,
+                                                    width: 1.5,
+                                                  ),
+                                                ),
+                                                child: isSelected
+                                                    ? Icon(
+                                                        Icons.check_rounded,
+                                                        size: 16,
+                                                        color: colors.onPrimary,
+                                                      )
+                                                    : null,
+                                              )
+                                            : Text(
+                                                song.trackNumber?.toString() ??
+                                                    '-',
+                                                style: theme
+                                                    .textTheme.bodyMedium
+                                                    ?.copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                    title: Text(
+                                      song.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      song.trackArtistId.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onTap: () {
+                                      final consumed = _selection.handleTap(
+                                        song,
+                                        index,
+                                        songAt: (i) =>
+                                            (i >= 0 && i < songs.length)
+                                                ? songs[i]
+                                                : null,
+                                        totalCount: songs.length,
+                                      );
+                                      if (!consumed) {
+                                        unawaited(
+                                          _playAlbumSongs(songs, index),
+                                        );
+                                      }
+                                    },
+                                    onLongPress: () =>
+                                        _selection.handleLongPress(song, index),
+                                  );
+                                },
+                              );
+                            },
+                            childCount: songs.length,
+                          ),
                         ),
-                        onTap: () => unawaited(_playAlbumSongs(songs, index)),
-                      );
-                    },
-                    childCount: songs.length,
+                        const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                      ],
+                    ),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                MultiSelectionBar(
+                  controller: _selection,
+                  onSelectAll: () => _selection.selectAll(songs),
+                  queueSource: albumSource,
+                  queueIdPrefix: 'album_${widget.album.id}',
+                ),
               ],
-            ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('Error: $e')),
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, st) => Center(child: Text('Error: $e')),
+        ),
       ),
     );
   }

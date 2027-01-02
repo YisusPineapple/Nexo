@@ -9,8 +9,10 @@ import '../../core/utils/artist_splitter.dart';
 import '../../domain/entities/library_aggregates.dart';
 import '../../domain/entities/queue_source.dart';
 import '../../domain/entities/song.dart';
+import '../controllers/song_selection_controller.dart';
 import '../providers/library_providers.dart';
 import '../providers/playback_providers.dart';
+import '../widgets/multi_selection_bar.dart';
 import '../widgets/song_context_menu.dart';
 import 'library/albums_screen.dart';
 import 'library/artists_screen.dart';
@@ -26,6 +28,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   late final TextEditingController _searchController;
+  final SongSelectionController _selection = SongSelectionController();
   Timer? _debounce;
 
   @override
@@ -40,12 +43,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void dispose() {
     _debounce?.cancel();
     _searchController.dispose();
+    _selection.dispose();
     super.dispose();
   }
 
   void _onQueryChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
+      _selection.clear();
       ref.read(globalSearchQueryProvider.notifier).state = value;
     });
   }
@@ -53,6 +58,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void _clearSearch() {
     _debounce?.cancel();
     _searchController.clear();
+    _selection.clear();
     ref.read(globalSearchQueryProvider.notifier).state = '';
   }
 
@@ -156,241 +162,329 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final searchAsync = ref.watch(globalSearchResultsProvider);
     final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _searchController,
-                builder: (context, value, _) {
-                  return TextField(
-                    controller: _searchController,
-                    onChanged: _onQueryChanged,
-                    autofocus: false,
-                    decoration: InputDecoration(
-                      hintText: 'Search songs, artists, albums...',
-                      prefixIcon:
-                          const Icon(PhosphorIconsRegular.magnifyingGlass),
-                      suffixIcon: (value.text.isNotEmpty || query.isNotEmpty)
-                          ? IconButton(
-                              icon: const Icon(PhosphorIconsRegular.x),
-                              onPressed: _clearSearch,
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide.none,
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _searchController,
+                  builder: (context, value, _) {
+                    return TextField(
+                      controller: _searchController,
+                      onChanged: _onQueryChanged,
+                      autofocus: false,
+                      decoration: InputDecoration(
+                        hintText: 'Search songs, artists, albums...',
+                        prefixIcon:
+                            const Icon(PhosphorIconsRegular.magnifyingGlass),
+                        suffixIcon: (value.text.isNotEmpty || query.isNotEmpty)
+                            ? IconButton(
+                                icon: const Icon(PhosphorIconsRegular.x),
+                                onPressed: _clearSearch,
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-            Expanded(
-              child: query.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            PhosphorIconsRegular.magnifyingGlass,
-                            size: 64,
-                            color: theme.colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.5),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Find your music',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+              Expanded(
+                child: query.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              PhosphorIconsRegular.magnifyingGlass,
+                              size: 64,
+                              color: theme.colorScheme.onSurfaceVariant
+                                  .withValues(alpha: 0.5),
                             ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : searchAsync.when(
-                      data: (results) {
-                        final songs = results.songs;
-                        final displayArtists =
-                            _resolveDisplayArtists(results.artists, query);
-                        final albums = results.albums;
-
-                        if (songs.isEmpty &&
-                            displayArtists.isEmpty &&
-                            albums.isEmpty) {
-                          return const Center(child: Text('No results found.'));
-                        }
-
-                        return CustomScrollView(
-                          slivers: [
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 8),
-                            ),
-                            if (displayArtists.isNotEmpty) ...[
-                              SliverToBoxAdapter(
-                                child: _SearchSectionHeader(
-                                  title: 'Artists',
-                                  theme: theme,
-                                ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Find your music',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
                               ),
-                              SliverList.builder(
-                                itemCount: displayArtists.length,
-                                itemBuilder: (context, index) {
-                                  final artistName = displayArtists[index];
-                                  return ListTile(
-                                    leading: const CircleAvatar(
-                                      child: Icon(PhosphorIconsRegular.user),
-                                    ),
-                                    title: Text(artistName),
-                                    subtitle: const Text('Artist'),
-                                    onTap: () {
-                                      final summary = _buildArtistSummary(
-                                        artistName,
-                                        songs,
-                                      );
-                                      unawaited(
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => ArtistDetailScreen(
-                                              artist: summary,
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
-                              const SliverToBoxAdapter(child: Divider()),
-                            ],
-                            if (albums.isNotEmpty) ...[
-                              SliverToBoxAdapter(
-                                child: _SearchSectionHeader(
-                                  title: 'Albums',
-                                  theme: theme,
-                                ),
-                              ),
-                              SliverList.builder(
-                                itemCount: albums.length,
-                                itemBuilder: (context, index) {
-                                  final albumName = albums[index];
-                                  return ListTile(
-                                    leading: Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme
-                                            .surfaceContainerHighest,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child:
-                                          const Icon(PhosphorIconsRegular.disc),
-                                    ),
-                                    title: Text(
-                                      albumName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: const Text('Album'),
-                                    onTap: () {
-                                      final summary =
-                                          _buildAlbumSummary(albumName, songs);
-                                      unawaited(
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => AlbumDetailScreen(
-                                              album: summary,
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
-                              const SliverToBoxAdapter(child: Divider()),
-                            ],
-                            if (songs.isNotEmpty) ...[
-                              SliverToBoxAdapter(
-                                child: _SearchSectionHeader(
-                                  title: 'Songs',
-                                  theme: theme,
-                                ),
-                              ),
-                              SliverFixedExtentList.builder(
-                                itemExtent: _searchSongItemExtent,
-                                itemCount: songs.length,
-                                itemBuilder: (context, index) {
-                                  final song = songs[index];
-                                  return ListTile(
-                                    leading: ClipRRect(
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: song.coverArtPath != null
-                                          ? Image.file(
-                                              File(song.coverArtPath!),
-                                              width: 48,
-                                              height: 48,
-                                              fit: BoxFit.cover,
-                                              cacheWidth: cacheSize,
-                                              errorBuilder: (_, __, ___) =>
-                                                  _SearchSongArtFallback(
-                                                theme: theme,
-                                              ),
-                                            )
-                                          : _SearchSongArtFallback(
-                                              theme: theme,
-                                            ),
-                                    ),
-                                    title: Text(
-                                      song.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Text(
-                                      song.trackArtistId.value,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    trailing: IconButton(
-                                      icon: const Icon(
-                                        PhosphorIconsRegular.dotsThreeVertical,
-                                      ),
-                                      onPressed: () {
-                                        unawaited(
-                                          showModalBottomSheet<void>(
-                                            context: context,
-                                            backgroundColor: Colors.transparent,
-                                            isScrollControlled: true,
-                                            builder: (_) =>
-                                                SongContextMenu(song: song),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                    onTap: () => unawaited(
-                                      _playSearchSongs(songs, index),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 8),
                             ),
                           ],
-                        );
-                      },
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (e, st) => Center(child: Text('Error: $e')),
-                    ),
-            ),
-          ],
+                        ),
+                      )
+                    : searchAsync.when(
+                        data: (results) {
+                          final songs = results.songs;
+                          final displayArtists =
+                              _resolveDisplayArtists(results.artists, query);
+                          final albums = results.albums;
+
+                          if (songs.isEmpty &&
+                              displayArtists.isEmpty &&
+                              albums.isEmpty) {
+                            return const Center(
+                              child: Text('No results found.'),
+                            );
+                          }
+
+                          return Column(
+                            children: [
+                              Expanded(
+                                child: CustomScrollView(
+                                  slivers: [
+                                    const SliverToBoxAdapter(
+                                      child: SizedBox(height: 8),
+                                    ),
+                                    if (displayArtists.isNotEmpty) ...[
+                                      SliverToBoxAdapter(
+                                        child: _SearchSectionHeader(
+                                          title: 'Artists',
+                                          theme: theme,
+                                        ),
+                                      ),
+                                      SliverList.builder(
+                                        itemCount: displayArtists.length,
+                                        itemBuilder: (context, index) {
+                                          final artistName =
+                                              displayArtists[index];
+                                          return ListTile(
+                                            leading: const CircleAvatar(
+                                              child: Icon(
+                                                PhosphorIconsRegular.user,
+                                              ),
+                                            ),
+                                            title: Text(artistName),
+                                            subtitle: const Text('Artist'),
+                                            onTap: () {
+                                              final summary =
+                                                  _buildArtistSummary(
+                                                artistName,
+                                                songs,
+                                              );
+                                              unawaited(
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute<void>(
+                                                    builder: (_) =>
+                                                        ArtistDetailScreen(
+                                                      artist: summary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          );
+                                        },
+                                      ),
+                                      const SliverToBoxAdapter(
+                                          child: Divider()),
+                                    ],
+                                    if (albums.isNotEmpty) ...[
+                                      SliverToBoxAdapter(
+                                        child: _SearchSectionHeader(
+                                          title: 'Albums',
+                                          theme: theme,
+                                        ),
+                                      ),
+                                      SliverList.builder(
+                                        itemCount: albums.length,
+                                        itemBuilder: (context, index) {
+                                          final albumName = albums[index];
+                                          return ListTile(
+                                            leading: Container(
+                                              width: 48,
+                                              height: 48,
+                                              decoration: BoxDecoration(
+                                                color: theme.colorScheme
+                                                    .surfaceContainerHighest,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: const Icon(
+                                                PhosphorIconsRegular.disc,
+                                              ),
+                                            ),
+                                            title: Text(
+                                              albumName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            subtitle: const Text('Album'),
+                                            onTap: () {
+                                              final summary =
+                                                  _buildAlbumSummary(
+                                                albumName,
+                                                songs,
+                                              );
+                                              unawaited(
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute<void>(
+                                                    builder: (_) =>
+                                                        AlbumDetailScreen(
+                                                      album: summary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          );
+                                        },
+                                      ),
+                                      const SliverToBoxAdapter(
+                                          child: Divider()),
+                                    ],
+                                    if (songs.isNotEmpty) ...[
+                                      SliverToBoxAdapter(
+                                        child: _SearchSectionHeader(
+                                          title: 'Songs',
+                                          theme: theme,
+                                        ),
+                                      ),
+                                      SliverFixedExtentList.builder(
+                                        itemExtent: _searchSongItemExtent,
+                                        itemCount: songs.length,
+                                        itemBuilder: (context, index) {
+                                          final song = songs[index];
+                                          return ListenableBuilder(
+                                            listenable: _selection,
+                                            builder: (context, _) {
+                                              final isSelected = _selection
+                                                  .isSelected(song.id.value);
+                                              final selectionActive =
+                                                  _selection.isActive;
+
+                                              final art = ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                child: song.coverArtPath != null
+                                                    ? Image.file(
+                                                        File(
+                                                          song.coverArtPath!,
+                                                        ),
+                                                        width: 48,
+                                                        height: 48,
+                                                        fit: BoxFit.cover,
+                                                        cacheWidth: cacheSize,
+                                                        errorBuilder: (_, __,
+                                                                ___) =>
+                                                            _SearchSongArtFallback(
+                                                          theme: theme,
+                                                        ),
+                                                      )
+                                                    : _SearchSongArtFallback(
+                                                        theme: theme,
+                                                      ),
+                                              );
+
+                                              return ListTile(
+                                                selected: isSelected,
+                                                selectedTileColor: theme
+                                                    .colorScheme
+                                                    .primaryContainer
+                                                    .withValues(alpha: 0.28),
+                                                leading: SelectableSongLeading(
+                                                  isSelected: isSelected,
+                                                  selectionActive:
+                                                      selectionActive,
+                                                  child: art,
+                                                ),
+                                                title: Text(
+                                                  song.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                subtitle: Text(
+                                                  song.trackArtistId.value,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                trailing: selectionActive
+                                                    ? null
+                                                    : IconButton(
+                                                        icon: const Icon(
+                                                          PhosphorIconsRegular
+                                                              .dotsThreeVertical,
+                                                        ),
+                                                        onPressed: () {
+                                                          unawaited(
+                                                            showModalBottomSheet<
+                                                                void>(
+                                                              context: context,
+                                                              backgroundColor:
+                                                                  Colors
+                                                                      .transparent,
+                                                              isScrollControlled:
+                                                                  true,
+                                                              builder: (_) =>
+                                                                  SongContextMenu(
+                                                                song: song,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        },
+                                                      ),
+                                                onTap: () {
+                                                  final consumed =
+                                                      _selection.handleTap(
+                                                    song,
+                                                    index,
+                                                    songAt: (i) => (i >= 0 &&
+                                                            i < songs.length)
+                                                        ? songs[i]
+                                                        : null,
+                                                    totalCount: songs.length,
+                                                  );
+                                                  if (!consumed) {
+                                                    unawaited(
+                                                      _playSearchSongs(
+                                                        songs,
+                                                        index,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                                onLongPress: () =>
+                                                    _selection.handleLongPress(
+                                                  song,
+                                                  index,
+                                                ),
+                                              );
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                    const SliverToBoxAdapter(
+                                      child: SizedBox(height: 8),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              MultiSelectionBar(
+                                controller: _selection,
+                                onSelectAll: () => _selection.selectAll(songs),
+                                queueIdPrefix: 'search_selection',
+                              ),
+                            ],
+                          );
+                        },
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (e, st) => Center(child: Text('Error: $e')),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -8,9 +8,11 @@ import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
 import '../../../domain/entities/song.dart';
 import '../../../domain/entities/song_sort_option.dart';
+import '../../controllers/song_selection_controller.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
+import '../../widgets/multi_selection_bar.dart';
 import '../../widgets/soft_card.dart';
 
 const double _genreCardHeight = 88.0;
@@ -126,6 +128,14 @@ class GenreDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen> {
+  final SongSelectionController _selection = SongSelectionController();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
   Future<void> _playFromRow(Song song) async {
     final getSongs = ref.read(getSongsByGenreUseCaseProvider);
     final result = await getSongs((
@@ -155,13 +165,38 @@ class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen> {
     }
   }
 
+  void _selectLoadedSongs(GroupedSongsWindowState state) {
+    final loaded = <Song>[];
+    for (var i = 0; i < state.totalCount; i++) {
+      final song = state.songAt(i);
+      if (song != null) {
+        loaded.add(song);
+      }
+    }
+    _selection.selectAll(loaded);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(genreSongsProvider(widget.genre.name));
 
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.genre.name)),
-      body: _buildBody(state),
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        appBar: AppBar(title: Text(widget.genre.name)),
+        body: Column(
+          children: [
+            Expanded(child: _buildBody(state)),
+            MultiSelectionBar(
+              controller: _selection,
+              selectAllLabel: 'Select loaded',
+              onSelectAll: () => _selectLoadedSongs(state),
+              queueSource: GenreQueueSource(genreName: widget.genre.name),
+              queueIdPrefix: 'genre_${widget.genre.name}',
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -196,6 +231,8 @@ class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen> {
       return const Center(child: Text('No songs found.'));
     }
 
+    final theme = Theme.of(context);
+
     return ListView.builder(
       itemExtent: 72.0,
       itemCount: state.totalCount,
@@ -213,18 +250,48 @@ class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen> {
           return const _GenreSongPlaceholder();
         }
 
-        return ListTile(
-          title: Text(
-            song.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            song.trackArtistId.value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          onTap: () => unawaited(_playFromRow(song)),
+        return ListenableBuilder(
+          listenable: _selection,
+          builder: (context, _) {
+            final isSelected = _selection.isSelected(song.id.value);
+            return ListTile(
+              selected: isSelected,
+              selectedTileColor:
+                  theme.colorScheme.primaryContainer.withValues(alpha: 0.28),
+              leading: _selection.isActive
+                  ? SelectableSongLeading(
+                      isSelected: isSelected,
+                      selectionActive: true,
+                      child: const SizedBox(
+                        width: 48,
+                        height: 48,
+                      ),
+                    )
+                  : null,
+              title: Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                song.trackArtistId.value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () {
+                final consumed = _selection.handleTap(
+                  song,
+                  index,
+                  songAt: state.songAt,
+                  totalCount: state.totalCount,
+                );
+                if (!consumed) {
+                  unawaited(_playFromRow(song));
+                }
+              },
+              onLongPress: () => _selection.handleLongPress(song, index),
+            );
+          },
         );
       },
     );

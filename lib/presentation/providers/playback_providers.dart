@@ -773,6 +773,92 @@ class PlaybackController extends AsyncNotifier<PlaybackQueue?> {
     );
   }
 
+  Future<({int added, int skipped, String? error})> addSongsNext(
+    List<Song> songs,
+  ) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return (added: 0, skipped: 0, error: 'No active queue.');
+    }
+    if (songs.isEmpty) {
+      return (added: 0, skipped: 0, error: null);
+    }
+
+    var added = 0;
+    var skipped = 0;
+    final err = await _mutateQueue(
+      currentQueue.id,
+      (q) {
+        var working = q;
+        added = 0;
+        skipped = 0;
+        for (final song in songs.reversed) {
+          final res = working.withSongAddedNext(song);
+          if (res.isOk) {
+            working = res.valueOrNull!;
+            added++;
+          } else {
+            skipped++;
+          }
+        }
+        if (added == 0) {
+          return const Err(
+            ValidationFailure('All selected songs are already in this queue.'),
+          );
+        }
+        return Ok(working);
+      },
+      syncAudio: true,
+    );
+    if (err != null) {
+      return (added: 0, skipped: skipped, error: err);
+    }
+    return (added: added, skipped: skipped, error: null);
+  }
+
+  Future<({int added, int skipped, String? error})> addSongsLast(
+    List<Song> songs,
+  ) async {
+    final currentQueue = state.valueOrNull;
+    if (currentQueue == null) {
+      return (added: 0, skipped: 0, error: 'No active queue.');
+    }
+    if (songs.isEmpty) {
+      return (added: 0, skipped: 0, error: null);
+    }
+
+    var added = 0;
+    var skipped = 0;
+    final err = await _mutateQueue(
+      currentQueue.id,
+      (q) {
+        var working = q;
+        added = 0;
+        skipped = 0;
+        for (final song in songs) {
+          final res = working.withSongAddedLast(song);
+          if (res.isOk) {
+            working = res.valueOrNull!;
+            added++;
+          } else {
+            skipped++;
+          }
+        }
+        if (added == 0) {
+          return const Err(
+            ValidationFailure('All selected songs are already in this queue.'),
+          );
+        }
+        return Ok(working);
+      },
+      syncAudio: true,
+    );
+    if (err != null) {
+      return (added: 0, skipped: skipped, error: err);
+    }
+    return (added: added, skipped: skipped, error: null);
+  }
+
   Future<String?> removeSongAt(int index) async {
     final currentQueue = state.valueOrNull;
     if (currentQueue == null) {

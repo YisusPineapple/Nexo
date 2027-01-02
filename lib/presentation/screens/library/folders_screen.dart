@@ -6,9 +6,11 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../../../domain/entities/library_aggregates.dart';
 import '../../../domain/entities/queue_source.dart';
+import '../../controllers/song_selection_controller.dart';
 import '../../providers/grouped_library_providers.dart';
 import '../../providers/playback_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
+import '../../widgets/multi_selection_bar.dart';
 import '../../widgets/soft_card.dart';
 
 const double _folderRowExtent = 76.0;
@@ -123,76 +125,138 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
   }
 }
 
-class FolderDetailScreen extends ConsumerWidget {
+class FolderDetailScreen extends ConsumerStatefulWidget {
   const FolderDetailScreen({super.key, required this.folder});
 
   final FolderSummary folder;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final songsAsync = ref.watch(folderSongsProvider(folder.path));
+  ConsumerState<FolderDetailScreen> createState() => _FolderDetailScreenState();
+}
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(folder.name, style: Theme.of(context).textTheme.titleMedium),
-            Text(
-              folder.path,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-          ],
+class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
+  final SongSelectionController _selection = SongSelectionController();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final songsAsync = ref.watch(folderSongsProvider(widget.folder.path));
+    final folderSource = FolderQueueSource(
+      folderPath: widget.folder.path,
+      folderName: widget.folder.name,
+    );
+    final theme = Theme.of(context);
+
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.folder.name, style: theme.textTheme.titleMedium),
+              Text(
+                widget.folder.path,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      body: songsAsync.when(
-        data: (songs) {
-          if (songs.isEmpty) {
-            return const Center(child: Text('No songs found.'));
-          }
-          return ListView.builder(
-            itemExtent: 72.0,
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              return ListTile(
-                leading: const Icon(PhosphorIconsRegular.fileAudio),
-                title: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  song.trackArtistId.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () async {
-                  final error = await ref
-                      .read(playbackControllerProvider.notifier)
-                      .playSongs(
-                        queueIdStr: 'folder_${folder.path}',
-                        songs: songs,
-                        startIndex: index,
-                        source: FolderQueueSource(
-                          folderPath: folder.path,
-                          folderName: folder.name,
-                        ),
+        body: songsAsync.when(
+          data: (songs) {
+            if (songs.isEmpty) {
+              return const Center(child: Text('No songs found.'));
+            }
+            return Column(
+              children: [
+                Expanded(
+                  child: ListView.builder(
+                    itemExtent: 72.0,
+                    itemCount: songs.length,
+                    itemBuilder: (context, index) {
+                      final song = songs[index];
+                      return ListenableBuilder(
+                        listenable: _selection,
+                        builder: (context, _) {
+                          final isSelected =
+                              _selection.isSelected(song.id.value);
+                          return ListTile(
+                            selected: isSelected,
+                            selectedTileColor: theme
+                                .colorScheme.primaryContainer
+                                .withValues(alpha: 0.28),
+                            leading: SelectableSongLeading(
+                              isSelected: isSelected,
+                              selectionActive: _selection.isActive,
+                              child: const SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: Icon(PhosphorIconsRegular.fileAudio),
+                              ),
+                            ),
+                            title: Text(
+                              song.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              song.trackArtistId.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () async {
+                              final consumed = _selection.handleTap(
+                                song,
+                                index,
+                                songAt: (i) => (i >= 0 && i < songs.length)
+                                    ? songs[i]
+                                    : null,
+                                totalCount: songs.length,
+                              );
+                              if (consumed) {
+                                return;
+                              }
+                              final error = await ref
+                                  .read(playbackControllerProvider.notifier)
+                                  .playSongs(
+                                    queueIdStr: 'folder_${widget.folder.path}',
+                                    songs: songs,
+                                    startIndex: index,
+                                    source: folderSource,
+                                  );
+                              if (error != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(error)),
+                                );
+                              }
+                            },
+                            onLongPress: () =>
+                                _selection.handleLongPress(song, index),
+                          );
+                        },
                       );
-                  if (error != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(error)),
-                    );
-                  }
-                },
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('Error: $e')),
+                    },
+                  ),
+                ),
+                MultiSelectionBar(
+                  controller: _selection,
+                  onSelectAll: () => _selection.selectAll(songs),
+                  queueSource: folderSource,
+                  queueIdPrefix: 'folder_${widget.folder.name}',
+                ),
+              ],
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, st) => Center(child: Text('Error: $e')),
+        ),
       ),
     );
   }

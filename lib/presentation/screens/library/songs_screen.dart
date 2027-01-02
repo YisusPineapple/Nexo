@@ -8,11 +8,13 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../domain/entities/queue_source.dart';
 import '../../../domain/entities/song.dart';
 import '../../../domain/entities/song_sort_option.dart';
+import '../../controllers/song_selection_controller.dart';
 import '../../providers/library_providers.dart';
 import '../../providers/playback_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/songs_window_provider.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
+import '../../widgets/multi_selection_bar.dart';
 import '../../widgets/song_context_menu.dart';
 
 const double _songRowExtent = 72;
@@ -46,6 +48,7 @@ class SongsScreen extends ConsumerStatefulWidget {
 class _SongsScreenState extends ConsumerState<SongsScreen> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  final _selection = SongSelectionController();
   Timer? _debounce;
 
   @override
@@ -53,12 +56,14 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
     _debounce?.cancel();
     _searchController.dispose();
     _scrollController.dispose();
+    _selection.dispose();
     super.dispose();
   }
 
   void _onQueryChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
+      _selection.clear();
       ref.read(songSearchQueryProvider.notifier).state = value;
     });
   }
@@ -66,6 +71,7 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
   void _clearSearch() {
     _debounce?.cancel();
     _searchController.clear();
+    _selection.clear();
     ref.read(songSearchQueryProvider.notifier).state = '';
   }
 
@@ -76,15 +82,6 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
   }
 
   /// Loads the full sorted+filtered list for playback queue construction.
-  /// The playback engine needs the entire queue, not just the visible
-  /// window; this is a one-shot read, independent of the paginated
-  /// [SongsWindowState] used for rendering.
-  ///
-  /// Reads the repository directly, matching how
-  /// `grouped_library_providers.dart` already consumes
-  /// `watchSongsByAlbum/Artist/Folder`. Uses `Result.valueOrNull` rather
-  /// than throwing — a failure degrades gracefully to a one-song queue
-  /// instead of surfacing an exception to the UI.
   Future<void> _playFromRow(Song song) async {
     final repo = ref.read(songRepositoryProvider);
     final sort = ref.read(songSortProvider);
@@ -133,6 +130,17 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
     );
   }
 
+  void _selectLoadedSongs(SongsWindowState state) {
+    final loaded = <Song>[];
+    for (var i = 0; i < state.totalCount; i++) {
+      final song = state.songAt(i);
+      if (song != null) {
+        loaded.add(song);
+      }
+    }
+    _selection.selectAll(loaded);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(songsWindowProvider);
@@ -145,77 +153,93 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
         : const <(String, int)>[];
     final theme = Theme.of(context);
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _searchController,
-                      builder: (context, value, _) {
-                        return TextField(
-                          controller: _searchController,
-                          onChanged: _onQueryChanged,
-                          decoration: InputDecoration(
-                            hintText: 'Search songs, artists, albums',
-                            prefixIcon: const Icon(
-                              PhosphorIconsRegular.magnifyingGlass,
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) {
+                          return TextField(
+                            controller: _searchController,
+                            onChanged: _onQueryChanged,
+                            decoration: InputDecoration(
+                              hintText: 'Search songs, artists, albums',
+                              prefixIcon: const Icon(
+                                PhosphorIconsRegular.magnifyingGlass,
+                              ),
+                              suffixIcon: value.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(PhosphorIconsRegular.x),
+                                      tooltip: 'Clear search',
+                                      onPressed: _clearSearch,
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: theme
+                                  .colorScheme.surfaceContainerHighest
+                                  .withValues(alpha: 0.5),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                borderSide: BorderSide.none,
+                              ),
+                              contentPadding: EdgeInsets.zero,
                             ),
-                            suffixIcon: value.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(PhosphorIconsRegular.x),
-                                    tooltip: 'Clear search',
-                                    onPressed: _clearSearch,
-                                  )
-                                : null,
-                            filled: true,
-                            fillColor: theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.5),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        );
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: Icon(
+                        sortConfig.isAscending
+                            ? PhosphorIconsRegular.sortAscending
+                            : PhosphorIconsRegular.sortDescending,
+                      ),
+                      tooltip: 'Toggle Order',
+                      onPressed: () {
+                        _selection.clear();
+                        ref.read(songSortProvider.notifier).state = sortConfig
+                            .copyWith(isAscending: !sortConfig.isAscending);
                       },
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: Icon(
-                      sortConfig.isAscending
-                          ? PhosphorIconsRegular.sortAscending
-                          : PhosphorIconsRegular.sortDescending,
+                    PopupMenuButton<SongSortOption>(
+                      initialValue: sortConfig.option,
+                      tooltip: 'Sort by',
+                      icon: const Icon(PhosphorIconsRegular.arrowsDownUp),
+                      onSelected: (option) {
+                        _selection.clear();
+                        ref.read(songSortProvider.notifier).state =
+                            sortConfig.copyWith(option: option);
+                      },
+                      itemBuilder: (context) => [
+                        for (final option in SongSortOption.values)
+                          PopupMenuItem(
+                            value: option,
+                            child: Text(option.label),
+                          ),
+                      ],
                     ),
-                    tooltip: 'Toggle Order',
-                    onPressed: () {
-                      ref.read(songSortProvider.notifier).state = sortConfig
-                          .copyWith(isAscending: !sortConfig.isAscending);
-                    },
-                  ),
-                  PopupMenuButton<SongSortOption>(
-                    initialValue: sortConfig.option,
-                    tooltip: 'Sort by',
-                    icon: const Icon(PhosphorIconsRegular.arrowsDownUp),
-                    onSelected: (option) => ref
-                        .read(songSortProvider.notifier)
-                        .state = sortConfig.copyWith(option: option),
-                    itemBuilder: (context) => [
-                      for (final option in SongSortOption.values)
-                        PopupMenuItem(value: option, child: Text(option.label)),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Expanded(child: _buildBody(state, sections)),
-          ],
+              Expanded(child: _buildBody(state, sections)),
+              MultiSelectionBar(
+                controller: _selection,
+                selectAllLabel: 'Select loaded',
+                onSelectAll: () => _selectLoadedSongs(state),
+                queueIdPrefix: 'songs_selection',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -256,10 +280,6 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
       itemBuilder: (context, index) {
         final song = state.songAt(index);
         if (song == null) {
-          // Placeholder row: its page is not in the LRU yet. Schedule
-          // the load AFTER the current frame — calling `loadPage`
-          // synchronously from `itemBuilder` mutates provider state
-          // mid-build, which Riverpod forbids.
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) {
               return;
@@ -271,18 +291,34 @@ class _SongsScreenState extends ConsumerState<SongsScreen> {
           return const _SongRowPlaceholder();
         }
 
-        return _SongRow(
-          song: song,
-          durationLabel: _formatDuration(song.duration),
-          onTap: () => unawaited(_playFromRow(song)),
-          onShowMenu: () => _showContextMenu(song),
+        return ListenableBuilder(
+          listenable: _selection,
+          builder: (context, _) {
+            final isSelected = _selection.isSelected(song.id.value);
+            return _SongRow(
+              song: song,
+              durationLabel: _formatDuration(song.duration),
+              isSelected: isSelected,
+              selectionActive: _selection.isActive,
+              onTap: () {
+                final consumed = _selection.handleTap(
+                  song,
+                  index,
+                  songAt: state.songAt,
+                  totalCount: state.totalCount,
+                );
+                if (!consumed) {
+                  unawaited(_playFromRow(song));
+                }
+              },
+              onLongPress: () => _selection.handleLongPress(song, index),
+              onShowMenu: () => _showContextMenu(song),
+            );
+          },
         );
       },
     );
 
-    // AlphabeticalScrollView in SQL mode: `sectionIndex` is non-null,
-    // so the widget never falls back to computing a per-index section
-    // key from the full list.
     return AlphabeticalScrollView(
       controller: _scrollController,
       itemExtent: _songRowExtent,
@@ -296,13 +332,19 @@ class _SongRow extends StatelessWidget {
   const _SongRow({
     required this.song,
     required this.durationLabel,
+    required this.isSelected,
+    required this.selectionActive,
     required this.onTap,
+    required this.onLongPress,
     required this.onShowMenu,
   });
 
   final Song song;
   final String durationLabel;
+  final bool isSelected;
+  final bool selectionActive;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
   final VoidCallback onShowMenu;
 
   @override
@@ -310,19 +352,28 @@ class _SongRow extends StatelessWidget {
     final theme = Theme.of(context);
     final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
 
+    final art = ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: song.coverArtPath != null
+          ? Image.file(
+              File(song.coverArtPath!),
+              width: 48,
+              height: 48,
+              fit: BoxFit.cover,
+              cacheWidth: cacheSize,
+              errorBuilder: (_, __, ___) => _SongRowArtFallback(theme: theme),
+            )
+          : _SongRowArtFallback(theme: theme),
+    );
+
     return ListTile(
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: song.coverArtPath != null
-            ? Image.file(
-                File(song.coverArtPath!),
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                cacheWidth: cacheSize,
-                errorBuilder: (_, __, ___) => _SongRowArtFallback(theme: theme),
-              )
-            : _SongRowArtFallback(theme: theme),
+      selected: isSelected,
+      selectedTileColor:
+          theme.colorScheme.primaryContainer.withValues(alpha: 0.28),
+      leading: SelectableSongLeading(
+        isSelected: isSelected,
+        selectionActive: selectionActive,
+        child: art,
       ),
       title: Text(
         song.title,
@@ -334,11 +385,14 @@ class _SongRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: IconButton(
-        icon: const Icon(PhosphorIconsRegular.dotsThreeVertical),
-        onPressed: onShowMenu,
-      ),
+      trailing: selectionActive
+          ? null
+          : IconButton(
+              icon: const Icon(PhosphorIconsRegular.dotsThreeVertical),
+              onPressed: onShowMenu,
+            ),
       onTap: onTap,
+      onLongPress: onLongPress,
     );
   }
 }
@@ -359,10 +413,6 @@ class _SongRowArtFallback extends StatelessWidget {
   }
 }
 
-/// Static skeleton for rows whose page is not yet in the LRU. No
-/// animation, no `CustomPainter`, no shimmer: the intent is a low-cost
-/// visual placeholder that keeps the list's scroll physics intact and
-/// signals "loading" without burning CPU on the target hardware.
 class _SongRowPlaceholder extends StatelessWidget {
   const _SongRowPlaceholder();
 

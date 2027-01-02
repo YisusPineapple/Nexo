@@ -9,9 +9,12 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/error/failures.dart';
 import '../../../domain/entities/playlist.dart';
 import '../../../domain/entities/queue_source.dart';
+import '../../../domain/entities/song.dart';
+import '../../controllers/song_selection_controller.dart';
 import '../../providers/playback_providers.dart';
 import '../../providers/playlist_providers.dart';
 import '../../widgets/alphabetical_scroll_view.dart';
+import '../../widgets/multi_selection_bar.dart';
 
 enum _PlaylistAction { rename, export, delete }
 
@@ -362,16 +365,71 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
   }
 }
 
-class PlaylistDetailScreen extends ConsumerWidget {
+class PlaylistDetailScreen extends ConsumerStatefulWidget {
   const PlaylistDetailScreen({super.key, required this.playlist});
 
   final Playlist playlist;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final songsAsync = ref.watch(playlistSongsProvider(playlist.id.value));
+  ConsumerState<PlaylistDetailScreen> createState() =>
+      _PlaylistDetailScreenState();
+}
+
+class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
+  final SongSelectionController _selection = SongSelectionController();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
+  Future<void> _removeSelectedSongs(
+    List<Song> allSongs,
+    List<Song> selectedSongs,
+  ) async {
+    final selectedIds = selectedSongs.map((s) => s.id.value).toSet();
+    final positions = <int>[];
+    for (var i = 0; i < allSongs.length; i++) {
+      if (selectedIds.contains(allSongs[i].id.value)) {
+        positions.add(i);
+      }
+    }
+    if (positions.isEmpty) {
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await ref
+        .read(playlistControllerProvider)
+        .removeSongsAtPositions(widget.playlist.id.value, positions);
+    if (!mounted) {
+      return;
+    }
+    if (err != null) {
+      messenger.showSnackBar(SnackBar(content: Text(err)));
+    } else {
+      final count = positions.length;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Removed $count ${count == 1 ? 'song' : 'songs'} from ${widget.playlist.name}',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final songsAsync =
+        ref.watch(playlistSongsProvider(widget.playlist.id.value));
     final theme = Theme.of(context);
     final cacheSize = (48 * MediaQuery.devicePixelRatioOf(context)).round();
+    final playlistSource = PlaylistQueueSource(
+      playlistId: widget.playlist.id.value,
+      playlistName: widget.playlist.name,
+    );
 
     Widget fallback() {
       return Container(
@@ -382,114 +440,174 @@ class PlaylistDetailScreen extends ConsumerWidget {
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(playlist.name)),
-      body: songsAsync.when(
-        data: (songs) {
-          if (songs.isEmpty) {
-            return const Center(child: Text('This playlist is empty.'));
-          }
-          return ListView.builder(
-            itemExtent: 72.0,
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              return Dismissible(
-                key: ValueKey('${song.id.value}_$index'),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  color: theme.colorScheme.error,
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Icon(
-                    PhosphorIconsRegular.trash,
-                    color: theme.colorScheme.onError,
-                  ),
-                ),
-                onDismissed: (_) async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final controller = ref.read(playlistControllerProvider);
-                  final error =
-                      await controller.removeSong(playlist.id.value, index);
-                  if (error != null) {
-                    messenger.showSnackBar(SnackBar(content: Text(error)));
-                    return;
-                  }
+    return MultiSelectionShortcuts(
+      controller: _selection,
+      child: Scaffold(
+        appBar: AppBar(title: Text(widget.playlist.name)),
+        body: songsAsync.when(
+          data: (songs) {
+            if (songs.isEmpty) {
+              return const Center(child: Text('This playlist is empty.'));
+            }
+            return Column(
+              children: [
+                Expanded(
+                  child: ListView.builder(
+                    itemExtent: 72.0,
+                    itemCount: songs.length,
+                    itemBuilder: (context, index) {
+                      final song = songs[index];
+                      return ListenableBuilder(
+                        listenable: _selection,
+                        builder: (context, _) {
+                          final isSelected =
+                              _selection.isSelected(song.id.value);
+                          final selectionActive = _selection.isActive;
 
-                  messenger.hideCurrentSnackBar();
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Removed "${song.title}"'),
-                      action: SnackBarAction(
-                        label: 'Undo',
-                        onPressed: () async {
-                          final undoError = await controller.restoreSong(
-                            playlist.id.value,
-                            song.id.value,
-                            index,
+                          final art = ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: song.coverArtPath != null
+                                ? Image.file(
+                                    File(song.coverArtPath!),
+                                    width: 48,
+                                    height: 48,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: cacheSize,
+                                    errorBuilder: (_, __, ___) => fallback(),
+                                  )
+                                : fallback(),
                           );
-                          if (undoError != null) {
-                            messenger.showSnackBar(
-                              SnackBar(content: Text(undoError)),
-                            );
+
+                          final tile = ListTile(
+                            selected: isSelected,
+                            selectedTileColor: theme
+                                .colorScheme.primaryContainer
+                                .withValues(alpha: 0.28),
+                            leading: SelectableSongLeading(
+                              isSelected: isSelected,
+                              selectionActive: selectionActive,
+                              child: art,
+                            ),
+                            title: Text(
+                              song.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              song.trackArtistId.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () async {
+                              final consumed = _selection.handleTap(
+                                song,
+                                index,
+                                songAt: (i) => (i >= 0 && i < songs.length)
+                                    ? songs[i]
+                                    : null,
+                                totalCount: songs.length,
+                              );
+                              if (consumed) {
+                                return;
+                              }
+                              final error = await ref
+                                  .read(playbackControllerProvider.notifier)
+                                  .playSongs(
+                                    queueIdStr:
+                                        'playlist_${widget.playlist.id.value}',
+                                    songs: songs,
+                                    startIndex: index,
+                                    source: playlistSource,
+                                  );
+                              if (error != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(error)),
+                                );
+                              }
+                            },
+                            onLongPress: () =>
+                                _selection.handleLongPress(song, index),
+                          );
+
+                          final key = ValueKey('${song.id.value}_$index');
+                          if (selectionActive) {
+                            return KeyedSubtree(key: key, child: tile);
                           }
+
+                          return Dismissible(
+                            key: key,
+                            direction: DismissDirection.endToStart,
+                            background: Container(
+                              color: theme.colorScheme.error,
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.only(right: 16),
+                              child: Icon(
+                                PhosphorIconsRegular.trash,
+                                color: theme.colorScheme.onError,
+                              ),
+                            ),
+                            onDismissed: (_) async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final controller =
+                                  ref.read(playlistControllerProvider);
+                              final error = await controller.removeSong(
+                                widget.playlist.id.value,
+                                index,
+                              );
+                              if (error != null) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(error)),
+                                );
+                                return;
+                              }
+
+                              messenger.hideCurrentSnackBar();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('Removed "${song.title}"'),
+                                  action: SnackBarAction(
+                                    label: 'Undo',
+                                    onPressed: () async {
+                                      final undoError =
+                                          await controller.restoreSong(
+                                        widget.playlist.id.value,
+                                        song.id.value,
+                                        index,
+                                      );
+                                      if (undoError != null) {
+                                        messenger.showSnackBar(
+                                          SnackBar(content: Text(undoError)),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ),
+                              );
+                            },
+                            child: tile,
+                          );
                         },
-                      ),
-                    ),
-                  );
-                },
-                child: ListTile(
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: song.coverArtPath != null
-                        ? Image.file(
-                            File(song.coverArtPath!),
-                            width: 48,
-                            height: 48,
-                            fit: BoxFit.cover,
-                            cacheWidth: cacheSize,
-                            errorBuilder: (_, __, ___) => fallback(),
-                          )
-                        : fallback(),
-                  ),
-                  title: Text(
-                    song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    song.trackArtistId.value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () async {
-                    final error = await ref
-                        .read(playbackControllerProvider.notifier)
-                        .playSongs(
-                          queueIdStr: 'playlist_${playlist.id.value}',
-                          songs: songs,
-                          startIndex: index,
-                          source: PlaylistQueueSource(
-                            playlistId: playlist.id.value,
-                            playlistName: playlist.name,
-                          ),
-                        );
-                    if (error != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(error)),
                       );
-                    }
-                  },
+                    },
+                  ),
                 ),
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) {
-          final msg = e is Failure ? e.message : e.toString();
-          return Center(child: Text('Error: $msg'));
-        },
+                MultiSelectionBar(
+                  controller: _selection,
+                  onSelectAll: () => _selection.selectAll(songs),
+                  queueSource: playlistSource,
+                  queueIdPrefix: 'playlist_${widget.playlist.id.value}',
+                  onRemoveSelected: (selected) =>
+                      _removeSelectedSongs(songs, selected),
+                ),
+              ],
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, st) {
+            final msg = e is Failure ? e.message : e.toString();
+            return Center(child: Text('Error: $msg'));
+          },
+        ),
       ),
     );
   }
