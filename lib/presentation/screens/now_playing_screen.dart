@@ -916,7 +916,8 @@ class _LyricsControlsSheet extends ConsumerWidget {
               title: const Text('Blur inactive lines'),
               subtitle: isEco
                   ? const Text(
-                      'Disabled while Eco performance profile is active')
+                      'Disabled while Eco performance profile is active',
+                    )
                   : null,
               value: prefs.lyricsBlurEnabled,
               onChanged: isEco
@@ -1525,10 +1526,10 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
             : 0.0;
 
     final double itemExtent = switch (prefs.lyricsFontSize) {
-          LyricsFontSize.small => 100.0,
-          LyricsFontSize.medium => 120.0,
-          LyricsFontSize.large => 150.0,
-          LyricsFontSize.extraLarge => 180.0,
+          LyricsFontSize.small => 108.0,
+          LyricsFontSize.medium => 132.0,
+          LyricsFontSize.large => 162.0,
+          LyricsFontSize.extraLarge => 196.0,
         } +
         extraExtent;
 
@@ -1695,7 +1696,7 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                         ? Wrap(
                             alignment: wrapAlignment,
                             spacing: 5,
-                            runSpacing: 8,
+                            runSpacing: 4,
                             children: [
                               for (var i = 0; i < line.segments.length; i++)
                                 _LyricSegmentChip(
@@ -1716,7 +1717,7 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                                   : theme.colorScheme.onSurface
                                       .withValues(alpha: 0.5),
                               fontSize: baseFontSize,
-                              height: 1.4,
+                              height: 1.3,
                             ),
                             textAlign: textAlign,
                           );
@@ -1860,7 +1861,7 @@ class _LyricSegmentChip extends StatelessWidget {
             ? theme.colorScheme.primary
             : theme.colorScheme.onSurface.withValues(alpha: 0.5),
         fontSize: fontSize,
-        height: 2.0,
+        height: 1.25,
       ),
       child: Text(segment.text),
     );

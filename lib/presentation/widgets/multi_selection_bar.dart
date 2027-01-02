@@ -11,8 +11,10 @@ import '../controllers/song_selection_controller.dart';
 import '../providers/playback_providers.dart';
 import 'add_to_playlist_dialog.dart';
 
-/// Wraps a screen subtree so pressing `Escape` clears active multi-selection.
-class MultiSelectionShortcuts extends StatelessWidget {
+/// Listens for `Escape` at the [HardwareKeyboard] level so clearing active
+/// multi-selection works on desktop even when clicking a `ListTile` does not
+/// grant keyboard focus to the list subtree.
+class MultiSelectionShortcuts extends StatefulWidget {
   const MultiSelectionShortcuts({
     super.key,
     required this.controller,
@@ -23,17 +25,47 @@ class MultiSelectionShortcuts extends StatelessWidget {
   final Widget child;
 
   @override
+  State<MultiSelectionShortcuts> createState() =>
+      _MultiSelectionShortcutsState();
+}
+
+class _MultiSelectionShortcutsState extends State<MultiSelectionShortcuts> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    super.dispose();
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (!mounted ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    if (!widget.controller.isActive) {
+      return false;
+    }
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!isCurrentRoute) {
+      return false;
+    }
+    final focusWidget = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focusWidget is EditableText) {
+      return false;
+    }
+    widget.controller.clear();
+    return true;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (controller.isActive) {
-            controller.clear();
-          }
-        },
-      },
-      child: child,
-    );
+    return widget.child;
   }
 }
 
