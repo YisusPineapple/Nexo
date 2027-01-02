@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.app.NotificationManagerCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -30,6 +31,8 @@ class MainActivity : AudioServiceActivity() {
             "io.github.yisus.nexo/performance_metrics"
         private const val AUDIO_CAPABILITIES_CHANNEL =
             "io.github.yisus.nexo/audio_capabilities"
+        private const val WAKELOCK_CHANNEL =
+            "io.github.yisus.nexo/screen_wakelock"
         // Must match AudioServiceConfig.androidNotificationChannelId in lib/main.dart (v7)
         // so Notification Diagnostics inspects the active channel without orphaning user settings.
         private const val AUDIO_CHANNEL_ID =
@@ -119,6 +122,24 @@ class MainActivity : AudioServiceActivity() {
                                     result.success(supported)
                                 }
                             }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WAKELOCK_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        mainHandler.post {
+                            if (enabled) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                            result.success(true)
                         }
                     }
                     else -> result.notImplemented()

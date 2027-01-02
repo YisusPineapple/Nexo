@@ -15,6 +15,7 @@ import '../providers/app_preferences_provider.dart';
 import '../providers/lyrics_provider.dart';
 import '../providers/playback_providers.dart';
 import '../providers/user_metrics_providers.dart';
+import '../services/screen_wake_service.dart';
 import '../widgets/animated_interaction_button.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/queue_tab_strip.dart';
@@ -40,6 +41,26 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _showLyrics = false;
   bool _isFullScreen = false;
+  bool? _lastWakeLockApplied;
+  int? _autoFullscreenTriggeredSongId;
+
+  @override
+  void dispose() {
+    if (_lastWakeLockApplied == true) {
+      unawaited(ScreenWakeService.setKeepScreenOn(false));
+    }
+    super.dispose();
+  }
+
+  void _syncWakeLock(bool desired) {
+    if (_lastWakeLockApplied == desired) {
+      return;
+    }
+    _lastWakeLockApplied = desired;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(ScreenWakeService.setKeepScreenOn(desired));
+    });
+  }
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
@@ -51,6 +72,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     setState(() {
       _isFullScreen = !_isFullScreen;
     });
+  }
+
+  void _showLyricsControlsSheet(BuildContext context) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (_) => const _LyricsControlsSheet(),
+      ),
+    );
   }
 
   void _showLiveCrossfadeSheet(BuildContext context, String outgoingTitle) {
@@ -121,6 +156,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final queue = ref.watch(playbackControllerProvider).valueOrNull;
     final isPlaying = ref.watch(playingStreamProvider).valueOrNull ?? false;
     final sleepTimer = ref.watch(sleepTimerProvider).valueOrNull;
+    final keepScreenOn = ref.watch(lyricsKeepScreenOnProvider);
+    final showCoverBeside = ref.watch(lyricsShowCoverBesideProvider);
+    final autoFullScreen = ref.watch(lyricsAutoFullScreenProvider);
+
     final isMixing = ref.watch(
       transitionStateProvider
           .select((s) => s.valueOrNull?.isCrossfading ?? false),
@@ -133,6 +172,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
 
     final currentSong = queue?.currentSong;
+    _syncWakeLock(_showLyrics && keepScreenOn && currentSong != null);
+
+    ref.listen(lyricsProvider, (_, next) {
+      final songId = currentSong?.id.value;
+      final hasLines = (next.valueOrNull ?? const []).isNotEmpty;
+      if (_showLyrics &&
+          autoFullScreen &&
+          hasLines &&
+          songId != null &&
+          _autoFullscreenTriggeredSongId != songId &&
+          !_isFullScreen) {
+        _autoFullscreenTriggeredSongId = songId;
+        setState(() {
+          _isFullScreen = true;
+        });
+      }
+    });
 
     if (queue == null || currentSong == null) {
       return Scaffold(
@@ -230,10 +286,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             ),
             tooltip: _showLyrics ? 'Show Cover' : 'Show Lyrics',
             onPressed: () {
+              final nextShow = !_showLyrics;
+              final hasLyrics =
+                  (ref.read(lyricsProvider).valueOrNull ?? const []).isNotEmpty;
               setState(() {
-                _showLyrics = !_showLyrics;
-                if (!_showLyrics) {
+                _showLyrics = nextShow;
+                if (!nextShow) {
                   _isFullScreen = false;
+                } else if (autoFullScreen && hasLyrics) {
+                  _autoFullscreenTriggeredSongId = currentSong.id.value;
+                  _isFullScreen = true;
                 }
               });
             },
@@ -263,6 +325,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ? _LyricsView(
                   key: const ValueKey('lyrics'),
                   onToggleFullScreen: _toggleFullScreen,
+                  onOpenControls: () => _showLyricsControlsSheet(context),
                   isFullScreen: _isFullScreen,
                 )
               : _CoverArtView(
@@ -273,226 +336,247 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ),
     );
 
-    final controlsWidget = RepaintBoundary(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RepaintBoundary(
-                      child: MarqueeText(
-                        text: currentSong.title,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
+    Widget buildControlsWidget({required bool showSideMiniCover}) {
+      final miniCacheSize =
+          (72 * MediaQuery.devicePixelRatioOf(context)).round();
+      return RepaintBoundary(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              children: [
+                if (showSideMiniCover) ...[
+                  _MiniCoverThumb(
+                    coverArtPath: currentSong.coverArtPath,
+                    cacheSize: miniCacheSize,
+                  ),
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      RepaintBoundary(
+                        child: MarqueeText(
+                          text: currentSong.title,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      currentSong.trackArtistId.value,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      const SizedBox(height: 4),
+                      Text(
+                        currentSong.trackArtistId.value,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    ],
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedInteractionButton(
+                      key: ValueKey('dislike_${currentSong.id.value}'),
+                      icon: interaction == InteractionType.dislike
+                          ? PhosphorIconsFill.heartBreak
+                          : PhosphorIconsRegular.heartBreak,
+                      color: interaction == InteractionType.dislike
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                      isActive: interaction == InteractionType.dislike,
+                      showBurst: false,
+                      onPressed: () => unawaited(
+                        ref
+                            .read(userMetricsControllerProvider)
+                            .toggleInteraction(
+                              currentSong.id.value.toString(),
+                              ItemType.song,
+                              InteractionType.dislike,
+                            ),
+                      ),
+                    ),
+                    AnimatedInteractionButton(
+                      key: ValueKey('like_${currentSong.id.value}'),
+                      icon: interaction == InteractionType.like
+                          ? PhosphorIconsFill.heart
+                          : PhosphorIconsRegular.heart,
+                      color: interaction == InteractionType.like
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                      isActive: interaction == InteractionType.like,
+                      showBurst: true,
+                      onPressed: () => unawaited(
+                        ref
+                            .read(userMetricsControllerProvider)
+                            .toggleInteraction(
+                              currentSong.id.value.toString(),
+                              ItemType.song,
+                              InteractionType.like,
+                            ),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedInteractionButton(
-                    key: ValueKey('dislike_${currentSong.id.value}'),
-                    icon: interaction == InteractionType.dislike
-                        ? PhosphorIconsFill.heartBreak
-                        : PhosphorIconsRegular.heartBreak,
-                    color: interaction == InteractionType.dislike
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                    isActive: interaction == InteractionType.dislike,
-                    showBurst: false,
-                    onPressed: () => unawaited(
-                      ref.read(userMetricsControllerProvider).toggleInteraction(
-                            currentSong.id.value.toString(),
-                            ItemType.song,
-                            InteractionType.dislike,
-                          ),
-                    ),
-                  ),
-                  AnimatedInteractionButton(
-                    key: ValueKey('like_${currentSong.id.value}'),
-                    icon: interaction == InteractionType.like
-                        ? PhosphorIconsFill.heart
-                        : PhosphorIconsRegular.heart,
-                    color: interaction == InteractionType.like
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                    isActive: interaction == InteractionType.like,
-                    showBurst: true,
-                    onPressed: () => unawaited(
-                      ref.read(userMetricsControllerProvider).toggleInteraction(
-                            currentSong.id.value.toString(),
-                            ItemType.song,
-                            InteractionType.like,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          SizedBox(
-            height: 32,
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: isMixing
-                    ? Material(
-                        key: ValueKey(mixingLabel),
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          onTap: () => _showLiveCrossfadeSheet(
-                            context,
-                            currentSong.title,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+              ],
+            ),
+            SizedBox(
+              height: 32,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: isMixing
+                      ? Material(
+                          key: ValueKey(mixingLabel),
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            onTap: () => _showLiveCrossfadeSheet(
+                              context,
+                              currentSong.title,
                             ),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer
-                                  .withValues(alpha: 0.75),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  PhosphorIconsRegular.waveSine,
-                                  size: 14,
-                                  color: theme.colorScheme.onPrimaryContainer,
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    mixingLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color:
-                                          theme.colorScheme.onPrimaryContainer,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primaryContainer
+                                    .withValues(alpha: 0.75),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    PhosphorIconsRegular.waveSine,
+                                    size: 14,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      mixingLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: theme
+                                            .colorScheme.onPrimaryContainer,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  PhosphorIconsRegular.caretUp,
-                                  size: 12,
-                                  color: theme.colorScheme.onPrimaryContainer,
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    PhosphorIconsRegular.caretUp,
+                                    size: 12,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      )
-                    : const SizedBox.shrink(),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ),
             ),
-          ),
-          _PlaybackProgress(fallbackDuration: currentSong.duration),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              IconButton(
-                icon: const Icon(PhosphorIconsRegular.shuffle),
-                color: queue.shuffleEnabled
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
-                onPressed: () => unawaited(
-                  ref.read(playbackControllerProvider.notifier).toggleShuffle(),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(PhosphorIconsFill.skipBack),
-                iconSize: 40,
-                color: theme.colorScheme.onSurface,
-                onPressed: () => unawaited(
-                  ref.read(playbackControllerProvider.notifier).skipPrevious(),
-                ),
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.primaryContainer,
-                  boxShadow: [
-                    BoxShadow(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: IconButton(
-                  padding: const EdgeInsets.all(20),
-                  iconSize: 40,
-                  color: theme.colorScheme.onPrimaryContainer,
+            _PlaybackProgress(fallbackDuration: currentSong.duration),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                IconButton(
+                  icon: const Icon(PhosphorIconsRegular.shuffle),
+                  color: queue.shuffleEnabled
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
                   onPressed: () => unawaited(
                     ref
                         .read(playbackControllerProvider.notifier)
-                        .togglePlayPause(),
-                  ),
-                  icon: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (child, anim) => RotationTransition(
-                      turns: Tween<double>(begin: 0.8, end: 1.0).animate(anim),
-                      child: ScaleTransition(scale: anim, child: child),
-                    ),
-                    child: Icon(
-                      isPlaying
-                          ? PhosphorIconsFill.pause
-                          : PhosphorIconsFill.play,
-                      key: ValueKey(isPlaying),
-                    ),
+                        .toggleShuffle(),
                   ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(PhosphorIconsFill.skipForward),
-                iconSize: 40,
-                color: theme.colorScheme.onSurface,
-                onPressed: () => unawaited(
-                  ref.read(playbackControllerProvider.notifier).skipNext(),
+                IconButton(
+                  icon: const Icon(PhosphorIconsFill.skipBack),
+                  iconSize: 40,
+                  color: theme.colorScheme.onSurface,
+                  onPressed: () => unawaited(
+                    ref
+                        .read(playbackControllerProvider.notifier)
+                        .skipPrevious(),
+                  ),
                 ),
-              ),
-              IconButton(
-                icon: Icon(
-                  queue.repeatMode == RepeatMode.one
-                      ? PhosphorIconsRegular.repeatOnce
-                      : PhosphorIconsRegular.repeat,
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: theme.colorScheme.primaryContainer,
+                    boxShadow: [
+                      BoxShadow(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.3),
+                        blurRadius: 16,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: IconButton(
+                    padding: const EdgeInsets.all(20),
+                    iconSize: 40,
+                    color: theme.colorScheme.onPrimaryContainer,
+                    onPressed: () => unawaited(
+                      ref
+                          .read(playbackControllerProvider.notifier)
+                          .togglePlayPause(),
+                    ),
+                    icon: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, anim) => RotationTransition(
+                        turns:
+                            Tween<double>(begin: 0.8, end: 1.0).animate(anim),
+                        child: ScaleTransition(scale: anim, child: child),
+                      ),
+                      child: Icon(
+                        isPlaying
+                            ? PhosphorIconsFill.pause
+                            : PhosphorIconsFill.play,
+                        key: ValueKey(isPlaying),
+                      ),
+                    ),
+                  ),
                 ),
-                color: queue.repeatMode != RepeatMode.off
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
-                onPressed: () => unawaited(
-                  ref
-                      .read(playbackControllerProvider.notifier)
-                      .toggleRepeatMode(),
+                IconButton(
+                  icon: const Icon(PhosphorIconsFill.skipForward),
+                  iconSize: 40,
+                  color: theme.colorScheme.onSurface,
+                  onPressed: () => unawaited(
+                    ref.read(playbackControllerProvider.notifier).skipNext(),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+                IconButton(
+                  icon: Icon(
+                    queue.repeatMode == RepeatMode.one
+                        ? PhosphorIconsRegular.repeatOnce
+                        : PhosphorIconsRegular.repeat,
+                  ),
+                  color: queue.repeatMode != RepeatMode.off
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                  onPressed: () => unawaited(
+                    ref
+                        .read(playbackControllerProvider.notifier)
+                        .toggleRepeatMode(),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       body: Container(
@@ -563,7 +647,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                         32,
                                         32,
                                       ),
-                                      child: controlsWidget,
+                                      child: buildControlsWidget(
+                                        showSideMiniCover:
+                                            _showLyrics && showCoverBeside,
+                                      ),
                                     ),
                                   ),
                           ),
@@ -608,7 +695,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               child: Column(
                                 children: [
                                   const SizedBox(height: 40),
-                                  controlsWidget,
+                                  buildControlsWidget(showSideMiniCover: false),
                                   const SizedBox(height: 32),
                                 ],
                               ),
@@ -619,6 +706,224 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               }
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniCoverThumb extends StatelessWidget {
+  const _MiniCoverThumb({
+    required this.coverArtPath,
+    required this.cacheSize,
+  });
+
+  final String? coverArtPath;
+  final int cacheSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget fallback() {
+      return Container(
+        width: 72,
+        height: 72,
+        color: colors.surfaceContainerHighest,
+        child: Icon(
+          PhosphorIconsRegular.musicNotes,
+          color: colors.onSurfaceVariant,
+          size: 28,
+        ),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: coverArtPath != null
+          ? Image.file(
+              File(coverArtPath!),
+              width: 72,
+              height: 72,
+              fit: BoxFit.cover,
+              cacheWidth: cacheSize,
+              errorBuilder: (_, __, ___) => fallback(),
+            )
+          : fallback(),
+    );
+  }
+}
+
+class _LyricsControlsSheet extends ConsumerWidget {
+  const _LyricsControlsSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final prefs = ref.watch(appPreferencesProvider);
+    final prefsNotifier = ref.read(appPreferencesProvider.notifier);
+    final keepScreenOn = ref.watch(lyricsKeepScreenOnProvider);
+    final showCoverBeside = ref.watch(lyricsShowCoverBesideProvider);
+    final autoFullScreen = ref.watch(lyricsAutoFullScreenProvider);
+    final romanMode = ref.watch(lyricsRomanizationModeProvider);
+    final isEco = prefs.performanceProfile == PerformanceProfile.eco;
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color:
+                      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Text(
+              'Lyrics View & Text Controls',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Text size', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<LyricsFontSize>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: LyricsFontSize.small, label: Text('S')),
+                ButtonSegment(value: LyricsFontSize.medium, label: Text('M')),
+                ButtonSegment(value: LyricsFontSize.large, label: Text('L')),
+                ButtonSegment(
+                  value: LyricsFontSize.extraLarge,
+                  label: Text('XL'),
+                ),
+              ],
+              selected: {prefs.lyricsFontSize},
+              onSelectionChanged: (sel) => unawaited(
+                prefsNotifier.updateLyricsFontSize(sel.first),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Alignment', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<LyricsAlignment>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: LyricsAlignment.left,
+                  label: Text('Left'),
+                ),
+                ButtonSegment(
+                  value: LyricsAlignment.center,
+                  label: Text('Center'),
+                ),
+                ButtonSegment(
+                  value: LyricsAlignment.right,
+                  label: Text('Right'),
+                ),
+                ButtonSegment(
+                  value: LyricsAlignment.justify,
+                  label: Text('Justify'),
+                ),
+              ],
+              selected: {prefs.lyricsAlignment},
+              onSelectionChanged: (sel) => unawaited(
+                prefsNotifier.updateLyricsAlignment(sel.first),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Romanization', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<LyricsRomanizationMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: LyricsRomanizationMode.off,
+                  label: Text('Off'),
+                ),
+                ButtonSegment(
+                  value: LyricsRomanizationMode.subtitle,
+                  label: Text('Subtitle'),
+                ),
+                ButtonSegment(
+                  value: LyricsRomanizationMode.main,
+                  label: Text('Main line'),
+                ),
+              ],
+              selected: {romanMode},
+              onSelectionChanged: (sel) {
+                ref.read(lyricsRomanizationModeProvider.notifier).state =
+                    sel.first;
+              },
+            ),
+            const SizedBox(height: 14),
+            Text('Sync offset', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            const Center(child: _OffsetControls()),
+            const SizedBox(height: 8),
+            const Divider(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Keep screen on'),
+              subtitle: const Text(
+                'Prevent screen sleep on Android while viewing lyrics',
+              ),
+              value: keepScreenOn,
+              onChanged: (val) {
+                ref.read(lyricsKeepScreenOnProvider.notifier).state = val;
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Album art beside lyrics'),
+              subtitle: const Text(
+                'Show cover thumbnail on wide / desktop layouts',
+              ),
+              value: showCoverBeside,
+              onChanged: (val) {
+                ref.read(lyricsShowCoverBesideProvider.notifier).state = val;
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Automatic fullscreen lyrics'),
+              subtitle: const Text(
+                'Expand lyrics automatically when lyrics are available',
+              ),
+              value: autoFullScreen,
+              onChanged: (val) {
+                ref.read(lyricsAutoFullScreenProvider.notifier).state = val;
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Word-by-word highlight'),
+              value: prefs.lyricsHighlightWords,
+              onChanged: (val) => unawaited(
+                prefsNotifier.toggleLyricsHighlightWords(val),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Blur inactive lines'),
+              subtitle: isEco
+                  ? const Text(
+                      'Disabled while Eco performance profile is active')
+                  : null,
+              value: prefs.lyricsBlurEnabled,
+              onChanged: isEco
+                  ? null
+                  : (val) => unawaited(prefsNotifier.toggleLyricsBlur(val)),
+            ),
+          ],
         ),
       ),
     );
@@ -1183,10 +1488,12 @@ class _LyricsView extends ConsumerStatefulWidget {
   const _LyricsView({
     super.key,
     required this.onToggleFullScreen,
+    required this.onOpenControls,
     required this.isFullScreen,
   });
 
   final VoidCallback onToggleFullScreen;
+  final VoidCallback onOpenControls;
   final bool isFullScreen;
 
   @override
@@ -1209,13 +1516,21 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
     final lines = ref.watch(lyricsProvider).valueOrNull ?? const [];
     final currentIndex = ref.watch(currentLyricIndexProvider);
     final activeSegment = ref.watch(currentLyricSegmentProvider);
+    final romanMode = ref.watch(lyricsRomanizationModeProvider);
+
+    final hasRomanization = lines.any((l) => l.romanization != null);
+    final extraExtent =
+        (hasRomanization && romanMode == LyricsRomanizationMode.subtitle)
+            ? 24.0
+            : 0.0;
 
     final double itemExtent = switch (prefs.lyricsFontSize) {
-      LyricsFontSize.small => 100.0,
-      LyricsFontSize.medium => 120.0,
-      LyricsFontSize.large => 150.0,
-      LyricsFontSize.extraLarge => 180.0,
-    };
+          LyricsFontSize.small => 100.0,
+          LyricsFontSize.medium => 120.0,
+          LyricsFontSize.large => 150.0,
+          LyricsFontSize.extraLarge => 180.0,
+        } +
+        extraExtent;
 
     ref.listen<int>(currentLyricIndexProvider, (previous, next) {
       if (previous != next &&
@@ -1271,37 +1586,53 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
     };
 
     if (lines.isEmpty) {
-      return GestureDetector(
-        onTap: widget.onToggleFullScreen,
-        child: Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            color: theme.colorScheme.surfaceContainerHighest
-                .withValues(alpha: 0.5),
-          ),
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  PhosphorIconsRegular.microphoneStage,
-                  size: 48,
-                  color: theme.colorScheme.primary.withValues(alpha: 0.5),
+      return Stack(
+        children: [
+          GestureDetector(
+            onTap: widget.onToggleFullScreen,
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.5),
+              ),
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      PhosphorIconsRegular.microphoneStage,
+                      size: 48,
+                      color: theme.colorScheme.primary.withValues(alpha: 0.5),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'No lyrics found.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'No lyrics found.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IconButton(
+              icon: Icon(
+                Icons.tune_rounded,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              tooltip: 'Lyrics settings',
+              onPressed: widget.onOpenControls,
+            ),
+          ),
+        ],
       );
     }
 
@@ -1348,7 +1679,15 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                         ? 1.0
                         : (1.0 - (distance * 0.18)).clamp(0.25, 0.75);
 
-                    final useWordSync = prefs.lyricsHighlightWords &&
+                    final showRomanMain =
+                        romanMode == LyricsRomanizationMode.main &&
+                            line.romanization != null;
+                    final showRomanSubtitle =
+                        romanMode == LyricsRomanizationMode.subtitle &&
+                            line.romanization != null;
+
+                    final useWordSync = !showRomanMain &&
+                        prefs.lyricsHighlightWords &&
                         line.segments.length > 1 &&
                         !isPlainText;
 
@@ -1369,7 +1708,7 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                             ],
                           )
                         : Text(
-                            line.fullText,
+                            showRomanMain ? line.romanization! : line.fullText,
                             style: theme.textTheme.bodyLarge?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: isActive
@@ -1382,7 +1721,30 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                             textAlign: textAlign,
                           );
 
-                    Widget lineContent = Center(child: lyricText);
+                    Widget lineContent = Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: crossAxisAlignment,
+                      children: [
+                        Center(child: lyricText),
+                        if (showRomanSubtitle) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            line.romanization!,
+                            textAlign: textAlign,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: (baseFontSize * 0.68).clamp(11.0, 18.0),
+                              color: isActive
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
 
                     if (blurSigma > 0.0) {
                       lineContent = ImageFiltered(
@@ -1434,16 +1796,30 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
             Positioned(
               top: 8,
               right: 8,
-              child: IconButton(
-                icon: Icon(
-                  widget.isFullScreen
-                      ? PhosphorIconsRegular.cornersIn
-                      : PhosphorIconsRegular.cornersOut,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                tooltip:
-                    widget.isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-                onPressed: widget.onToggleFullScreen,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    tooltip: 'Lyrics settings',
+                    onPressed: widget.onOpenControls,
+                  ),
+                  IconButton(
+                    icon: Icon(
+                      widget.isFullScreen
+                          ? PhosphorIconsRegular.cornersIn
+                          : PhosphorIconsRegular.cornersOut,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    tooltip: widget.isFullScreen
+                        ? 'Exit Full Screen'
+                        : 'Full Screen',
+                    onPressed: widget.onToggleFullScreen,
+                  ),
+                ],
               ),
             ),
             if (!isPlainText)

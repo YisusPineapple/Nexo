@@ -7,6 +7,23 @@ import '../../domain/usecases/get_lyrics_usecase.dart';
 import '../providers/playback_providers.dart';
 import '../providers/repository_providers.dart';
 
+/// How lightweight tag/pair romanization is displayed in the lyrics viewer.
+enum LyricsRomanizationMode {
+  off,
+  subtitle,
+  main,
+}
+
+final lyricsKeepScreenOnProvider = StateProvider<bool>((ref) => true);
+
+final lyricsShowCoverBesideProvider = StateProvider<bool>((ref) => true);
+
+final lyricsAutoFullScreenProvider = StateProvider<bool>((ref) => false);
+
+final lyricsRomanizationModeProvider = StateProvider<LyricsRomanizationMode>(
+  (ref) => LyricsRomanizationMode.subtitle,
+);
+
 final lyricsProvider = FutureProvider<List<LyricLine>>((ref) async {
   final queue = ref.watch(playbackControllerProvider).valueOrNull;
   final currentSong = queue?.currentSong;

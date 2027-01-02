@@ -13,6 +13,11 @@ class LyricsParser {
     caseSensitive: false,
   );
 
+  static final RegExp _romanizationTagRegex = RegExp(
+    r'^\[(?:ro|rom|roman):\s*(.+?)\s*\]$',
+    caseSensitive: false,
+  );
+
   static final RegExp _offsetRegex = RegExp(
     r'^\[offset:\s*([+-]?\d+)\s*\]$',
     caseSensitive: false,
@@ -22,6 +27,14 @@ class LyricsParser {
     r'^(?:\[(?:v\d+|c\d+|male|female|duet|f|m|vox|voice\s*\d*)\]|\b(?:v\d+|c\d+|male|female|duet|vox|voice\s*\d*)\b[:.])\s*',
     caseSensitive: false,
   );
+
+  /// Matches Cyrillic, Greek, Hebrew, Arabic, Devanagari, Thai, Hangul,
+  /// Hiragana, Katakana, and CJK Unified scripts.
+  static final RegExp _nonLatinScriptRegex = RegExp(
+    r'[\u0370-\u03FF\u0400-\u04FF\u0590-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF]',
+  );
+
+  static final RegExp _latinLetterRegex = RegExp(r'[A-Za-z]');
 
   static String _stripSpeakerPrefix(String text) {
     return text.replaceFirst(_speakerPrefixRegex, '').trim();
@@ -39,8 +52,27 @@ class LyricsParser {
     return adjusted.isNegative ? Duration.zero : adjusted;
   }
 
+  static bool _shouldPairAsRomanization(LyricLine original, LyricLine next) {
+    if (original.romanization != null) {
+      return false;
+    }
+    if (original.lineTimestamp != next.lineTimestamp) {
+      return false;
+    }
+    final origText = original.fullText.trim();
+    final nextText = next.fullText.trim();
+    if (origText.isEmpty || nextText.isEmpty) {
+      return false;
+    }
+    final origHasNonLatin = _nonLatinScriptRegex.hasMatch(origText);
+    final nextHasNonLatin = _nonLatinScriptRegex.hasMatch(nextText);
+    final nextHasLatin = _latinLetterRegex.hasMatch(nextText);
+    return origHasNonLatin && !nextHasNonLatin && nextHasLatin;
+  }
+
   static List<LyricLine> parse(String content) {
-    final lines = <LyricLine>[];
+    final indexedLines = <(int order, LyricLine line)>[];
+    var orderCounter = 0;
     bool hasTimestamps = false;
     var fileOffsetMs = 0;
     final rawLines = content.split(RegExp(r'\r?\n'));
@@ -58,6 +90,20 @@ class LyricsParser {
       if (trimmed.isEmpty) {
         continue;
       }
+
+      final romanMatch = _romanizationTagRegex.firstMatch(trimmed);
+      if (romanMatch != null) {
+        final romText = romanMatch.group(1)!.trim();
+        if (romText.isNotEmpty && indexedLines.isNotEmpty) {
+          final last = indexedLines.last;
+          indexedLines[indexedLines.length - 1] = (
+            last.$1,
+            last.$2.copyWithRomanization(romText),
+          );
+        }
+        continue;
+      }
+
       if (_metadataRegex.hasMatch(trimmed)) {
         continue;
       }
@@ -66,10 +112,6 @@ class LyricsParser {
       if (matches.isNotEmpty) {
         hasTimestamps = true;
 
-        // Collect all consecutive leading bracket timestamps `[mm:ss.xx]`
-        // (supports compressed LRC chorus lines such as
-        // `[00:10.00][01:05.50]Chorus` without swallowing enhanced `<mm:ss>`
-        // word tags).
         final leadingTimestamps = <Duration>[_durationFromMatch(matches.first)];
         int firstTextMatchIndex = 0;
 
@@ -99,17 +141,19 @@ class LyricsParser {
           if (text.isNotEmpty) {
             for (final ts in leadingTimestamps) {
               final adjustedTs = _applyOffset(ts, fileOffsetMs);
-              lines.add(LyricLine(
-                lineTimestamp: adjustedTs,
-                segments: [LyricSegment(timestamp: adjustedTs, text: text)],
-                text: text,
+              indexedLines.add((
+                orderCounter++,
+                LyricLine(
+                  lineTimestamp: adjustedTs,
+                  segments: [LyricSegment(timestamp: adjustedTs, text: text)],
+                  text: text,
+                ),
               ));
             }
           }
           continue;
         }
 
-        // Enhanced LRC word/syllable segments after the leading timestamp(s).
         final baseTimestamp = leadingTimestamps.first;
         final segments = <LyricSegment>[];
         var cursor = firstAfterLeading.end;
@@ -153,9 +197,12 @@ class LyricsParser {
                   text: seg.text,
                 ),
             ];
-            lines.add(LyricLine(
-              lineTimestamp: _applyOffset(ts, fileOffsetMs),
-              segments: shiftedSegments,
+            indexedLines.add((
+              orderCounter++,
+              LyricLine(
+                lineTimestamp: _applyOffset(ts, fileOffsetMs),
+                segments: shiftedSegments,
+              ),
             ));
           }
         }
@@ -163,26 +210,56 @@ class LyricsParser {
     }
 
     if (!hasTimestamps) {
+      final plainLines = <LyricLine>[];
       for (final rawLine in rawLines) {
         final trimmed = rawLine.trim();
-        if (trimmed.isEmpty || _metadataRegex.hasMatch(trimmed)) {
+        if (trimmed.isEmpty) {
+          continue;
+        }
+        final romanMatch = _romanizationTagRegex.firstMatch(trimmed);
+        if (romanMatch != null) {
+          final romText = romanMatch.group(1)!.trim();
+          if (romText.isNotEmpty && plainLines.isNotEmpty) {
+            plainLines[plainLines.length - 1] =
+                plainLines.last.copyWithRomanization(romText);
+          }
+          continue;
+        }
+        if (_metadataRegex.hasMatch(trimmed)) {
           continue;
         }
         final cleaned = _stripSpeakerPrefix(trimmed);
         if (cleaned.isEmpty) {
           continue;
         }
-        lines.add(LyricLine(
+        plainLines.add(LyricLine(
           lineTimestamp: Duration.zero,
           segments: [LyricSegment(timestamp: Duration.zero, text: cleaned)],
           text: cleaned,
         ));
       }
-      return lines;
+      return plainLines;
     }
 
-    lines.sort((a, b) => a.lineTimestamp.compareTo(b.lineTimestamp));
-    return lines;
+    indexedLines.sort((a, b) {
+      final tsCmp = a.$2.lineTimestamp.compareTo(b.$2.lineTimestamp);
+      if (tsCmp != 0) {
+        return tsCmp;
+      }
+      return a.$1.compareTo(b.$1);
+    });
+
+    final merged = <LyricLine>[];
+    for (final entry in indexedLines) {
+      final line = entry.$2;
+      if (merged.isNotEmpty && _shouldPairAsRomanization(merged.last, line)) {
+        merged[merged.length - 1] =
+            merged.last.copyWithRomanization(line.fullText);
+      } else {
+        merged.add(line);
+      }
+    }
+    return merged;
   }
 
   static Duration _durationFromMatch(Match match) {

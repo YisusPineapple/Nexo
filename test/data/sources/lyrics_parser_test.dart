@@ -151,5 +151,32 @@ void main() {
       expect(lines[0].text, 'Line one');
       expect(lines[1].text, 'Line two');
     });
+
+    test(
+        'attaches [ro:...]/[rom:...] tags and merges same-timestamp non-Latin '
+        '+ Latin romanization pairs without merging same-script duets', () {
+      const content = '''
+[00:10.00]こんにちは世界
+[00:10.00]Konnichiwa sekai
+[00:15.00]사랑해
+[rom:Saranghae]
+[00:20.00]First English singer
+[00:20.00]Second English singer
+''';
+      final lines = LyricsParser.parse(content);
+
+      expect(lines.length, 4);
+      expect(lines[0].fullText, 'こんにちは世界');
+      expect(lines[0].romanization, 'Konnichiwa sekai');
+
+      expect(lines[1].fullText, '사랑해');
+      expect(lines[1].romanization, 'Saranghae');
+
+      // Same-script duplicate timestamps stay distinct lines.
+      expect(lines[2].fullText, 'First English singer');
+      expect(lines[2].romanization, isNull);
+      expect(lines[3].fullText, 'Second English singer');
+      expect(lines[3].romanization, isNull);
+    });
   });
 }
